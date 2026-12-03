@@ -70,8 +70,9 @@ export class ServerStore extends BaseStore {
   constructor() {
     super();
     this.kind = "server";
-    this.features = { login: true, passcodes: true };
+    this.features = { login: true, passcodes: true, signins: true };
     this.version = -1;
+    this.roster = []; // the alliances to choose from at sign-in, while the plan itself is still closed
     this.token = storage.get(TOKEN_KEY) || "";
     this.retry = 0;
   }
@@ -143,13 +144,20 @@ export class ServerStore extends BaseStore {
     if (sent !== this.token) return this.refresh(); // signed in or out meanwhile: ask again as who we are now
     const { res, data } = out;
     if (res.status === 401 && data) {
-      // The plan needs a passcode, or our session ended.
+      // Nobody sees the plan before signing in. We are not signed in, our session ended,
+      // or the plan needs a passcode we do not hold: forget what was on screen.
       const hadSession = !!this.token;
       if (hadSession) this.dropSession();
       this.access = { ...data.access, blocked: true };
+      this.roster = Array.isArray(data.roster) ? data.roster : [];
+      this.plan = defaultPlan();
+      this.log = [];
+      this.version = -1;
+      this.presence = null;
+      this.emit("change");
       this.emit("session");
       if (hadSession) this.emit("signedout");
-      this.setStatus("locked", "Passcode needed");
+      this.setStatus("locked", this.access.viewLocked ? "Passcode needed" : "Sign in to open the plan");
       return;
     }
     if (!res.ok || !data || typeof data.version !== "number") {
@@ -158,7 +166,7 @@ export class ServerStore extends BaseStore {
     }
     // A live change can overtake this answer. Never step back to an older plan: ask once more.
     if (data.version < this.version && !second) return this.refresh(true);
-    const expired = this.token && data.you.role === "guest";
+    const expired = this.token && !data.you.name;
     if (expired) this.dropSession();
     this.plan = { ...defaultPlan(), ...data.plan };
     this.log = data.log;
@@ -176,7 +184,7 @@ export class ServerStore extends BaseStore {
   dropSession() {
     this.token = "";
     storage.set(TOKEN_KEY, null);
-    this.session = { role: "guest", name: "", alliance: "" };
+    this.session = { role: "guest", name: "", alliance: "", team: "" };
   }
 
   connect() {
@@ -296,24 +304,34 @@ export class ServerStore extends BaseStore {
     if (this.ws?.readyState === 1 && this.session.name) this.ws.send(JSON.stringify({ type: "focus", id: this.focusId }));
   }
 
-  async login({ name, alliance, code }) {
-    const { res, data } = await this.api("/api/login", { method: "POST", body: { name, alliance, code } });
+  /** `alliance` is one from the roster, or empty with its name typed in `other`. No passcode means watching. */
+  async login({ name, alliance, other, code }) {
+    const { res, data } = await this.api("/api/login", { method: "POST", body: { name, alliance, other, code } });
     if (!res.ok) throw new Error(data?.error || "Could not sign in.");
-    this.adopt(data);
+    await this.adopt(data);
   }
 
-  async setup({ name, code }) {
-    const { res, data } = await this.api("/api/setup", { method: "POST", body: { name, code } });
+  async setup({ name, alliance, other, code }) {
+    const { res, data } = await this.api("/api/setup", { method: "POST", body: { name, alliance, other, code } });
     if (!res.ok) throw new Error(data?.error || "Could not finish setup.");
-    this.adopt(data);
+    await this.adopt(data);
   }
 
-  adopt(data) {
+  /** Who signed in, was refused or came back. Admins only. */
+  async signins() {
+    const { res, data } = await this.api("/api/admin/signins");
+    if (!res.ok) throw new Error(data?.error || "Could not load the sign-in log.");
+    return data;
+  }
+
+  /** Takes the session the server just issued, and waits until the plan it opens has arrived. */
+  async adopt(data) {
     this.token = data.token;
     storage.set(TOKEN_KEY, data.token);
     this.session = data.you;
     this.emit("session");
-    this.refresh().then(() => this.reconnect());
+    await this.refresh();
+    this.reconnect();
   }
 
   async logout() {

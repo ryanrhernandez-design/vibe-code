@@ -1,5 +1,5 @@
 // Scripted multi-user scenarios. Four people share one plan: an admin on a desktop,
-// two leaders (desktop and phone) and a viewer on a phone. Each scenario checks one
+// two leaders (desktop and phone) and someone watching on a phone. Everyone signs in first. Each scenario checks one
 // promise the planner makes. Run with: npm run test:scenarios
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -58,13 +58,36 @@ const city = async (page, id) => (await planOf(page)).cities[id] || {};
 const waitRole = (page, want) => page.waitForFunction((w) => window.__planner.store.session.role === w, want, { timeout: 8000 });
 const converge = (timeout = 12000) => waitConverged(server.url, pages(), { timeout, token: tokens.admin });
 
-async function signIn(page, { name, alliance = "", code }) {
-  await page.click("#account-button");
+/**
+ * Signs in through the dialog. Someone who has not signed in gets it without asking;
+ * someone watching opens it from their account to add a passcode. No passcode means watching.
+ */
+async function signIn(page, { name, alliance = "stry", other = "", code = "" }) {
+  if (await page.evaluate(() => !window.__planner.store.session.name)) {
+    await page.waitForSelector("#login-dialog[open]", { timeout: 10000 });
+  } else {
+    await page.click("#account-button");
+    await page.click("#account-code");
+  }
   await page.fill("#login-name", name);
-  if (alliance) await page.selectOption("#login-alliance", alliance);
+  await page.selectOption("#login-alliance", other ? "__other" : alliance);
+  if (other) await page.fill("#login-other", other);
   await page.fill("#login-code", code);
   await page.click("#login-submit");
 }
+const VIEWER = { name: "Vee", other: "WOLF" };
+/** Signs in with a name and an alliance only, and waits for the plan to open. */
+async function watch(page, who = VIEWER) {
+  await signIn(page, who);
+  await page.waitForFunction((name) => window.__planner.store.session.name === name && !window.__planner.store.access.blocked, who.name, { timeout: 8000 });
+}
+/** Whether a screen holds the shared plan, or only the empty one a signed-out page starts with. */
+const heldPlan = (page) =>
+  page.evaluate(() => {
+    const { store } = window.__planner;
+    return store.version >= 0 ? "the plan" : store.log.length || Object.keys(store.plan.cities).length ? "leftovers" : "none";
+  });
+const signinLog = async (token = tokens.admin) => (await api(server.url, "/api/admin/signins", { token })).data;
 
 async function openCity(page, id, touch = false) {
   const marker = page.locator(`.marker[data-id="${id}"]`);
@@ -122,10 +145,14 @@ async function main() {
     await admin.waitForSelector("#login-dialog[open]");
     equal(await admin.textContent("#login-title"), "Set up this planner", "setup title");
     await admin.fill("#login-name", "Nemo");
-    await admin.fill("#login-code", "short");
+    await admin.fill("#login-code", ADMIN_CODE);
     await admin.click("#login-submit");
     await admin.waitForSelector("#login-error:not([hidden])");
-    assert((await admin.textContent("#login-error")).includes("at least 8"), "a short admin passcode is refused");
+    assert((await admin.textContent("#login-error")).includes("Choose your alliance"), "set-up asks for an alliance too");
+    await admin.selectOption("#login-alliance", "stry");
+    await admin.fill("#login-code", "short");
+    await admin.click("#login-submit");
+    await admin.waitForFunction(() => document.getElementById("login-error").textContent.includes("at least 8"), null, { timeout: 5000 });
     await admin.fill("#login-code", ADMIN_CODE);
     await admin.click("#login-submit");
     await waitRole(admin, "admin");
@@ -137,14 +164,65 @@ async function main() {
     leaderA = await openPage(ctx.leaderA, server.url, "leaderA", problems);
     leaderB = await openPage(ctx.leaderB, server.url, "leaderB", problems);
     viewer = await openPage(ctx.viewer, server.url, "viewer", problems);
-    equal(await leaderA.locator("#login-dialog[open]").count(), 0, "no setup prompt once an admin exists");
+    await leaderA.waitForSelector("#login-dialog[open]");
+    equal(await leaderA.textContent("#login-title"), "Sign in", "no setup prompt once an admin exists");
+  });
+
+  await scenario("the sign-in dialog opens first and stays until the person has said who they are", async () => {
+    const closed = await api(server.url, "/api/state");
+    equal(closed.status, 401, "the plan is not served to someone who has not signed in");
+    assert(!("plan" in closed.data) && !("log" in closed.data), "nothing of the plan is in that answer");
+    equal(closed.data.roster.length, 8, "only the alliances to choose from");
+    const heard = await new Promise((resolve) => {
+      const ws = new WebSocket(`${server.url.replace("http", "ws")}/api/ws`);
+      ws.onopen = () => ws.send(JSON.stringify({ type: "auth", token: "" }));
+      ws.onmessage = (e) => {
+        ws.close();
+        resolve(JSON.parse(e.data).type);
+      };
+    });
+    equal(heard, "locked", "and no live changes either");
+
+    await viewer.waitForSelector("#login-dialog[open]");
+    equal(await heldPlan(viewer), "none", "the page holds no plan yet");
+    assert(await viewer.locator("#login-close").isHidden(), "the dialog has no close button");
+    await viewer.keyboard.press("Escape");
+    await viewer.evaluate(() => document.getElementById("login-dialog").close());
+    await sleep(300);
+    assert(await viewer.locator("#login-dialog[open]").count(), "it cannot be put away");
+    await viewer.locator("#login-submit").tap();
+    await viewer.waitForSelector("#login-error:not([hidden])");
+    assert((await viewer.textContent("#login-error")).includes("name"), "a name is asked for");
+    await viewer.fill("#login-name", VIEWER.name);
+    await viewer.locator("#login-submit").tap();
+    await viewer.waitForFunction(() => document.getElementById("login-error").textContent.includes("Choose your alliance"), null, { timeout: 5000 });
+    assert(await viewer.locator("#login-other-field").isHidden(), "the box for another alliance stays out of the way");
+    await viewer.selectOption("#login-alliance", "__other");
+    assert(await viewer.locator("#login-other-field").isVisible(), "until Other alliance is picked");
+    await viewer.locator("#login-submit").tap();
+    await sleep(300);
+    assert(await viewer.locator("#login-dialog[open]").count(), "Other alliance with no name typed is not enough");
+    equal((await api(server.url, "/api/login", { method: "POST", body: { name: "Vee" } })).status, 400, "the server asks for the alliance as well");
+    equal((await api(server.url, "/api/login", { method: "POST", body: { name: "Vee", alliance: "no-such-alliance" } })).status, 400, "and does not take one it does not know");
+    await viewer.fill("#login-other", VIEWER.other);
+    await viewer.locator("#login-submit").tap();
+    await viewer.waitForFunction(() => !window.__planner.store.access.blocked, null, { timeout: 8000 });
+    await viewer.waitForSelector("#login-dialog", { state: "hidden" });
+    equal(await role(viewer), "guest", "no passcode: here to watch");
+    assert((await viewer.textContent("#account-button")).includes("Vee"), "the account button shows the name");
+    assert((await viewer.textContent("#account-button")).includes("Watching"), "and that they are watching");
+    equal(await heldPlan(viewer), "the plan", "the plan is on screen now");
+    tokens.viewer = await tokenOf(viewer);
+    const typed = await api(server.url, "/api/login", { method: "POST", body: { name: "Tag Typer", other: "stry" } });
+    equal(typed.data.you.alliance, "stry", "a listed alliance typed by hand is still that alliance");
   });
 
   await scenario("a wrong passcode is refused and the right one signs a leader in", async () => {
     await signIn(leaderA, { name: "Kira", alliance: "embr", code: "not-the-code" });
     await leaderA.waitForSelector("#login-error:not([hidden])");
     assert((await leaderA.textContent("#login-error")).includes("not right"), "wrong passcode message");
-    equal(await role(leaderA), "guest", "still a guest");
+    equal(await role(leaderA), "guest", "still not signed in");
+    assert(await leaderA.evaluate(() => window.__planner.store.access.blocked), "and the plan is still closed");
     await leaderA.fill("#login-code", editCode);
     await leaderA.click("#login-submit");
     await waitRole(leaderA, "editor");
@@ -155,15 +233,60 @@ async function main() {
     tokens.leaderB = await tokenOf(leaderB);
   });
 
-  await scenario("a guest sees the plan but cannot change it", async () => {
+  await scenario("someone watching sees the plan but cannot change it", async () => {
     await openCity(viewer, "A12", true);
-    assert(await fieldsOff(viewer), "fields are disabled for a guest");
+    assert(await fieldsOff(viewer), "fields are disabled for someone watching");
     assert(await viewer.locator("#city-planned").isDisabled(), "the alliance picker cannot be used");
-    assert(await viewer.locator("#city-actions").isHidden(), "no save button for a guest");
-    assert(await viewer.locator("#editor-signin").isVisible(), "guest is offered sign in");
-    const res = await api(server.url, "/api/op", { method: "POST", body: { op: { t: "city", id: "A12", patch: { planned: "stry" } } } });
-    equal(res.status, 403, "the server refuses a guest write");
+    assert(await viewer.locator("#city-actions").isHidden(), "no save button");
+    assert(await viewer.locator("#editor-signin").isVisible(), "they are offered the passcode dialog");
+    const op = { t: "city", id: "A12", patch: { planned: "stry" } };
+    equal((await api(server.url, "/api/op", { method: "POST", token: tokens.viewer, body: { op } })).status, 403, "the server refuses a write from someone watching");
+    equal((await api(server.url, "/api/op", { method: "POST", body: { op } })).status, 403, "and from someone who has not signed in");
     await closeEditor(viewer);
+  });
+
+  await scenario("the admin, and only the admin, can see who signed in", async () => {
+    for (const [who, token] of [["nobody", ""], ["someone watching", tokens.viewer], ["a leader", tokens.leaderA]]) {
+      equal((await api(server.url, "/api/admin/signins", { token })).status, 403, `${who} cannot read the sign-in log`);
+    }
+    const { entries, total } = await signinLog();
+    equal(total, entries.length, "the whole log fits in one answer");
+    const row = (kind, name) => entries.find((e) => e.kind === kind && e.name === name);
+    assert(row("setup", "Nemo")?.team === "STRY" && row("setup", "Nemo").role === "admin", "the set-up is on record");
+    assert(row("refused", "Kira")?.team === "EMBR", "so is the wrong passcode, with the name and alliance given");
+    equal(row("signin", "Kira")?.role, "editor", "and the leader's sign-in that followed");
+    assert(row("signin", "Mako")?.device.includes("iPhone"), `the kind of device is noted (${row("signin", "Mako")?.device})`);
+    assert(row("signin", "Vee")?.team === "WOLF" && row("signin", "Vee").role === "guest", "someone watching is logged with the alliance they typed");
+    assert(entries.every((e, i) => i === 0 || e.at <= entries[i - 1].at), "newest first");
+    assert(entries.every((e) => /^[0-9a-f]{6}$/.test(e.net)), "each entry carries a short network tag");
+    equal(Object.keys(entries[0]).sort().join(), "at,country,device,kind,name,net,role,team", "and no address");
+    assert(!JSON.stringify(entries).includes("127.0.0.1"), "the address itself is not kept");
+
+    await openAdmin();
+    await admin.click("#open-signins");
+    await admin.waitForFunction(() => document.querySelectorAll("#signins-list li").length >= 5, null, { timeout: 5000 });
+    const list = await admin.textContent("#signins-list");
+    for (const text of ["Wrong passcode", "Signed in as leader", "Signed in to watch", "Set up the planner as admin", "WOLF"]) {
+      assert(list.includes(text), `the log on screen says "${text}"`);
+    }
+    assert((await admin.textContent("#signins-lead")).includes("Only admins"), "and who can open it");
+    const [download] = await Promise.all([admin.waitForEvent("download"), admin.click("#signins-save")]);
+    const csv = readFileSync(await download.path(), "utf8").split("\r\n");
+    equal(csv[0], '"When","Name","Alliance","What","Device","Country","Network"', "the saved file has a header row");
+    equal(csv.length, entries.length + 1, "and one line for each entry");
+    assert(csv.some((line) => line.includes('"Kira","EMBR","Wrong passcode"')), "with the same entries");
+    await admin.click("#signins-dialog [data-close]");
+    await admin.click("#admin-dialog [data-close]");
+    assert(await viewer.locator("#open-admin").isHidden(), "someone watching has no Admin button");
+
+    // Signing out closes the plan again on that screen; signing back in is one more entry.
+    await viewer.locator("#account-button").tap();
+    await viewer.locator("#sign-out").tap();
+    await viewer.waitForSelector("#login-dialog[open]");
+    equal(await heldPlan(viewer), "none", "a signed-out screen holds no plan");
+    await watch(viewer);
+    tokens.viewer = await tokenOf(viewer);
+    equal((await signinLog()).entries.filter((e) => e.kind === "signin" && e.name === "Vee").length, 2, "each sign-in is its own entry");
   });
 
   await scenario("a leader's change shows on every screen", async () => {
@@ -205,7 +328,7 @@ async function main() {
     await leaderB.selectOption("#city-planned", "nmvm");
     await Promise.all([leaderA.click("#save-city"), leaderB.locator("#save-city").tap()]);
     await converge();
-    const want = (await serverState(server.url)).plan.cities.C1.planned;
+    const want = (await serverState(server.url, tokens.admin)).plan.cities.C1.planned;
     assert(["embr", "nmvm"].includes(want), "one of the two answers won");
     for (const [who, page] of pages()) equal((await city(page, "C1")).planned, want, `${who} agrees on C1`);
     await closeEditor(leaderB);
@@ -246,7 +369,7 @@ async function main() {
       leaderB.waitForFunction((w) => `${document.getElementById("claim-count").dataset.have}/${document.getElementById("claim-count").dataset.cap}` === w, want, { timeout: 5000 });
     const capOnServer = async () => (await serverState(server.url, tokens.admin)).plan.alliances.find((a) => a.id === "nmvm").cap;
 
-    assert(await viewer.locator("#paint").isDisabled(), "a guest cannot choose cities");
+    assert(await viewer.locator("#paint").isDisabled(), "someone watching cannot choose cities");
     assert(await viewer.locator('#cap-choice [data-cap="7"]').isDisabled(), "or set a city cap");
     equal(await leaderB.textContent("#cap-label"), "NMVM city cap", "a leader is shown the cap of the alliance they signed in for");
     equal(await leaderB.getAttribute('#cap-choice [data-cap="6"]', "aria-pressed"), "true", "which starts at six");
@@ -359,7 +482,7 @@ async function main() {
     await admin.click("#admin-dialog [data-close]");
     await leaderA.waitForFunction(() => document.getElementById("city-fields").disabled, null, { timeout: 5000 });
     assert(await leaderA.locator("#chip-locked").isVisible(), "everyone sees the plan is locked");
-    assert(await viewer.locator("#chip-locked").isVisible(), "guests included");
+    assert(await viewer.locator("#chip-locked").isVisible(), "people watching included");
     assert(await leaderA.locator("#paint").isDisabled(), "choosing cities is switched off while locked");
     assert(await leaderA.locator('#cap-choice [data-cap="8"]').isDisabled(), "and so is the city cap");
     const res = await api(server.url, "/api/op", { method: "POST", token: tokens.leaderA, body: { op: { t: "city", id: "A3", patch: { planned: "embr" } } } });
@@ -843,6 +966,19 @@ async function main() {
   await scenario("small phones: the page fits a 320 px screen and every tap lands", async () => {
     const small = await browser.newContext({ ...devices["iPhone SE"] });
     const page = await openPage(small, server.url, "small phone", problems);
+    await page.waitForSelector("#login-dialog[open]");
+    await page.selectOption("#login-alliance", "__other");
+    const gate = await page.evaluate(() => {
+      const box = document.getElementById("login-dialog").getBoundingClientRect();
+      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: innerWidth, height: innerHeight };
+    });
+    assert(gate.left >= 0 && gate.right <= gate.width, "the sign-in dialog is no wider than a 320 px screen");
+    assert(gate.top >= 0 && gate.bottom <= gate.height, "and no taller, with every field showing");
+    await page.fill("#login-name", "Pip");
+    await page.fill("#login-other", "TINY");
+    await page.locator("#login-submit").scrollIntoViewIfNeeded();
+    await page.locator("#login-submit").tap();
+    await page.waitForFunction(() => window.__planner.store.session.name === "Pip" && !window.__planner.store.access.blocked, null, { timeout: 8000 });
     await sleep(1200);
     const fit = await page.evaluate(() => ({ page: document.documentElement.scrollWidth, screen: document.documentElement.clientWidth }));
     assert(fit.page <= fit.screen, `the page (${fit.page} px) is no wider than the screen (${fit.screen} px)`);
@@ -867,6 +1003,7 @@ async function main() {
   await scenario("small phones: every trade hub opens its own record, and the animated rings never take a tap", async () => {
     const small = await browser.newContext({ ...devices["Galaxy S9+"] });
     const page = await openPage(small, server.url, "small phone hubs", problems);
+    await watch(page, { name: "Hubert", alliance: "sa03" });
     await sleep(1200);
     const showMap = async () => {
       await page.evaluate(() => document.getElementById("map-frame").scrollIntoView({ block: "start" }));
@@ -904,7 +1041,7 @@ async function main() {
     await small.close();
   });
 
-  await scenario("the map stays where it is for a guest, a leader and an admin, whatever their name", async () => {
+  await scenario("the map stays where it is before sign-in, watching, as a leader and as an admin, whatever the name", async () => {
     // Being signed out by a passcode change must not move the map under a finger, so the page
     // above the map has to be the same height for every role.
     const measure = (page) =>
@@ -926,21 +1063,31 @@ async function main() {
     for (const [name, spec] of screens) {
       const context = await browser.newContext(spec);
       const page = await openPage(context, server.url, `layout on ${name}`, problems);
+      await page.waitForSelector("#login-dialog[open]");
       await sleep(700);
-      const guest = await measure(page);
-      await signIn(page, { name: "Commander Longname 277 X", code: editCode }); // 24 letters, the longest allowed
+      const closed = await measure(page);
+      equal(closed.spare, 0, `${name}: the sign-in screen is no wider than the screen`);
+      const long = { name: "Commander Longname 277 X", other: "Long Alliance Name 24 Ch" }; // 24 letters each, the longest allowed
+      await watch(page, long);
+      await sleep(250);
+      const watching = await measure(page);
+      equal(watching.top, closed.top, `${name}: the map is where it was once someone watching has signed in`);
+      equal(watching.spare, 0, `${name}: a long name does not make the page wider than the screen`);
+      await signIn(page, { ...long, code: editCode });
       await waitRole(page, "editor");
       await sleep(250);
       const leader = await measure(page);
-      equal(leader.top, guest.top, `${name}: the map is where it was once a leader has signed in`);
-      equal(leader.spare, 0, `${name}: a long name does not make the page wider than the screen`);
+      equal(leader.top, closed.top, `${name}: the map is where it was once a leader has signed in`);
+      equal(leader.spare, 0, `${name}: the leader's page is no wider than the screen`);
       await page.evaluate(() => window.__planner.store.logout());
-      await waitRole(page, "guest");
+      await page.waitForSelector("#login-dialog[open]");
+      await sleep(250);
+      equal((await measure(page)).top, closed.top, `${name}: signing out does not move the map either`);
       await signIn(page, { name: "Nemo", code: ADMIN_CODE });
       await waitRole(page, "admin");
       await sleep(250);
       const boss = await measure(page);
-      equal(boss.top, guest.top, `${name}: the map is in the same place for an admin`);
+      equal(boss.top, closed.top, `${name}: the map is in the same place for an admin`);
       equal(boss.spare, 0, `${name}: the admin's page is no wider than the screen`);
       await context.close();
     }
@@ -1008,10 +1155,10 @@ async function main() {
     equal((await api(server.url, "/api/op", { method: "POST", token: t, body: { op: { t: "move", id: "A1", x: "NaN", y: 5 } } })).status, 400, "bad position");
     equal((await api(server.url, "/api/op", { method: "POST", token: t, body: JSON.stringify({ op: { t: "city", id: "A1", patch: { notes: "x".repeat(700000) } } }) })).status, 413, "oversized body");
     equal((await api(server.url, "/api/op", { method: "POST", token: "forged.token", body: { op: { t: "reset" } } })).status, 403, "forged session");
-    const tampered = `${Buffer.from(JSON.stringify({ n: "x", a: "", r: "admin", k: 1, e: Date.now() + 1e9 })).toString("base64url")}.${t.split(".")[1]}`;
+    const tampered = `${Buffer.from(JSON.stringify({ n: "x", a: "", t: "STRY", r: "admin", k: 1, e: Date.now() + 1e9 })).toString("base64url")}.${t.split(".")[1]}`;
     equal((await api(server.url, "/api/op", { method: "POST", token: tampered, body: { op: { t: "reset" } } })).status, 403, "session with a swapped role");
     equal((await api(server.url, "/api/admin", { token: tokens.leaderA })).status, 403, "a leader cannot read the passcodes");
-    equal((await api(server.url, "/api/setup", { method: "POST", body: { name: "x", code: "another-admin-code" } })).status, 409, "setup cannot be run twice");
+    equal((await api(server.url, "/api/setup", { method: "POST", body: { name: "x", alliance: "stry", code: "another-admin-code" } })).status, 409, "setup cannot be run twice");
     equal((await api(server.url, "/api/nope")).status, 404, "unknown route");
     const long = await api(server.url, "/api/op", { method: "POST", token: t, body: { op: { t: "city", id: "A1", patch: { notes: "n".repeat(5000) } } } });
     equal(long.status, 200, "long notes are accepted");
@@ -1021,7 +1168,7 @@ async function main() {
   });
 
   await scenario("fifty changes fired at once all land, in one order, on every screen", async () => {
-    const before = (await serverState(server.url)).version;
+    const before = (await serverState(server.url, tokens.admin)).version;
     const ids = ["A21", "A22", "A23", "A24", "A25", "A26", "A27", "A28", "A29", "A31"];
     const who = [tokens.admin, tokens.leaderA, tokens.leaderB];
     const seen = [];
@@ -1041,7 +1188,7 @@ async function main() {
               }
             };
             ws.onopen = () => {
-              ws.send(JSON.stringify({ type: "auth", token: "" }));
+              ws.send(JSON.stringify({ type: "auth", token: tokens.viewer }));
               resolve(ws);
             };
           }),
@@ -1072,9 +1219,11 @@ async function main() {
     await admin.waitForFunction((old) => document.getElementById("admin-edit-code").value !== old, oldCode, { timeout: 5000 });
     editCode = await admin.inputValue("#admin-edit-code");
     await admin.click("#admin-dialog [data-close]");
-    await waitRole(leaderA, "guest");
+    await leaderA.waitForFunction(() => !window.__planner.store.session.name, null, { timeout: 8000 });
     await leaderA.waitForSelector("#toast:not([hidden])");
     assert((await leaderA.textContent("#toast")).includes("signed out"), "the leader is told they were signed out");
+    await leaderA.waitForSelector("#login-dialog[open]");
+    equal(await heldPlan(leaderA), "none", "and their screen no longer holds the plan");
     equal(await role(admin), "admin", "the admin who made the change stays signed in");
     await signIn(leaderA, { name: "Kira", alliance: "embr", code: oldCode });
     await leaderA.waitForSelector("#login-error:not([hidden])");
@@ -1083,9 +1232,11 @@ async function main() {
     await waitRole(leaderA, "editor");
     await signIn(leaderB, { name: "Mako", alliance: "nmvm", code: editCode });
     await waitRole(leaderB, "editor");
+    await watch(viewer); // a new passcode ends every session, so people watching sign in again too
     tokens.admin = await tokenOf(admin);
     tokens.leaderA = await tokenOf(leaderA);
     tokens.leaderB = await tokenOf(leaderB);
+    tokens.viewer = await tokenOf(viewer);
     await converge();
   });
 
@@ -1096,13 +1247,21 @@ async function main() {
     await admin.waitForSelector("#toast:not([hidden])");
     await admin.click("#admin-dialog [data-close]");
     tokens.admin = await tokenOf(admin);
-    equal((await api(server.url, "/api/state")).status, 401, "the plan is not served without a passcode");
+    equal((await api(server.url, "/api/state", { token: tokens.viewer })).status, 401, "a session from before the passcode no longer opens the plan");
+    const noCode = await api(server.url, "/api/login", { method: "POST", body: { name: "Vee", other: "WOLF" } });
+    equal(noCode.status, 403, "a name and an alliance are not enough for a private plan");
     await viewer.waitForSelector("#map-blocked:not([hidden])", { timeout: 8000 });
-    if (!(await viewer.locator("#login-dialog[open]").count())) await viewer.locator("#blocked-signin").tap();
+    await viewer.waitForSelector("#login-dialog[open]");
+    assert((await viewer.textContent("#login-lead")).includes("private"), "the dialog says the plan is private");
+    assert(await viewer.locator("#login-code-hint").isHidden(), "and no longer says the passcode can be left empty");
     await viewer.fill("#login-name", "Scout");
+    await viewer.selectOption("#login-alliance", "__other");
+    await viewer.fill("#login-other", "WOLF");
+    await viewer.locator("#login-submit").tap();
+    await viewer.waitForFunction(() => document.getElementById("login-error").textContent.includes("Enter the passcode"), null, { timeout: 5000 });
     await viewer.fill("#login-code", "guess");
     await viewer.locator("#login-submit").tap();
-    await viewer.waitForSelector("#login-error:not([hidden])");
+    await viewer.waitForFunction(() => document.getElementById("login-error").textContent.includes("not right"), null, { timeout: 5000 });
     await viewer.fill("#login-code", "view-277");
     await viewer.locator("#login-submit").tap();
     await waitRole(viewer, "viewer");
@@ -1110,24 +1269,26 @@ async function main() {
     await openCity(viewer, "A12", true);
     assert(await fieldsOff(viewer), "a viewer still cannot edit");
     await closeEditor(viewer);
-    // Leaders were signed out by the passcode change: sign them back in, then open the plan up again.
-    for (const [page, who] of [[leaderA, { name: "Kira", alliance: "embr" }], [leaderB, { name: "Mako", alliance: "nmvm" }]]) {
-      await page.waitForSelector("#map-blocked:not([hidden])", { timeout: 8000 });
-      if (!(await page.locator("#login-dialog[open]").count())) await page.click("#blocked-signin");
-      await page.fill("#login-name", who.name);
-      await page.selectOption("#login-alliance", who.alliance);
-      await page.fill("#login-code", editCode);
-      await page.click("#login-submit");
-      await waitRole(page, "editor");
-    }
+    // Everyone was signed out by the passcode change. Open the plan up again, then sign them back in.
     await openAdmin();
     await admin.fill("#admin-view-code", "");
     await admin.click("#save-codes");
     await admin.waitForSelector("#toast:not([hidden])");
     await admin.click("#admin-dialog [data-close]");
     tokens.admin = await tokenOf(admin);
-    equal((await api(server.url, "/api/state")).status, 200, "the plan is open to the link again");
-    await viewer.waitForFunction(() => window.__planner.store.session.role === "guest" && !window.__planner.store.access.blocked, null, { timeout: 10000 });
+    equal((await api(server.url, "/api/state")).status, 401, "open again, the plan still asks who you are");
+    for (const [page, who] of [[leaderA, { name: "Kira", alliance: "embr" }], [leaderB, { name: "Mako", alliance: "nmvm" }]]) {
+      await page.waitForFunction(() => !window.__planner.store.session.name && !window.__planner.store.access.viewLocked, null, { timeout: 8000 });
+      await signIn(page, { ...who, code: editCode });
+      await waitRole(page, "editor");
+    }
+    await viewer.waitForFunction(() => !window.__planner.store.session.name && !window.__planner.store.access.viewLocked, null, { timeout: 8000 });
+    await viewer.waitForFunction(() => !document.getElementById("login-code-hint").hidden, null, { timeout: 5000 });
+    await watch(viewer);
+    equal(await role(viewer), "guest", "with no viewing passcode, a name and an alliance open the plan again");
+    tokens.leaderA = await tokenOf(leaderA);
+    tokens.leaderB = await tokenOf(leaderB);
+    tokens.viewer = await tokenOf(viewer);
     await converge(15000);
   });
 
@@ -1145,13 +1306,41 @@ async function main() {
     await converge(20000);
   });
 
+  await scenario("the sign-in log outlives a restart, and coming back later is logged as a return visit", async () => {
+    const before = await signinLog();
+    equal(before.entries.filter((e) => e.kind === "visit").length, 0, "reloads and reconnects within half an hour are not logged again");
+    await server.stop();
+    await sleep(500);
+    // The same database, with the half hour that counts as "away" set to nothing.
+    server = await startServer({ port: opt.port, persist: server.dir, env: { VISIT_GAP_MINUTES: "0" } });
+    for (const [, page] of pages()) await page.waitForFunction(() => window.__planner.store.status.state === "live", null, { timeout: 45000 });
+    await sleep(500);
+    const after = await signinLog();
+    assert(after.total >= before.total + 4, `nothing was lost and four people came back (${before.total} entries before, ${after.total} after)`);
+    for (const name of ["Nemo", "Kira", "Mako", "Vee"]) {
+      assert(after.entries.some((e) => e.kind === "visit" && e.name === name), `${name}'s return is on record`);
+    }
+    equal(after.entries.find((e) => e.kind === "visit" && e.name === "Vee").role, "guest", "with what they came back as");
+    await openAdmin();
+    await admin.click("#open-signins");
+    await admin.waitForFunction(() => document.getElementById("signins-list").textContent.includes("Came back"), null, { timeout: 5000 });
+    await admin.uncheck("#signins-visits");
+    assert(!(await admin.textContent("#signins-list")).includes("Came back"), "return visits can be hidden");
+    assert((await admin.textContent("#signins-list")).includes("Signed in"), "leaving the sign-ins");
+    await admin.check("#signins-visits");
+    await admin.click("#signins-dialog [data-close]");
+    await admin.click("#admin-dialog [data-close]");
+    await converge(20000);
+  });
+
   await scenario("repeated wrong passcodes are throttled", async () => {
     let last;
-    for (let i = 0; i < 9; i++) last = await api(server.url, "/api/login", { method: "POST", body: { name: "Guess", code: `wrong-${i}` } });
+    for (let i = 0; i < 9; i++) last = await api(server.url, "/api/login", { method: "POST", body: { name: "Guess", other: "X", code: `wrong-${i}` } });
     equal(last.status, 429, "the ninth wrong guess is refused outright");
     assert(last.data.error.includes("Too many"), "with a wait time");
-    const good = await api(server.url, "/api/login", { method: "POST", body: { name: "Kira", code: editCode } });
+    const good = await api(server.url, "/api/login", { method: "POST", body: { name: "Kira", alliance: "embr", code: editCode } });
     equal(good.status, 429, "and guessing stays blocked for that address, even with the right code");
+    equal((await signinLog()).entries.filter((e) => e.kind === "refused" && e.name === "Guess").length, 8, "every wrong guess that was looked at is in the sign-in log");
   });
 
   await browser.close();

@@ -1,4 +1,4 @@
-// Multi-user soak test. Simulated people (an admin, alliance leaders, guests) use the
+// Multi-user soak test. Simulated people (an admin, alliance leaders, people watching) use the
 // planner at the same time on phones and desktops, at human pace: they tap territories,
 // type notes, pinch to zoom, lose signal, sign in and out, while the admin locks the plan,
 // edits the roster, moves cities and changes passcodes under them. A fuzzer throws broken
@@ -78,14 +78,14 @@ const gate = {
 // ------------------------------------------------------------- the cast
 
 const CAST = [
-  { name: "Nemo", kind: "admin", device: "desktop", viewport: { width: 1440, height: 900 } },
+  { name: "Nemo", kind: "admin", alliance: "stry", device: "desktop", viewport: { width: 1440, height: 900 } },
   { name: "Kira", kind: "leader", alliance: "embr", device: "phone", profile: "iPhone 13" },
   { name: "Dax", kind: "leader", alliance: "stry", device: "desktop", viewport: { width: 1280, height: 800 } },
-  { name: "Juno", kind: "guest", device: "phone", profile: "iPhone SE" },
+  { name: "Juno", kind: "guest", alliance: "sa03", device: "phone", profile: "iPhone SE" },
   { name: "Mako", kind: "leader", alliance: "nmvm", device: "phone", profile: "Pixel 7" },
   { name: "Vex", kind: "leader", alliance: "sa01", device: "desktop", viewport: { width: 1024, height: 768 } },
-  { name: "Bo", kind: "guest", device: "phone", profile: "Galaxy S9+" },
-  { name: "Ash", kind: "guest", device: "desktop", viewport: { width: 1366, height: 768 } },
+  { name: "Bo", kind: "guest", other: "WOLF", device: "phone", profile: "Galaxy S9+" },
+  { name: "Ash", kind: "guest", other: "Ash and Friends", device: "desktop", viewport: { width: 1366, height: 768 } },
   { name: "Tess", kind: "leader", alliance: "st3m", device: "tablet", profile: "iPad Mini" },
   { name: "Rook", kind: "leader", alliance: "pyr0", device: "phone", profile: "iPhone 13 Pro Max" },
 ];
@@ -191,8 +191,10 @@ const state = (p) =>
     const { store, ui } = window.__planner;
     return {
       role: store.session.role,
+      name: store.session.name,
       status: store.status.state,
       blocked: !!store.access.blocked,
+      viewLocked: !!store.access.viewLocked,
       locked: !!store.plan.meta.locked,
       selected: ui.selected,
       paint: ui.paint,
@@ -340,7 +342,7 @@ const KNOWN = [
   [/Sign in with a leader passcode|signed out|Only an admin/i, "refused: signed out meanwhile"],
   [/was removed from the map|no longer on the map|hub is already gone/i, "the hub was taken off the map"],
   [/no longer on the roster|already gone/i, "refused: alliance was removed"],
-  [/^Signed in as|^Signed out/, "session message"],
+  [/^Signed in|^Signed out/, "session message"],
   [/^Nothing to save/, "nothing to save"],
   [/already has \d+ of \d+ cities|more than its city cap|before lowering its cap/i, "refused: city cap"],
   [/can now hold \d+ cities/, "city cap saved"],
@@ -455,14 +457,16 @@ async function settle(p) {
     await p.ctx.setOffline(false);
     p.offline = false;
   }
+  // The sign-in dialog of a closed plan cannot be put away, and is not meant to be.
+  const open = (s) => s.dialogs.filter((d) => !(d === "login-dialog" && s.blocked));
   for (let i = 0; i < 4; i++) {
-    const s = await state(p);
-    if (!s.dialogs.length) break;
+    if (!open(await state(p)).length) break;
     await p.page.keyboard.press("Escape");
     await sleep(150);
   }
   const s = await state(p);
-  if (s.dialogs.length) throw new Error(`could not close ${s.dialogs.join(", ")}`);
+  if (open(s).length) throw new Error(`could not close ${open(s).join(", ")}`);
+  if (s.blocked) return; // nothing else is on screen until this person has signed in
   if (s.move) await press(p, "#move-done", { what: "Done (move mode)" });
   if (s.paint) {
     if (p.narrow && s.selected) await closeEditor(p);
@@ -470,30 +474,42 @@ async function settle(p) {
   }
 }
 
+/**
+ * Signs in through the dialog. A closed plan shows it without being asked; someone watching
+ * opens it from their account to add a passcode. No passcode means watching.
+ */
 async function signIn(p, code, want) {
   p.epochSeen = board.epoch;
-  const s = await state(p);
+  let s = await state(p);
   if (!s.dialogs.includes("login-dialog")) {
-    if (p.narrow && s.selected) await closeEditor(p);
-    if (s.blocked) await press(p, "#blocked-signin", { what: "Enter passcode" });
+    if (s.blocked) await p.page.waitForSelector("#login-dialog[open]", { timeout: 6000 });
     else {
+      if (p.narrow && s.selected) await closeEditor(p);
       await p.page.evaluate(() => window.scrollTo(0, 0));
-      await press(p, "#account-button", { what: "the sign-in button" });
+      await press(p, "#account-button", { what: "the account button" });
+      if (s.name) await press(p, "#account-code", { what: "Enter a passcode" });
+      await p.page.waitForSelector("#login-dialog[open]", { timeout: 4000 });
     }
-    await p.page.waitForSelector("#login-dialog[open]", { timeout: 4000 });
+    s = await state(p);
   }
+  if (!code && !s.blocked) throw new Error("asked to sign in without a passcode on a plan that is already open");
   await typeInto(p, "#login-name", p.name);
-  if (p.alliance) await choose(p, "#login-alliance", p.alliance);
-  await typeInto(p, "#login-code", code);
+  // The alliance this person plays for, unless the admin has taken it off the roster meanwhile.
+  const listed = p.alliance && (await p.page.evaluate((id) => [...document.getElementById("login-alliance").options].some((o) => o.value === id), p.alliance));
+  await choose(p, "#login-alliance", listed ? p.alliance : "__other");
+  if (!listed) await typeInto(p, "#login-other", p.other || p.alliance.toUpperCase());
+  if (code) await typeInto(p, "#login-code", code);
+  else await p.page.fill("#login-code", "");
   await press(p, "#login-submit", { what: "Sign in" });
   const result = await p.page
     .waitForFunction(
-      (w) => {
+      ([w, name]) => {
+        const { store } = window.__planner;
         const err = document.getElementById("login-error");
-        if (window.__planner.store.session.role === w) return "ok";
+        if (store.session.name === name && store.session.role === w && !store.access.blocked) return "ok";
         return err.hidden ? false : `error: ${err.textContent}`;
       },
-      want,
+      [want, p.name],
       { timeout: 9000 },
     )
     .then((h) => h.jsonValue())
@@ -502,26 +518,33 @@ async function signIn(p, code, want) {
     await p.page.waitForSelector("#login-dialog", { state: "hidden", timeout: 4000 });
     return "signed in";
   }
-  await p.page.keyboard.press("Escape");
+  if (!(await state(p)).blocked) await p.page.keyboard.press("Escape");
   if (/not right/.test(result)) {
     board.wrong.push(Date.now());
     // Fine if leadership changed the passcode while this person was typing the old one.
     if (code !== (want === "viewer" ? board.viewCode : want === "admin" ? board.adminCode : board.editCode)) return "refused: passcode had just changed";
   }
+  // The admin made the plan private, or opened it again, while this person was typing.
+  if (/private|Enter the passcode/.test(result) && want === "guest") return "refused: the plan had just gone private";
   throw new Error(`could not sign in as ${want}: ${result}`);
 }
 
-/** Leaders and the admin sign back in when they find themselves signed out; guests deal with a locked plan. */
+/** Everyone signs in before they see the plan, and again whenever they find themselves signed out. */
 async function identity(p) {
   const s = await state(p);
   if (p.kind === "guest") {
-    if (!s.blocked) return "";
+    if (s.name && !s.blocked) return "";
+    if (s.name && s.role !== "guest" && p.epochSeen === board.epoch && !p.signedOutOnPurpose) {
+      await anomaly(p, "session", `the plan closed on someone signed in as ${s.role} although no passcode changed`);
+    }
+    p.signedOutOnPurpose = false;
+    if (!s.viewLocked) return signIn(p, "", "guest");
     if (board.viewCode && p.r.chance(0.6)) return signIn(p, board.viewCode, "viewer");
     await think(p, 900, 2200);
     return "waiting outside a private plan";
   }
   const want = p.kind === "admin" ? "admin" : "editor";
-  if (s.role === want) return "";
+  if (s.role === want && s.name && !s.blocked) return "";
   if (p.epochSeen === board.epoch && p.signedInOnce && !p.signedOutOnPurpose) {
     await anomaly(p, "session", `was signed out although no passcode changed (role is now ${s.role})`);
   }
@@ -784,6 +807,11 @@ async function cityCap(p, retried = false) {
   if (await p.page.locator(button).isDisabled().catch(() => true)) return "city cap not on offer";
   const before = await toastCount(p);
   await press(p, button, { what: `city cap ${cap}` });
+  if (cap === target.cap) {
+    // Pressing the cap an alliance already has changes nothing, and says nothing.
+    await sleep(500);
+    return `${target.tag} cap ${cap}: already set`;
+  }
   const toast = await nextToast(p, before);
   const outcome = classify(toast);
   if (!outcome) {
@@ -980,8 +1008,13 @@ async function signOutAndIn(p) {
   await p.page.waitForSelector("#account-dialog[open]", { timeout: 4000 });
   await think(p, 300, 800);
   await press(p, "#sign-out", { what: "Sign out" });
-  await p.page.waitForFunction(() => window.__planner.store.session.role === "guest", null, { timeout: 6000 });
   p.signedOutOnPurpose = true;
+  await p.page.waitForFunction(() => !window.__planner.store.session.name, null, { timeout: 6000 });
+  const shut = await p.page
+    .waitForFunction(() => window.__planner.store.access.blocked && window.__planner.store.version === -1 && document.getElementById("login-dialog").open, null, { timeout: 6000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!shut) await anomaly(p, "sign out", "the plan stayed on screen after signing out");
   await think(p, 800, 2500);
   return "signed out";
 }
@@ -1040,8 +1073,8 @@ async function reload(p) {
   await p.page.reload({ waitUntil: "load" });
   await p.page.waitForFunction(() => window.__planner && window.__planner.store.status.state !== "loading", null, { timeout: 20000 });
   const after = await state(p);
-  if (before.role !== "guest" && after.role !== before.role && epoch === board.epoch && board.epoch === p.epochSeen) {
-    await anomaly(p, "reload", `reloading the page lost the session (was ${before.role}, now ${after.role})`);
+  if (before.name && (after.role !== before.role || after.name !== before.name) && epoch === board.epoch && board.epoch === p.epochSeen) {
+    await anomaly(p, "reload", `reloading the page lost the session (was ${before.name} as ${before.role}, now ${after.name || "nobody"} as ${after.role})`);
   }
   return "reloaded";
 }
@@ -1064,22 +1097,30 @@ async function saveImage(p) {
 
 async function wrongPasscode(p) {
   const s = await state(p);
-  if (s.role !== "guest" || s.blocked) return "skipped";
+  if (s.role !== "guest" || !s.name || s.blocked) return "skipped";
   if (board.wrong.filter((t) => Date.now() - t < 600000).length >= 2) return "skipped";
   board.wrong.push(Date.now());
   if (p.narrow && s.selected) await closeEditor(p);
   await p.page.evaluate(() => window.scrollTo(0, 0));
-  await press(p, "#account-button", { what: "the sign-in button" });
+  await press(p, "#account-button", { what: "the account button" });
+  await press(p, "#account-code", { what: "Enter a passcode" });
   await p.page.waitForSelector("#login-dialog[open]", { timeout: 4000 });
-  await typeInto(p, "#login-name", p.name);
-  await typeInto(p, "#login-code", p.r.pick(["letmein", "277277", "password"]));
+  if ((await p.page.inputValue("#login-name")) !== p.name) await anomaly(p, "wrong passcode", "the dialog forgot the name of someone already watching");
   await press(p, "#login-submit", { what: "Sign in" });
   await p.page.waitForSelector("#login-error:not([hidden])", { timeout: 6000 });
+  if (!/Enter the passcode/.test(await p.page.textContent("#login-error"))) await anomaly(p, "wrong passcode", "asking to edit with no passcode typed was not refused on the spot");
+  await typeInto(p, "#login-code", p.r.pick(["letmein", "277277", "password"]));
+  await press(p, "#login-submit", { what: "Sign in" });
+  await p.page.waitForFunction(() => /not right|Too many|private/.test(document.getElementById("login-error").textContent), null, { timeout: 6000 }).catch(() => {});
   const text = await p.page.textContent("#login-error");
-  if (!/not right/.test(text)) await anomaly(p, "wrong passcode", `a wrong passcode answered "${text}"`);
-  if ((await state(p)).role !== "guest") await anomaly(p, "wrong passcode", "a wrong passcode signed someone in");
-  await think(p, 400, 1000);
-  await press(p, "#login-dialog [data-close]", { what: "close" });
+  const now = await state(p);
+  // The admin can change a passcode at the same moment, which closes the plan on this screen too.
+  if (!now.blocked) {
+    if (!/not right/.test(text)) await anomaly(p, "wrong passcode", `a wrong passcode answered "${text}"`);
+    if (now.role !== "guest") await anomaly(p, "wrong passcode", "a wrong passcode signed someone in");
+    await think(p, 400, 1000);
+    await press(p, "#login-close", { what: "close" });
+  }
   return "refused as it should be";
 }
 
@@ -1412,7 +1453,7 @@ async function newLeaderPasscode(p) {
   board.editCode = await p.page.inputValue("#admin-edit-code");
   await sleep(400);
   if ((await state(p)).role !== "admin") await anomaly(p, "passcode", "changing the leader passcode signed the admin out too");
-  const check = await api(server.url, "/api/login", { method: "POST", body: { name: "probe", code: old } });
+  const check = await api(server.url, "/api/login", { method: "POST", body: { name: "probe", other: "PROBE", code: old } });
   if (check.status !== 403) await anomaly(p, "passcode", `the old leader passcode still answers ${check.status}`);
   else board.wrong.push(Date.now());
   await closeAdminPanel(p);
@@ -1435,16 +1476,20 @@ async function privateForAWhile(p) {
     board.viewCode = code;
     await closeAdminPanel(p);
   };
+  const witness = people.find((other) => other !== p && !other.offline);
+  const earlier = witness ? await tokenOf(witness) : "";
   try {
     await setViewCode(`view-${p.r.int(1000, 9999)}`);
-    const open = await api(server.url, "/api/state");
-    if (open.status !== 401) await anomaly(p, "private plan", `the plan is still served without a passcode (${open.status})`);
+    const open = await api(server.url, "/api/login", { method: "POST", body: { name: "probe", other: "PROBE" } });
+    if (open.status !== 403) await anomaly(p, "private plan", `a name and an alliance still sign someone in to a private plan (${open.status})`);
+    const kept = await api(server.url, "/api/state", { token: earlier });
+    if (kept.status !== 401 || kept.data?.plan) await anomaly(witness || p, "private plan", `a session from before the viewing passcode still opens the plan (${kept.status})`);
     await think(p, 6000, 11000);
     // Anyone without the passcode must be looking at the lock by now.
     for (const other of people) {
       if (other.kind !== "guest" || other.offline) continue;
       const s = await state(other).catch(() => null);
-      if (s && s.role === "guest" && !s.blocked) await anomaly(other, "private plan", "a guest can still see a plan that needs a passcode");
+      if (s && s.role === "guest" && !s.blocked) await anomaly(other, "private plan", "someone watching can still see a plan that needs a passcode");
     }
     await setViewCode("");
   } finally {
@@ -1454,8 +1499,8 @@ async function privateForAWhile(p) {
       await anomaly(p, "private plan", "the viewing passcode could not be removed through the page");
     }
   }
-  const open = await api(server.url, "/api/state");
-  if (open.status !== 200) await anomaly(p, "private plan", `the plan is not open again after removing the viewing passcode (${open.status})`);
+  const open = await api(server.url, "/api/login", { method: "POST", body: { name: "probe", other: "PROBE" } });
+  if (open.status !== 200) await anomaly(p, "private plan", `a name and an alliance do not open the plan again after removing the viewing passcode (${open.status})`);
   return "made the plan private, then open again";
 }
 
@@ -1553,10 +1598,11 @@ async function live(p) {
       await settle(p);
       outcome = (await identity(p)) || (await run(p));
     } catch (err) {
-      // The admin can make the plan private at any moment: the passcode screen then covers the
-      // map on purpose, whatever a guest was about to tap.
-      const shut = err instanceof Covered && (await state(p).then((now) => now.blocked).catch(() => false));
-      if (shut) outcome = "the plan went private under the finger";
+      // The admin can change a passcode at any moment: the sign-in dialog then covers the
+      // page on purpose, whatever this person was about to tap.
+      // A sign-in that fails is never explained away by the closed plan it was meant to open.
+      const shut = !/^could not sign in/.test(err.message) && (await state(p).then((now) => now.blocked).catch(() => false));
+      if (shut) outcome = "the plan closed under the finger";
       else {
         outcome = err instanceof Covered ? "blocked: something was in the way" : "went wrong";
         await anomaly(p, name, err.message);
@@ -1623,6 +1669,7 @@ async function fuzzer() {
     r.pick(junk),
   ];
   let editor = "";
+  let watcher = "";
   const hit = async (pathName, init, who) => {
     const t0 = Date.now();
     let res;
@@ -1651,7 +1698,7 @@ async function fuzzer() {
     ]);
     if (kind === "editor") {
       if (!editor && board.editCode) {
-        const login = await hit("/api/login", { method: "POST", body: { name: "Fuzz", alliance: "sdk1", code: board.editCode } }, "editor");
+        const login = await hit("/api/login", { method: "POST", body: { name: "Fuzz", alliance: "sdk1", other: "FUZZ", code: board.editCode } }, "editor");
         editor = login?.data?.token || "";
       }
       const op = r.pick(shapes());
@@ -1661,8 +1708,28 @@ async function fuzzer() {
       const adminOnly = op && typeof op === "object" && (["hubAdd", "hubRemove", "hubMove"].includes(op.t) || (op.t === "hub" && op.patch && typeof op.patch === "object" && "level" in op.patch));
       if (adminOnly && res?.status === 200) await anomaly(null, "fuzz", `a leader's ${op.t} was accepted: ${JSON.stringify(op).slice(0, 120)}`);
     } else if (kind === "guest") {
-      const res = await hit("/api/op", { method: "POST", body: { op: r.chance(0.5) ? r.pick(shapes()) : { t: "reset" } } }, "a guest");
-      if (res && res.status !== 403 && res.status !== 400) await anomaly(null, "fuzz", `a guest write answered ${res.status}`);
+      // Someone who has not signed in, and someone who signed in only to watch.
+      if (!watcher && !board.viewCode) {
+        const login = await hit("/api/login", { method: "POST", body: { name: "Fuzz Watcher", other: r.pick(["FUZZ", "<b>x</b>", "sa01", "💥"]) } }, "someone watching");
+        watcher = login?.data?.token || "";
+      }
+      const token = r.chance(0.5) ? watcher : "";
+      const res = await hit("/api/op", { method: "POST", token, body: { op: r.chance(0.5) ? r.pick(shapes()) : { t: "reset" } } }, "someone watching");
+      if (res && res.status !== 403 && res.status !== 400) await anomaly(null, "fuzz", `a write from someone ${token ? "watching" : "not signed in"} answered ${res.status}`);
+      const peek = await hit("/api/state", {}, "nobody");
+      if (peek && (peek.status !== 401 || peek.data?.plan || peek.data?.log)) await anomaly(null, "fuzz", `the plan was served to someone who has not signed in (${peek.status})`);
+      const seen = await hit("/api/state", { token: watcher }, "someone watching");
+      if (seen?.status === 401) watcher = "";
+      for (const [who, t] of [["nobody", ""], ["someone watching", watcher], ["a leader", editor]]) {
+        const log = await hit("/api/admin/signins", { token: t }, who);
+        if (log && log.status === 200) await anomaly(null, "fuzz", `${who} could read the sign-in log`);
+      }
+      // Signing in is refused, never crashed, whatever is typed for the name and the alliance.
+      // No passcode goes with it: wrong guesses are counted per address, and every simulated person shares this one.
+      const odd = await hit("/api/login", { method: "POST", body: { name: r.pick(junk), alliance: r.pick(junk), other: r.pick(junk), ...(r.chance(0.5) ? { code: r.pick(["", null, "   "]) } : {}) } }, "nobody (odd sign-in)");
+      if (odd?.status === 200 && (!odd.data?.you?.name || !odd.data.you.team || odd.data.you.role !== "guest")) {
+        await anomaly(null, "fuzz", `an odd sign-in was accepted as ${JSON.stringify(odd.data.you)}`);
+      }
     } else if (kind === "admin") {
       // Broken admin requests only: nothing here is a valid reset or import.
       const token = await tokenOf(admin).catch(() => "");
@@ -1682,14 +1749,18 @@ async function fuzzer() {
     } else if (kind === "raw") {
       await hit("/api/op", { method: "POST", token: editor, body: r.pick(raw) || " " }, "an editor (raw body)");
     } else if (kind === "forged") {
-      const forged = `${Buffer.from(JSON.stringify({ n: "x", a: "", r: r.pick(["admin", "constructor", "editor"]), k: r.int(1, 50), e: Date.now() + 1e9 })).toString("base64url")}.${r.pick(["AAAA", "", "x".repeat(43)])}`;
+      const forged = `${Buffer.from(JSON.stringify({ n: "x", a: "", t: "STRY", r: r.pick(["admin", "constructor", "editor"]), k: r.int(1, 50), e: Date.now() + 1e9 })).toString("base64url")}.${r.pick(["AAAA", "", "x".repeat(43)])}`;
       const res = await hit("/api/op", { method: "POST", token: forged, body: { op: { t: "reset" } } }, "a forged session");
       if (res && res.status === 200) await anomaly(null, "fuzz", "a forged session was allowed to reset the plan");
       const peek = await hit("/api/admin", { token: forged }, "a forged session");
       if (peek && peek.status === 200) await anomaly(null, "fuzz", "a forged session could read the passcodes");
+      const plan = await hit("/api/state", { token: forged }, "a forged session");
+      if (plan && plan.status === 200) await anomaly(null, "fuzz", "a forged session could read the plan");
+      const log = await hit("/api/admin/signins", { token: forged }, "a forged session");
+      if (log && log.status === 200) await anomaly(null, "fuzz", "a forged session could read the sign-in log");
     } else if (kind === "routes") {
       const method = r.pick(["GET", "POST", "PUT", "DELETE"]);
-      await hit(r.pick(["/api/admin", "/api/nope", "/api/state/extra", "/api/op", "/api/login", "/api/setup"]), { method, token: editor, body: method !== "GET" && r.chance(0.5) ? { x: 1 } : undefined }, "an editor (odd route)");
+      await hit(r.pick(["/api/admin", "/api/admin/signins", "/api/admin/signins/extra", "/api/nope", "/api/state/extra", "/api/op", "/api/login", "/api/setup"]), { method, token: editor, body: method !== "GET" && r.chance(0.5) ? { x: 1 } : undefined }, "an editor (odd route)");
       const peek = await hit("/api/admin", { token: editor }, "an editor");
       if (peek && peek.status === 200) await anomaly(null, "fuzz", "a leader could read the passcodes");
     } else if (kind === "socket") {
@@ -1726,16 +1797,40 @@ async function fuzzer() {
 
 // ----------------------------------------------------- silent listeners
 
-/** People who only keep the page open. Each must hear every change exactly once, in order. */
+/**
+ * People who signed in to watch and only keep the page open. Each must hear every change
+ * exactly once, in order, for as long as their session lasts.
+ */
 function listener(index) {
   const who = `listener ${index + 1}`;
   let stopped = false;
   let reported = false;
+  let token = "";
+  let asking = false;
+  // A new passcode ends every session: sign in again, as the page would ask its person to.
+  const signIn = async (ws) => {
+    if (asking || stopped) return;
+    asking = true;
+    try {
+      while (!stopped && ws.readyState === 1) {
+        const body = { name: `Silent ${index + 1}`, other: "QUIET", ...(board.viewCode ? { code: board.viewCode } : {}) };
+        const res = await api(server.url, "/api/login", { method: "POST", body }).catch(() => null);
+        if (res?.status === 200) {
+          token = res.data.token;
+          ws.send(JSON.stringify({ type: "auth", token }));
+          return;
+        }
+        await sleep(700); // the plan is private for a moment, or the passcode changed while asking
+      }
+    } finally {
+      asking = false;
+    }
+  };
   const connect = () => {
     if (stopped) return;
     let last;
     const ws = new WebSocket(`${server.url.replace("http", "ws")}/api/ws`);
-    ws.onopen = () => ws.send(JSON.stringify({ type: "auth", token: "" }));
+    ws.onopen = () => (token ? ws.send(JSON.stringify({ type: "auth", token })) : signIn(ws));
     ws.onmessage = (event) => {
       if (event.data === "pong") return;
       let msg;
@@ -1744,9 +1839,17 @@ function listener(index) {
       } catch {
         return;
       }
-      if (msg.type === "hello") last = last === undefined ? msg.version : Math.max(last, msg.version);
+      if (msg.type === "locked") {
+        // Changes made while signed out are not ours to hear: start counting again from the next hello.
+        last = undefined;
+        signIn(ws);
+      } else if (msg.type === "hello") last = last === undefined ? msg.version : Math.max(last, msg.version);
       else if (msg.type === "op") {
         listenerOps += 1;
+        if (last === undefined && !reported) {
+          reported = true;
+          anomaly(null, who, `heard change ${msg.version} before being let in`);
+        }
         if (last !== undefined && msg.version !== last + 1 && !reported) {
           reported = true;
           anomaly(null, who, `heard change ${msg.version} straight after ${last}: a change was skipped or repeated`);
@@ -1872,7 +1975,7 @@ async function compareScreen(p, truth) {
   if (dom.roster !== wantRoster) out.push(`the alliance table reads ${dom.roster}, the plan says ${wantRoster}`);
   if (dom.title !== plan.meta.title) out.push(`the title reads "${dom.title}", the plan says "${plan.meta.title}"`);
   if (truth.log[0] && !dom.activity.includes(truth.log[0].text)) out.push(`the latest change "${truth.log[0].text}" is not in Recent changes`);
-  if (dom.blocked) out.push("shows the passcode screen although the plan is open");
+  if (dom.blocked) out.push("shows the sign-in screen although this person is signed in");
   if (dom.lockNotice !== !!plan.meta.locked) out.push("the locked notice does not match the plan");
   if (dom.overflow > 0) out.push(`the page is ${dom.overflow}px wider than the screen`);
   if (dom.jumps.length) out.push(`the page jumped while this person was not touching it: ${[...new Set(dom.jumps)].slice(0, 3).join("; ")}`);
@@ -1892,6 +1995,16 @@ async function checkpoint(label) {
   }
   const entry = { at: elapsed(), label };
   try {
+    // A screen only shows the plan to someone signed in: anyone signed out a moment ago signs back in first.
+    for (const p of people) {
+      try {
+        const s = await state(p);
+        if (s.dialogs.some((d) => d !== "login-dialog")) await settle(p);
+        await identity(p);
+      } catch (err) {
+        await anomaly(p, "checkpoint", `could not sign back in before the comparison: ${err.message}`);
+      }
+    }
     const token = await tokenOf(admin);
     let ms = -1;
     try {
@@ -1936,6 +2049,7 @@ async function main() {
   admin = await join(cast[0], 0);
   await admin.page.waitForSelector("#login-dialog[open]");
   await typeInto(admin, "#login-name", admin.name);
+  await choose(admin, "#login-alliance", admin.alliance);
   await typeInto(admin, "#login-code", board.adminCode);
   await press(admin, "#login-submit", { what: "Create admin passcode" });
   await admin.page.waitForFunction(() => window.__planner.store.session.role === "admin", null, { timeout: 10000 });
@@ -1960,6 +2074,26 @@ async function main() {
   await Promise.all([...lives, checker]);
   await checkpoint("final check");
   stopListeners.forEach((stop) => stop());
+
+  // Everyone who used the planner is in the sign-in log, and only the admin can read it.
+  const signins = await api(server.url, "/api/admin/signins", { token: await tokenOf(admin) });
+  if (signins.status !== 200) await anomaly(admin, "sign-in log", `the admin could not read the sign-in log (${signins.status})`);
+  else {
+    const { entries, total } = signins.data;
+    for (const p of people) {
+      const mine = entries.filter((e) => e.name === p.name && e.kind !== "refused");
+      if (!mine.length && total <= entries.length) await anomaly(p, "sign-in log", "used the planner but is not in the sign-in log");
+      const want = p.kind === "admin" ? "admin" : p.kind === "leader" ? "editor" : "";
+      if (want && mine.length && !mine.some((e) => e.role === want)) await anomaly(p, "sign-in log", `is logged as ${[...new Set(mine.map((e) => e.role))].join(", ")}, never as ${want}`);
+    }
+    if (entries.some((e) => !e.name || !e.team)) await anomaly(null, "sign-in log", "an entry has no name or no alliance");
+    if (entries.some((e) => e.role === "admin" && e.name !== admin.name)) await anomaly(null, "sign-in log", "someone other than the admin is logged as an admin");
+    console.log(`  sign-in log: ${total} entries · ${entries.filter((e) => e.kind === "signin").length} sign-ins · ${entries.filter((e) => e.kind === "refused").length} wrong passcodes`);
+  }
+  for (const p of people.filter((x) => x.kind !== "admin").slice(0, 3)) {
+    const peek = await api(server.url, "/api/admin/signins", { token: await tokenOf(p) });
+    if (peek.status === 200) await anomaly(p, "sign-in log", "someone who is not an admin could read the sign-in log");
+  }
 
   for (const p of people) await collectLatency(p);
   const lat = people.flatMap((p) => p.lat).filter((n) => n >= 0 && n < 60000);
