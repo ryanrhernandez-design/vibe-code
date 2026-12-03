@@ -123,10 +123,11 @@ function buildMap() {
   layer.pings = s("g", { id: "pings" });
   layer.hubs = s("g", { id: "hubs" });
   layer.markers = s("g", { id: "markers" });
+  layer.watch = s("g", { id: "watchers" });
   layer.scan = s("rect", { class: "scan", x: 0, y: 0, width: 5, height: MAP_H });
   // Hubs sit above the city labels: a label over a hub would leave no way to tap the hub, while a
   // city under a hub can still be opened by its territory.
-  svg.append(grid, layer.cells, layer.routes, layer.trades, layer.selection, layer.pings, layer.markers, layer.hubs, layer.scan);
+  svg.append(grid, layer.cells, layer.routes, layer.trades, layer.selection, layer.pings, layer.markers, layer.hubs, layer.watch, layer.scan);
 
   for (const city of CITIES) {
     const cell = s("path", { class: `cell${city.level === 7 ? " capital-cell" : ""}`, "data-id": city.id, "data-kind": "city" });
@@ -169,7 +170,7 @@ function syncHubs() {
     live.add(hub.id);
     const old = hubEls[hub.id];
     if (old && old.dataset.level === String(hub.level)) continue;
-    const r = 6 + Math.max(hub.level, 1) * 2.4; // a hub of unknown level is drawn as the smallest
+    const r = hubRadius(hub.level);
     const g = s("g", { class: `hub lv${hub.level}`, "data-id": hub.id, "data-kind": "hub", "data-level": hub.level, tabindex: "0", role: "button" });
     g.append(
       s("circle", { class: "halo", r: r + 2 }),
@@ -189,6 +190,8 @@ function syncHubs() {
   }
   return hubs;
 }
+
+const hubRadius = (level) => 6 + Math.max(level, 1) * 2.4; // a hub of unknown level is drawn as the smallest
 
 const toUnits = (pos) => ({ x: (pos.x / 100) * MAP_W, y: (pos.y / 100) * MAP_H });
 
@@ -262,6 +265,7 @@ function placeMarkers() {
     markerEls[city.id].setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${k})`);
   }
   placeHubs();
+  renderWatchers();
 }
 
 function placeHubs() {
@@ -341,6 +345,7 @@ function renderMap() {
   layer.selection.setAttribute("d", CITY_BY_ID[ui.selected] ? ringsPath(cellRings[ui.selected]) : "");
   renderRoutes();
   renderTrades();
+  renderWatchers();
 }
 
 function renderRoutes() {
@@ -391,6 +396,87 @@ function renderTrades() {
     }
     layer.trades.append(g);
   });
+}
+
+/** Who else online has each city or hub open: id -> the people, in the order the server lists them. */
+function watchers() {
+  const me = store.session;
+  const myTeam = allianceOf(plan(), me.alliance)?.tag || me.team || "";
+  const open = new Map();
+  for (const person of store.presence?.people || []) {
+    if (!person.focus || (person.name === me.name && person.alliance === myTeam)) continue;
+    if (!open.has(person.focus)) open.set(person.focus, []);
+    open.get(person.focus).push(person);
+  }
+  return open;
+}
+
+const personLabel = (x) => `${x.name}${x.alliance ? ` [${x.alliance}]` : ""}`;
+const shortName = (name) => (name.length > 8 ? `${name.slice(0, 7)}\u2026` : name);
+
+/**
+ * Marks each territory another person online has open: a small eye in their alliance's colour,
+ * with their name where the labels have room for it and the eye alone on a phone showing the
+ * whole map. The marks sit above everything else on the map, so a hub next door never hides one.
+ */
+function renderWatchers() {
+  if (!store || !layer.watch) return;
+  const open = watchers();
+  const k = markerScale().toFixed(4);
+  const marks = [];
+  for (const [id, el] of [...Object.entries(markerEls), ...Object.entries(hubEls)]) {
+    const list = open.get(id);
+    el.classList.toggle("watched", !!list);
+    if (!list) continue;
+    const city = CITY_BY_ID[id];
+    const point = city ? cityPoint(id) : hubPoint(id);
+    if (!point || (!city && !ui.hubs)) continue;
+    // Over the left end of the label, clear of the finalized dot on its right.
+    let at = [-15, -21];
+    if (!city) at = [-hubRadius(hubOf(plan(), id).level) * 0.5, -hubRadius(hubOf(plan(), id).level) - 4.5];
+    else if (city.level !== 7) at = [-labelWidth(id, labelsCompact) / 2 + 6.5, -14.5];
+    const g = s("g", {
+      class: "watch",
+      "data-id": id,
+      transform: `translate(${point.x.toFixed(1)} ${point.y.toFixed(1)}) scale(${k}) translate(${at[0].toFixed(1)} ${at[1].toFixed(1)})`,
+    });
+    g.style.setProperty("--w", list[0].color ? safeColor(list[0].color) : "#7d8791");
+    const title = s("title");
+    title.textContent = `${list.map(personLabel).join(", ")} ${list.length === 1 ? "has" : "have"} this open`;
+    const text = s("text", { class: "n", x: 11, y: 0.6 });
+    const more = list.length > 1 ? `+${list.length - 1}` : "";
+    text.textContent = labelsCompact ? (more ? String(list.length) : "") : `${shortName(list[0].name)}${more ? ` ${more}` : ""}`;
+    g.append(title, s("path", { class: "eye", d: "M-8.5 0Q0 -7.4 8.5 0Q0 7.4 -8.5 0Z" }), s("circle", { class: "iris", r: 3.3 }), s("circle", { class: "pupil", r: 1.3 }), text);
+    marks.push(g);
+  }
+  layer.watch.replaceChildren(...marks);
+  renderAlso();
+}
+
+/** The line in an open record that says who else has it open. Always there, so it never moves the form. */
+function renderAlso() {
+  if (!store) return;
+  const list = (ui.selected && watchers().get(ui.selected)) || [];
+  const text = list.length ? `Also open: ${list.map(personLabel).join(", ")}` : "";
+  for (const id of ["city-also", "hub-also"]) {
+    $(id).textContent = text;
+    $(id).title = text;
+  }
+}
+
+/** Brings a city or hub into view and marks it for a moment, without opening its record. */
+function showOnMap(id) {
+  const point = CITY_BY_ID[id] ? cityPoint(id) : HUB_BY_ID[id] ? hubPoint(id) : null;
+  const el = markerEls[id] || hubEls[id];
+  if (!point || !el) return;
+  const v = ui.view;
+  const inside = point.x > v.x + v.w * 0.12 && point.x < v.x + v.w * 0.88 && point.y > v.y + v.h * 0.12 && point.y < v.y + v.h * 0.88;
+  if (!inside) setView({ x: point.x - v.w / 2, y: point.y - v.h / 2, w: v.w });
+  $("map-frame").scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
+  ping(id);
+  el.classList.add("found");
+  clearTimeout(showOnMap.timer);
+  showOnMap.timer = setTimeout(() => document.querySelectorAll("#map .found").forEach((node) => node.classList.remove("found")), 4000);
 }
 
 function ping(id, color) {
@@ -1363,6 +1449,7 @@ function bindDialogs() {
     if (!pick || (pick === OTHER_ALLIANCE && !other)) return showError("login-error", "Choose your alliance. If it is not listed, pick Other and type its name.");
     // Watching needs no passcode. Setting up, a private plan and asking for more than watching do.
     if (!code && (setup || store.access.viewLocked || !store.access.blocked)) return showError("login-error", "Enter the passcode.");
+    showError("login-error", ""); // the last attempt's message must not sit there while this one is on its way
     $("login-submit").disabled = true;
     try {
       const who = { name, alliance: pick === OTHER_ALLIANCE ? "" : pick, other, code };
@@ -1388,7 +1475,23 @@ function bindDialogs() {
         "li",
         {},
         h("i", { style: { "--c": safeColor(person.color) } }),
-        h("span", { text: `${person.name}${person.alliance ? ` [${person.alliance}]` : ""}${person.focus ? `, looking at ${person.focus}` : ""}` }),
+        h(
+          "span",
+          {},
+          `${person.name}${person.alliance ? ` [${person.alliance}]` : ""}`,
+          person.focus && (CITY_BY_ID[person.focus] || hubOf(plan(), person.focus))
+            ? h("button", {
+                type: "button",
+                class: "where",
+                "data-id": person.focus,
+                text: `looking at ${person.focus}${CITY_BY_ID[person.focus] ? ` (${LEVEL_LABELS[CITY_BY_ID[person.focus].level]})` : " (trade hub)"}: show on map`,
+                onclick: () => {
+                  closeDialog($("presence-dialog"));
+                  showOnMap(person.focus);
+                },
+              })
+            : null,
+        ),
         h("small", { text: ROLE_LABEL[person.role] || "" }),
       ),
     );
@@ -1930,7 +2033,11 @@ async function boot() {
   store.on("change", onChange);
   store.on("session", render);
   store.on("status", renderChrome);
-  store.on("presence", renderChrome); // who is online lives in the header button, not on the map
+  // Who is online lives in the header button; the map only marks which territory each has open.
+  store.on("presence", () => {
+    renderChrome();
+    renderWatchers();
+  });
   store.on("signedout", () => toast("You have been signed out. Sign in again to open the plan.", true));
   setInterval(() => {
     if (!document.hidden) renderStrip(true);

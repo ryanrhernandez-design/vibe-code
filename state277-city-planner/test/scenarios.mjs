@@ -1127,14 +1127,44 @@ async function main() {
   await scenario("others can see which city a signed-in person has open", async () => {
     await openCity(leaderA, "E2");
     await viewer.waitForFunction(() => (window.__planner.store.presence?.people || []).some((p) => p.name === "Kira" && p.focus === "E2"), null, { timeout: 5000 });
+    // A small mark on the territory itself: the eye alone on a phone, the eye and a short name where there is room.
+    const markOn = (page) =>
+      page.evaluate(() => {
+        const mark = document.querySelector('#watchers .watch[data-id="E2"]');
+        if (!mark) return null;
+        const box = mark.getBoundingClientRect();
+        const label = document.querySelector('.marker[data-id="E2"] .pill').getBoundingClientRect();
+        return {
+          text: mark.querySelector("text").textContent,
+          title: mark.querySelector("title").textContent,
+          w: Math.round(box.width),
+          h: Math.round(box.height),
+          near: Math.abs(box.left - label.left) < 30 && Math.abs(box.bottom - label.top) < 12,
+          flagged: document.querySelector('.marker[data-id="E2"]').classList.contains("watched"),
+          moving: getComputedStyle(mark).animationName !== "none" || mark.querySelector("animate, animateMotion, animateTransform") !== null,
+        };
+      });
+    for (const [who, page, wide] of [["viewer", viewer, false], ["admin", admin, true]]) {
+      await page.waitForFunction(() => document.querySelector('#watchers .watch[data-id="E2"]'), null, { timeout: 5000 });
+      const mark = await markOn(page);
+      assert(mark.flagged && mark.near, `${who}: the mark sits on E2's label`);
+      assert(mark.title.includes("Kira"), `${who}: it says who has the city open (${mark.title})`);
+      equal(mark.text, wide ? "Kira" : "", `${who}: ${wide ? "with the name beside it" : "the eye alone, with the whole map on a phone"}`);
+      assert(mark.w <= (wide ? 70 : 22) && mark.h <= 18, `${who}: it is a small mark (${mark.w} by ${mark.h})`);
+      assert(!mark.moving, `${who}: and it stays still`);
+    }
+    equal(await leaderA.locator("#watchers .watch").count(), 0, "nobody's own open city is marked for them");
     await viewer.locator("#presence-button").tap();
     assert((await viewer.textContent("#presence-list")).includes("looking at E2"), "the online list says what Kira is looking at");
-    await viewer.locator("#presence-dialog [data-close]").tap();
-    for (const [who, page] of [["viewer", viewer], ["admin", admin]]) {
-      const onMap = await page.evaluate(() => [...document.querySelectorAll("#map text")].filter((t) => t.textContent.includes("Kira")).length);
-      equal(onMap, 0, `${who}: nobody's name is drawn on the map`);
-    }
+    // The line in the list leads to the territory on the map.
+    await viewer.locator('#presence-list .where[data-id="E2"]').first().tap();
+    await viewer.waitForFunction(() => !document.getElementById("presence-dialog").open && document.querySelector('.marker[data-id="E2"]').classList.contains("found"), null, { timeout: 4000 });
+    equal(await viewer.evaluate(() => window.__planner.ui.selected), "", "showing it on the map opens nothing");
+    await openCity(viewer, "E2", true);
+    assert((await viewer.textContent("#city-also")).includes("Kira"), "the open record says who else has it open");
+    await closeEditor(viewer);
     await closeEditor(leaderA);
+    for (const page of [viewer, admin]) await page.waitForFunction(() => !document.querySelector("#watchers .watch") && !document.querySelector("#map .watched"), null, { timeout: 5000 });
   });
 
   await scenario("hostile text is shown as text, never run", async () => {
