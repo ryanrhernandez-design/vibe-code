@@ -465,6 +465,7 @@ export class ClaudeStore extends BaseStore {
         power: Number(a.power) || 0,
         corner: a.corner || "",
         order: a.order || 0,
+        ...(a.cap ? { cap: Number(a.cap) } : {}),
       }));
     for (const c of cities || []) if (CITY_BY_ID[c.id]) plan.cities[c.id] = { ...c };
     for (const p of layout || []) if (CITY_BY_ID[p.id]) plan.layout[p.id] = { x: Number(p.x), y: Number(p.y) };
@@ -549,7 +550,16 @@ export class ClaudeStore extends BaseStore {
             }
           }
           const { id, ...rest } = op.a;
-          await db.doc(`alliances/${id}`).set({ ...rest, order: existing?.order || at });
+          // Editing the roster row does not touch the city cap, which is set on its own.
+          await db.doc(`alliances/${id}`).set({ ...(existing?.cap ? { cap: existing.cap } : {}), ...rest, order: existing?.order || at });
+          break;
+        }
+        case "cap": {
+          const existing = allianceOf(this.plan, op.id);
+          if (existing) {
+            const { id, ...rest } = existing;
+            await db.doc(`alliances/${id}`).set({ ...rest, cap: op.cap });
+          }
           break;
         }
         case "allianceRemove":

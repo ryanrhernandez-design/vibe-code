@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { OUT, loadPlaywright, startServer, openPage, snapshot, serverState, waitConverged, api, sleep, pinch, args } from "./lib.mjs";
-import { defaultPlan, upgradeHubs, hubsOf } from "../public/core.js";
+import { defaultPlan, upgradeHubs, hubsOf, CITIES, capOf, citiesOf } from "../public/core.js";
 
 const { chromium, devices } = loadPlaywright();
 const opt = args({ port: 8811, only: "", headed: false });
@@ -72,6 +72,17 @@ async function openCity(page, id, touch = false) {
   if (touch) await marker.tap();
   else await marker.click();
   await page.waitForFunction((want) => window.__planner.ui.selected === want, id, { timeout: 4000 });
+}
+
+// Tap a city by where its label is. The Capital's ring spins, so its marker never counts as still.
+async function tapMarker(page, id) {
+  const at = await page.evaluate((cid) => {
+    const pill = document.querySelector(`.marker[data-id="${cid}"] .pill`);
+    pill.scrollIntoView({ block: "center", behavior: "instant" });
+    const b = pill.getBoundingClientRect();
+    return [b.x + b.width / 2, b.y + b.height / 2];
+  }, id);
+  await page.touchscreen.tap(at[0], at[1]);
 }
 
 async function closeEditor(page) {
@@ -227,23 +238,96 @@ async function main() {
     await converge();
   });
 
-  await scenario("quick assign gives a city away with one tap", async () => {
-    await leaderB.click("#toolbar-wrap > summary");
+  await scenario("choosing cities: pick an alliance, tap every city it takes, up to its saved city cap", async () => {
+    const waitPlanned = (id, want) =>
+      leaderB.waitForFunction(([cid, w]) => (JSON.parse(window.__planner.snapshot().plan).cities[cid]?.planned || "") === w, [id, want], { timeout: 5000 });
+    const count = () => leaderB.evaluate(() => `${document.getElementById("claim-count").dataset.have}/${document.getElementById("claim-count").dataset.cap}`);
+    const waitCount = (want) =>
+      leaderB.waitForFunction((w) => `${document.getElementById("claim-count").dataset.have}/${document.getElementById("claim-count").dataset.cap}` === w, want, { timeout: 5000 });
+    const capOnServer = async () => (await serverState(server.url, tokens.admin)).plan.alliances.find((a) => a.id === "nmvm").cap;
+
+    assert(await viewer.locator("#paint").isDisabled(), "a guest cannot choose cities");
+    assert(await viewer.locator('#cap-choice [data-cap="7"]').isDisabled(), "or set a city cap");
+    equal(await leaderB.textContent("#cap-label"), "NMVM city cap", "a leader is shown the cap of the alliance they signed in for");
+    equal(await leaderB.getAttribute('#cap-choice [data-cap="6"]', "aria-pressed"), "true", "which starts at six");
+
+    // Open cities nearest NMVM's corner, the three this suite has always used first. Earlier
+    // scenarios may have left NMVM a city or two: those count towards its cap as well.
+    const before = await planOf(leaderB);
+    const had = citiesOf(before, "nmvm");
+    const near = CITIES.filter((c) => c.level !== 7 && !["A33", "A38", "A30"].includes(c.id) && !before.cities[c.id]?.planned && !before.cities[c.id]?.locked)
+      .sort((a, b) => Math.hypot(a.x, 100 - a.y) - Math.hypot(b.x, 100 - b.y))
+      .map((c) => c.id);
+    const picks = ["A33", "A38", "A30", ...near].slice(0, 6 - had);
+    const seventh = near.find((id) => !picks.includes(id));
+    assert(picks.length >= 4, `NMVM starts this scenario with room for at least four cities (it has ${had})`);
+
     await leaderB.selectOption("#paint", "nmvm");
-    await leaderB.click("#toolbar-wrap > summary");
-    for (const id of ["A33", "A38", "A30"]) {
-      const marker = leaderB.locator(`.marker[data-id="${id}"]`);
-      await marker.scrollIntoViewIfNeeded();
-      await marker.tap();
-      await leaderB.waitForFunction((cid) => JSON.parse(window.__planner.snapshot().plan).cities[cid]?.planned === "nmvm", id, { timeout: 5000 });
+    for (const id of picks) {
+      await tapMarker(leaderB, id);
+      await waitPlanned(id, "nmvm");
     }
-    assert(await leaderB.locator("#chip-assign").isVisible(), "the status strip says quick assign is on");
-    assert((await leaderB.textContent("#chip-assign")).includes("NMVM"), "and for which alliance");
-    await leaderB.click("#toolbar-wrap > summary");
-    await leaderB.selectOption("#paint", "");
-    await leaderB.click("#toolbar-wrap > summary");
+    equal(await leaderB.evaluate(() => window.__planner.ui.selected), "", "choosing does not open a record");
+    equal(await count(), "6/6", "the bar counts the cities chosen");
+    assert(await leaderB.locator("#chip-assign").isVisible(), "the status strip says choosing is on");
+    assert((await leaderB.textContent("#chip-assign")).includes("NMVM 6/6"), "for which alliance, and how far along");
+    equal((await city(leaderB, "A38")).status, "Proposed", "chosen cities are marked Proposed");
+
+    assert((await leaderB.textContent("#claim-count")).includes("that is its cap"), "the bar says the alliance is at its cap");
+    await tapMarker(leaderB, seventh);
+    await leaderB.waitForFunction(() => document.getElementById("toast").textContent.includes("already has 6 of 6 cities"), null, { timeout: 5000 });
+    const covered = await leaderB.evaluate(() => {
+      const t = document.getElementById("toast").getBoundingClientRect();
+      return [...document.querySelectorAll("#cap-choice button")].some((b) => {
+        const r = b.getBoundingClientRect();
+        return r.bottom > 0 && r.top < innerHeight && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
+      });
+    });
+    assert(!covered, "the message does not sit on the cap buttons it points to");
+    equal((await city(leaderB, seventh)).planned || "", "", "a seventh city is refused at a cap of six");
+    const direct = await api(server.url, "/api/op", { method: "POST", token: tokens.leaderB, body: { op: { t: "city", id: seventh, patch: { planned: "nmvm" } } } });
+    equal(direct.status, 400, "and the server refuses it too");
+
+    await leaderB.tap('#cap-choice [data-cap="7"]');
+    await waitCount("6/7");
+    equal(await capOnServer(), 7, "the new city cap is saved on the server");
+    await sleep(700); // a second tap on one city within 600 ms is read as a double tap and ignored
+    await tapMarker(leaderB, seventh);
+    await waitPlanned(seventh, "nmvm");
+    equal(await count(), "7/7", "with the cap raised the seventh city goes in");
+
+    await leaderB.tap('#cap-choice [data-cap="6"]');
+    await leaderB.waitForFunction(() => document.getElementById("toast").textContent.includes("before lowering its cap"), null, { timeout: 5000 });
+    equal(await capOnServer(), 7, "the cap cannot drop below the cities already planned");
+
+    await tapMarker(leaderB, "Capital");
+    await waitPlanned("Capital", "nmvm");
+    equal(await count(), "7/7", "the Capital does not count towards the cap");
+    await sleep(700);
+    await tapMarker(leaderB, "Capital");
+    await waitPlanned("Capital", "");
+
+    await sleep(700);
+    for (const id of [seventh, ...picks.slice(3)]) {
+      await tapMarker(leaderB, id);
+      await waitPlanned(id, "");
+    }
+    equal(await count(), `${had + 3}/7`, "tapping a chosen city again takes it off");
+
     await converge();
-    equal((await city(admin, "A38")).status, "Proposed", "painted cities are marked Proposed");
+    const row = await admin.evaluate(() => document.querySelector('#roster-body tr[data-alliance="nmvm"] td.total').textContent);
+    equal(row, `${had + 3}/7`, "the roster shows cities against the cap on every screen");
+    assert((await admin.textContent("#activity")).includes("NMVM: city cap set to 7"), "and the log says who raised it");
+
+    await leaderB.tap("#claim-done");
+    equal(await leaderB.inputValue("#paint"), "", "Done switches choosing off");
+    assert(await leaderB.locator("#chip-assign").isHidden(), "and the status strip stops saying so");
+    await openCity(leaderB, "A33", true);
+    await closeEditor(leaderB);
+    await leaderB.reload();
+    await leaderB.waitForFunction(() => window.__planner?.store.session.role === "editor", null, { timeout: 10000 });
+    await leaderB.waitForFunction(() => document.querySelector('#cap-choice [data-cap="7"]')?.getAttribute("aria-pressed") === "true", null, { timeout: 5000 });
+    equal(await count(), `${had + 3}/7`, "after a reload the cap and the count are as they were left");
   });
 
   await scenario("a finalized city can only be changed by an admin", async () => {
@@ -276,7 +360,8 @@ async function main() {
     await leaderA.waitForFunction(() => document.getElementById("city-fields").disabled, null, { timeout: 5000 });
     assert(await leaderA.locator("#chip-locked").isVisible(), "everyone sees the plan is locked");
     assert(await viewer.locator("#chip-locked").isVisible(), "guests included");
-    assert(await leaderA.locator("#paint").isDisabled(), "quick assign is switched off while locked");
+    assert(await leaderA.locator("#paint").isDisabled(), "choosing cities is switched off while locked");
+    assert(await leaderA.locator('#cap-choice [data-cap="8"]').isDisabled(), "and so is the city cap");
     const res = await api(server.url, "/api/op", { method: "POST", token: tokens.leaderA, body: { op: { t: "city", id: "A3", patch: { planned: "embr" } } } });
     equal(res.status, 400, "the server refuses leader edits while locked");
     await openAdmin();
@@ -608,21 +693,33 @@ async function main() {
     assert(!("H11" in (await serverState(server.url, tokens.admin)).plan.hubs), "nothing of the hub is left on the server");
   });
 
-  await scenario("drafting from the starting corners proposes every open city", async () => {
+  await scenario("drafting from the starting corners fills each corner alliance up to its city cap", async () => {
+    const before = await planOf(viewer);
+    const corners = before.alliances.filter((a) => a.corner);
+    equal(corners.length, 4, "four alliances have a starting corner");
+    for (const a of corners) assert(citiesOf(before, a.id) < capOf(a), `${a.tag} has room before the draft`);
     await openAdmin();
     await admin.click("#draft-corners");
-    assert((await admin.textContent("#confirm-text")).includes("cities without a plan"), "the admin confirms first");
+    assert((await admin.textContent("#confirm-text")).includes("city cap"), "the admin confirms first, and is told about the cap");
     await admin.click("#confirm-yes");
     await converge(15000);
     const plan = await planOf(viewer);
+    for (const a of corners) equal(citiesOf(plan, a.id), capOf(a), `${a.tag} is drafted up to its cap and no further`);
+    equal(capOf(plan.alliances.find((a) => a.id === "nmvm")), 7, "an alliance with a higher cap gets the extra city");
     equal(plan.cities.A6.planned, "embr", "top left corner goes to EMBR");
     equal(plan.cities.A7.planned, "stry", "top right corner goes to STRY");
     equal(plan.cities.A33.planned, "nmvm", "bottom left corner goes to NMVM");
     equal(plan.cities.A36.planned, "sa01", "bottom right corner goes to SA01");
     equal(plan.cities.Capital?.planned || "", "", "the Capital is left open");
     equal(plan.cities.D1.planned, "sa01", "a finalized city is not touched");
-    equal(await viewer.textContent("#stat-unassigned"), "1", "only the Capital is unassigned");
+    for (const [id, c] of Object.entries(before.cities)) if (c.planned) equal(plan.cities[id].planned, c.planned, `${id} keeps the plan it had`);
+    const open = CITIES.filter((c) => !plan.cities[c.id]?.planned).length;
+    equal(await viewer.textContent("#stat-unassigned"), String(open), "every other city stays open for the leaders to choose");
     assert((await viewer.locator("#routes .route").count()) >= 4, "advance routes are drawn from each corner");
+    await openAdmin();
+    await admin.click("#draft-corners");
+    await admin.waitForFunction(() => document.getElementById("toast").textContent.includes("Nothing to draft"), null, { timeout: 5000 });
+    await admin.click("#admin-dialog [data-close]");
   });
 
   await scenario("going offline says so, refuses the save, then catches up", async () => {

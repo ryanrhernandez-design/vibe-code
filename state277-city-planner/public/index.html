@@ -79,10 +79,6 @@
       <option value="owner">Current owner</option>
     </select>
   </div>
-  <div class="field" id="paint-field">
-    <label for="paint">Quick assign</label>
-    <select id="paint"></select>
-  </div>
   <div class="layers" role="group" aria-label="Map layers">
     <button type="button" class="toggle" id="toggle-labels" aria-pressed="true">Labels</button>
     <button type="button" class="toggle" id="toggle-hubs" aria-pressed="true">Trade hubs</button>
@@ -122,6 +118,23 @@
         <span class="corner right" id="corner-br"></span>
       </div>
     </div>
+    <!-- Under the map, never above it: what it shows changes with the person and the plan. -->
+    <section class="claim" id="claim" aria-label="Choose cities for an alliance">
+      <div class="field" id="paint-field">
+        <label for="paint">Choose cities for</label>
+        <select id="paint"></select>
+      </div>
+      <div class="field cap-field">
+        <span class="eyebrow" id="cap-label">City cap</span>
+        <div class="cap-choice" id="cap-choice" role="group" aria-labelledby="cap-label">
+          <button type="button" class="toggle cap" data-cap="6" aria-pressed="false">6</button>
+          <button type="button" class="toggle cap" data-cap="7" aria-pressed="false">7</button>
+          <button type="button" class="toggle cap" data-cap="8" aria-pressed="false">8</button>
+        </div>
+      </div>
+      <p class="claim-count" id="claim-count" aria-live="polite"></p>
+      <button type="button" class="button primary" id="claim-done" hidden>Done</button>
+    </section>
     <ul class="map-key" id="map-key">
       <li><i class="key key-proposed"></i>Proposed</li>
       <li><i class="key key-confirmed"></i>Confirmed</li>
@@ -269,7 +282,7 @@
               <th scope="col" class="num" title="Level 4">L4</th>
               <th scope="col" class="num" title="Level 5">L5</th>
               <th scope="col" class="num" title="Level 6">L6</th>
-              <th scope="col" class="num" title="Capital">Cap</th>
+              <th scope="col" class="num capital-col" title="Capital" aria-label="Capital"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M1 6 3.5 1.7h5L11 6 8.5 10.3h-5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></th>
             </tr>
           </thead>
           <tbody id="roster-body"></tbody>
