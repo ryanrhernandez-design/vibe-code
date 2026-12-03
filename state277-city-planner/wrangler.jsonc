@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "state277-city-planner",
+  "name": "vibe-code",
+  "workers_dev": true,
   "main": "src/worker.js",
   "compatibility_date": "2025-10-01",
   "assets": {
