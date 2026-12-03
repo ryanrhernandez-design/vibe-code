@@ -28,7 +28,13 @@
   </div>
 </header>
 
-<div class="ticker" id="ticker" aria-hidden="true"><span class="ticker-tag">Latest</span><span class="ticker-text" id="ticker-text">Waiting for the first change</span></div>
+<!-- One fixed-height line for everything that can change while someone is mid-tap. -->
+<button type="button" class="ticker" id="ticker" aria-label="Plan status. Open for details.">
+  <span class="strip-chip alert" id="chip-locked" hidden>Locked</span>
+  <span class="strip-chip signal" id="chip-assign" hidden></span>
+  <span class="ticker-tag" id="ticker-tag">Latest</span>
+  <span class="ticker-text" id="ticker-text">Waiting for the first change</span>
+</button>
 
 <div class="notices" id="notices"></div>
 
@@ -126,6 +132,7 @@
       <li><i class="key key-route"></i>Advance route</li>
     </ul>
     <p class="map-help" id="map-help">Tap a territory to open its record. Pinch, or use the &minus; and + buttons under the map, to zoom.</p>
+    <p class="map-help" id="hub-help" hidden></p>
     <section class="panel activity-panel">
       <div class="panel-head">
         <h2>Recent changes</h2>
@@ -149,7 +156,7 @@
           </div>
           <button type="button" class="icon-button" id="close-editor" aria-label="Close">&times;</button>
         </div>
-        <p class="form-hint" id="form-hint" hidden></p>
+        <p class="form-hint" id="form-hint"></p>
         <fieldset id="city-fields">
           <div class="field">
             <label for="city-planned">Planned alliance</label>
@@ -213,7 +220,7 @@
           </div>
           <button type="button" class="icon-button" id="close-hub" aria-label="Close">&times;</button>
         </div>
-        <p class="form-hint" id="hub-hint" hidden></p>
+        <p class="form-hint" id="hub-hint"></p>
         <fieldset id="hub-fields">
           <div class="field">
             <label for="hub-holder">Planned holder</label>
@@ -315,6 +322,14 @@
     <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
   </div>
   <ul class="people" id="presence-list"></ul>
+</dialog>
+
+<dialog id="status-dialog" aria-labelledby="status-title">
+  <div class="dialog-head">
+    <h2 id="status-title">Plan status</h2>
+    <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
+  </div>
+  <ul class="status-list" id="status-list"></ul>
 </dialog>
 
 <!-- Alliances -->

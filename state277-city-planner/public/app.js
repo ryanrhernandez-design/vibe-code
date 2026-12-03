@@ -75,6 +75,7 @@ const ui = {
   hubDirty: false,
   hubBase: "",
   tempPos: null, // { id, x, y } while an admin drags a marker
+  sending: 0, // changes on their way to the server
 };
 
 let store;
@@ -342,21 +343,33 @@ function placeViewers() {
   layer.viewers.replaceChildren();
   const people = store?.presence?.people || [];
   const k = markerScale();
+  const compact = pxPerUnit() < 0.62; // roughly: the whole map on a phone
   const seen = {};
   for (const person of people) {
     if (!person.focus || (person.name === store.session.name && person.role === store.session.role)) continue;
     const point = CITY_BY_ID[person.focus] ? cityPoint(person.focus) : HUB_BY_ID[person.focus] ? hubPoint(person.focus) : null;
     if (!point) continue;
     const stack = (seen[person.focus] = (seen[person.focus] || 0) + 1);
-    const label = person.name.slice(0, 12);
-    const w = 10 + label.length * 5.3;
-    const g = s("g", { class: "viewer", transform: `translate(${point.x.toFixed(1)} ${point.y.toFixed(1)}) scale(${k.toFixed(4)})` });
-    const inner = s("g", { transform: `translate(0 ${-11 - stack * 13})` });
-    const rect = s("rect", { x: -w / 2, y: -6.5, width: w, height: 13, rx: 1.5 });
-    if (person.color) rect.style.setProperty("--c", safeColor(person.color));
-    const text = s("text", { x: 0, y: 0.5, "text-anchor": "middle" });
-    text.textContent = label;
-    inner.append(rect, text);
+    const g = s("g", { class: compact ? "viewer compact" : "viewer", "data-name": person.name, transform: `translate(${point.x.toFixed(1)} ${point.y.toFixed(1)}) scale(${k.toFixed(4)})` });
+    let inner;
+    if (compact) {
+      // Small map: a badge with the person's initial on the corner of the label, which stays readable.
+      inner = s("g", { transform: `translate(${10 + (stack - 1) * 9} -8)` });
+      const dot = s("circle", { r: 5 });
+      if (person.color) dot.style.setProperty("--c", safeColor(person.color));
+      const text = s("text", { x: 0, y: 0.4, "text-anchor": "middle" });
+      text.textContent = person.name.slice(0, 1).toUpperCase();
+      inner.append(dot, text);
+    } else {
+      const label = person.name.slice(0, 12);
+      const w = 10 + label.length * 5.3;
+      inner = s("g", { transform: `translate(0 ${-11 - stack * 13})` });
+      const rect = s("rect", { x: -w / 2, y: -6.5, width: w, height: 13, rx: 1.5 });
+      if (person.color) rect.style.setProperty("--c", safeColor(person.color));
+      const text = s("text", { x: 0, y: 0.5, "text-anchor": "middle" });
+      text.textContent = label;
+      inner.append(rect, text);
+    }
     g.append(inner);
     layer.viewers.append(g);
   }
@@ -558,14 +571,19 @@ function scheduleDragFrame() {
 let toastTimer = 0;
 function toast(message, bad = false) {
   const node = $("toast");
+  // An open dialog sits above the page, so the message has to live inside it to be seen.
+  const host = [...document.querySelectorAll("dialog[open]")].pop() || document.body;
+  if (node.parentNode !== host) host.append(node);
   node.textContent = message;
   node.classList.toggle("bad", bad);
+  node.dataset.n = String((Number(node.dataset.n) || 0) + 1); // lets the simulator tell two messages apart
   node.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (node.hidden = true), bad ? 5200 : 2600);
 }
 
 async function send(op, okMessage) {
+  ui.sending += 1;
   try {
     await store.send(op);
     if (okMessage) toast(okMessage);
@@ -573,6 +591,8 @@ async function send(op, okMessage) {
   } catch (err) {
     toast(err.message || "That change could not be saved.", true);
     return false;
+  } finally {
+    ui.sending -= 1;
   }
 }
 
@@ -705,8 +725,10 @@ function renderEditor() {
         hint = "Someone else just changed this city. Saving only sends the fields you edited.";
       }
     }
-    $("form-hint").textContent = hint;
-    $("form-hint").hidden = !hint;
+    // Always present, so a hint that arrives mid-edit never pushes the fields down.
+    const kind = !editable ? "readonly" : hint ? "conflict" : "";
+    $("form-hint").textContent = hint || "Saving sends only the fields you changed.";
+    $("form-hint").dataset.kind = kind;
     $("city-fields").disabled = !editable;
     $("city-locked").disabled = !isAdmin();
     $("city-locked-row").hidden = !isAdmin() && !record.locked;
@@ -732,8 +754,8 @@ function renderEditor() {
       ui.hubBase = base;
       ui.hubDirty = false;
     }
-    $("hub-hint").textContent = hint;
-    $("hub-hint").hidden = !hint;
+    $("hub-hint").textContent = hint || "Plan which alliance holds this hub.";
+    $("hub-hint").dataset.kind = !editable ? "readonly" : record.placed ? "" : "conflict";
     $("hub-fields").disabled = !editable;
     $("hub-actions").hidden = !editable;
     $("hub-signin").hidden = !(guest && store.features.login);
@@ -822,18 +844,82 @@ function renderActivity() {
       }),
     );
   }
-  const ticker = $("ticker-text");
-  if (entries[0]) {
-    const by = entries[0].by || (entries[0].uid && store.nameOf ? store.nameOf(entries[0].uid) : "");
-    ticker.textContent = `${formatTime(entries[0].at)}  ${by ? `${by}${entries[0].alliance ? ` [${entries[0].alliance}]` : ""}  ` : ""}${entries[0].text}`;
-    if (fresh) {
-      ticker.classList.remove("fresh");
-      void ticker.offsetWidth;
-      ticker.classList.add("fresh");
-    }
-  } else ticker.textContent = "Waiting for the first change";
   lastLogKey = topKey || lastLogKey;
 }
+
+// ------------------------------------------------------------ status strip
+//
+// One fixed-height line under the header carries everything that can change while
+// someone is mid-tap: plan locked, quick assign, the leadership notice, the latest
+// change. Nothing that arrives from other people may alter the page layout, because
+// a banner that pushes the map down makes people tap the wrong territory.
+
+let stripTurn = 0;
+let stripShown = "";
+let stripLatest = "";
+
+function stripMessages() {
+  const out = [];
+  const note = plan().meta.note;
+  if (note) out.push({ tag: "Notice", text: note.replace(/\s+/g, " ") });
+  const e = store.log[0];
+  if (e) {
+    const by = e.by || (e.uid && store.nameOf ? store.nameOf(e.uid) : "");
+    out.push({ tag: "Latest", key: `${e.at}|${e.text}`, text: `${formatTime(e.at)}  ${by ? `${by}${e.alliance ? ` [${e.alliance}]` : ""}  ` : ""}${e.text}` });
+  }
+  if (!out.length) out.push({ tag: "Latest", text: "Waiting for the first change" });
+  return out;
+}
+
+function renderStrip(advance = false) {
+  const p = plan();
+  const painting = !!ui.paint && canEdit();
+  $("chip-locked").hidden = !p.meta.locked;
+  $("chip-assign").hidden = !painting;
+  if (painting) $("chip-assign").textContent = ui.paint === "__clear" ? "Quick assign: clear" : `Quick assign: ${allianceOf(p, ui.paint)?.tag || "?"}`;
+  $("map-frame").classList.toggle("painting", painting);
+  const messages = stripMessages();
+  const latest = messages.find((m) => m.key);
+  // A new change always takes the line; otherwise the notice and the latest change take turns.
+  if (latest && latest.key !== stripLatest) {
+    stripTurn = messages.indexOf(latest);
+    stripLatest = latest.key;
+  } else if (advance) stripTurn += 1;
+  const m = messages[stripTurn % messages.length];
+  const shown = `${m.tag}|${m.text}`;
+  if (shown === stripShown) return;
+  stripShown = shown;
+  $("ticker-tag").textContent = m.tag;
+  $("ticker-tag").classList.toggle("notice", m.tag === "Notice");
+  const text = $("ticker-text");
+  text.textContent = m.text;
+  if (!reducedMotion) {
+    text.classList.remove("fresh");
+    void text.offsetWidth;
+    text.classList.add("fresh");
+  }
+}
+
+function openStatus() {
+  const p = plan();
+  const rows = [];
+  if (p.meta.locked) rows.push(["Locked", "The plan is locked. Only admins can change it right now."]);
+  if (ui.paint && canEdit()) {
+    rows.push(["Quick assign", ui.paint === "__clear" ? "Every city you tap is cleared." : `Every city you tap goes to ${allianceOf(p, ui.paint)?.tag || "that alliance"}.`]);
+  }
+  if (p.meta.note) rows.push(["Notice", p.meta.note]);
+  const e = store.log[0];
+  if (e) {
+    const by = e.by || (e.uid && store.nameOf ? store.nameOf(e.uid) : "");
+    rows.push(["Latest change", `${formatTime(e.at)} · ${by ? `${by}${e.alliance ? ` [${e.alliance}]` : ""} · ` : ""}${e.text}`]);
+  }
+  rows.push(["Connection", store.status.text]);
+  rows.push(["You", $("foot-mode").textContent]);
+  $("status-list").replaceChildren(...rows.map(([k, v]) => h("li", {}, h("b", { text: k }), h("span", { text: v }))));
+  openDialog($("status-dialog"));
+}
+
+const SYNC_WORD = { loading: "Loading", live: "Live", syncing: "Syncing", offline: "Offline", locked: "Private", local: "Local" };
 
 function renderChrome() {
   const p = plan();
@@ -843,7 +929,9 @@ function renderChrome() {
 
   const sync = $("sync");
   sync.dataset.state = store.status.state;
-  $("sync-text").textContent = store.status.text;
+  sync.title = store.status.text;
+  // A short fixed-width word, so a dropped connection never reflows the header.
+  $("sync-text").textContent = SYNC_WORD[store.status.state] || store.status.text;
 
   const account = $("account-button");
   account.hidden = !store.features.login;
@@ -862,26 +950,23 @@ function renderChrome() {
 
   $("open-admin").hidden = !isAdmin();
   $("manage-alliances").hidden = !isAdmin();
-  $("paint-field").hidden = !canEdit() || (p.meta.locked && !isAdmin());
-  if ($("paint-field").hidden && ui.paint) {
+  // Switched off, not removed, while the plan is locked: removing it would reflow the toolbar.
+  const paintOff = !canEdit() || (p.meta.locked && !isAdmin());
+  $("paint-field").hidden = !canEdit();
+  $("paint").disabled = paintOff;
+  if (paintOff && ui.paint) {
     ui.paint = "";
     $("paint").value = "";
   }
   $("map-blocked").hidden = !store.access.blocked;
 
+  // Only notices that never change while the page is open may sit in the page flow.
   const notices = [];
   if (store.kind === "local" && store.reason) notices.push(["warn", store.reason]);
-  if (p.meta.note) notices.push(["info", p.meta.note]);
-  if (p.meta.locked) notices.push(["warn", "The plan is locked. Only admins can change it right now."]);
-  if (ui.paint && canEdit()) {
-    const a = allianceOf(p, ui.paint);
-    notices.push(["warn", ui.paint === "__clear" ? "Quick assign is on: every city you tap is cleared." : `Quick assign is on: every city you tap goes to ${a?.tag || "that alliance"}.`]);
-  }
-  if (isAdmin() && ui.hubs) {
-    const loose = HUBS.filter((hub) => !hubOf(p, hub.id).placed).length;
-    if (loose) notices.push(["info", `${loose} of 10 trade hubs are still at placeholder positions. Open Admin, then Move cities and hubs, and drag each to its real spot.`]);
-  }
   $("notices").replaceChildren(...notices.map(([kind, text]) => h("div", { class: `notice ${kind}` }, h("span", { text }))));
+  const loose = isAdmin() && ui.hubs ? HUBS.filter((hub) => !hubOf(p, hub.id).placed).length : 0;
+  $("hub-help").hidden = !loose;
+  if (loose) $("hub-help").textContent = `${loose} of 10 trade hubs are still at placeholder positions. Open Admin, choose Move cities and hubs, and drag each to its real spot.`;
 
   const mode = $("map-mode");
   mode.hidden = !ui.moveMode;
@@ -895,6 +980,7 @@ function renderChrome() {
   const where = { server: "Shared plan, saved on the server.", claude: "Shared plan, saved with this Claude page.", local: "Saved in this browser only." }[store.kind];
   const role = { admin: "You are an admin.", editor: "You can edit.", viewer: "You can view.", guest: "You are viewing." }[session.role];
   $("foot-mode").textContent = `${where} ${role}`;
+  renderStrip();
 }
 
 function render() {
@@ -976,6 +1062,10 @@ function bindDialogs() {
     dialog.addEventListener("click", (e) => {
       if (e.target.closest("[data-close]")) closeDialog(dialog);
     });
+    dialog.addEventListener("close", () => {
+      // Keep a message that was showing inside this dialog on screen after it closes.
+      if (dialog.contains($("toast"))) ([...document.querySelectorAll("dialog[open]")].pop() || document.body).append($("toast"));
+    });
   }
   $("confirm-yes").addEventListener("click", () => {
     closeDialog($("confirm-dialog"));
@@ -1001,6 +1091,7 @@ function bindDialogs() {
     await store.logout();
     toast("Signed out.");
   });
+  $("ticker").addEventListener("click", openStatus);
   $("blocked-signin").addEventListener("click", openLogin);
   $("editor-signin").addEventListener("click", openLogin);
   $("hub-signin").addEventListener("click", openLogin);
@@ -1464,6 +1555,9 @@ async function boot() {
     placeViewers();
   });
   store.on("signedout", () => toast("You have been signed out. Sign in again to keep editing.", true));
+  setInterval(() => {
+    if (!document.hidden) renderStrip(true);
+  }, 6000);
   render();
   await store.start();
   render();
@@ -1473,7 +1567,7 @@ async function boot() {
   window.__planner = {
     store,
     ui,
-    snapshot: () => ({ version: store.version ?? null, role: store.session.role, plan: JSON.stringify(store.plan), status: store.status.state }),
+    snapshot: () => ({ version: store.version ?? null, role: store.session.role, plan: JSON.stringify(store.plan), status: store.status.state, sending: ui.sending }),
   };
 }
 

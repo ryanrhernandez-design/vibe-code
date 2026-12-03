@@ -55,7 +55,9 @@ const CITY_ROWS = [
 ];
 
 export const CITIES = CITY_ROWS.map(([id, level, x, y]) => ({ id, level, x, y }));
-export const CITY_BY_ID = Object.fromEntries(CITIES.map((c) => [c.id, c]));
+// Lookup tables with no prototype, so a hostile id such as "constructor" finds nothing.
+const lookup = (list) => Object.freeze(Object.assign(Object.create(null), Object.fromEntries(list.map((item) => [item.id, item]))));
+export const CITY_BY_ID = lookup(CITIES);
 
 // State 277 roster. Power figures are from the in-game Alliance Power board and are editable.
 export const DEFAULT_ALLIANCES = [
@@ -80,7 +82,7 @@ const HUB_ROWS = [
   ["H8", 1, 17.0, 73.5], ["H9", 1, 65.5, 90.0], ["H10", 1, 87.0, 78.0],
 ];
 export const HUBS = HUB_ROWS.map(([id, level, x, y]) => ({ id, level, x, y }));
-export const HUB_BY_ID = Object.fromEntries(HUBS.map((h) => [h.id, h]));
+export const HUB_BY_ID = lookup(HUBS);
 
 export function emptyHub() {
   return { holder: "", coords: "", notes: "" };
@@ -159,15 +161,19 @@ const isColor = (v) => typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v);
 const isDate = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const isId = (v) => typeof v === "string" && /^[a-z0-9][a-z0-9-]{0,31}$/.test(v);
 const clampPct = (v) => Math.min(99, Math.max(1, Math.round(Number(v) * 100) / 100));
+const isCity = (id) => typeof id === "string" && id in CITY_BY_ID;
+const isHub = (id) => typeof id === "string" && id in HUB_BY_ID;
+const isRecord = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const isNumber = (v) => (typeof v === "number" || (typeof v === "string" && v.trim() !== "")) && Number.isFinite(Number(v));
 
 function cleanCityPatch(patch, plan, role, errors) {
   const out = {};
-  if (!patch || typeof patch !== "object") return out;
+  if (!isRecord(patch)) return out;
   const ids = new Set(plan.alliances.map((a) => a.id));
   for (const key of ["owner", "planned", "backup"]) {
     if (key in patch) {
-      const v = patch[key] || "";
-      if (v && !ids.has(v)) errors.push("That alliance is no longer on the roster.");
+      const v = patch[key] ?? "";
+      if (typeof v !== "string" || (v && !ids.has(v))) errors.push("That alliance is no longer on the roster.");
       else out[key] = v;
     }
   }
@@ -191,7 +197,7 @@ function cleanCityPatch(patch, plan, role, errors) {
 }
 
 function cleanAlliance(a, errors) {
-  if (!a || typeof a !== "object") {
+  if (!isRecord(a)) {
     errors.push("Missing alliance details.");
     return null;
   }
@@ -201,7 +207,7 @@ function cleanAlliance(a, errors) {
   if (!tag || !name) errors.push("Enter both an alliance tag and a name.");
   if (!isColor(a.color)) errors.push("Pick a map colour.");
   const power = Math.max(0, Math.min(1e15, Math.round(Number(a.power) || 0)));
-  const corner = a.corner in CORNERS ? a.corner : "";
+  const corner = typeof a.corner === "string" && Object.hasOwn(CORNERS, a.corner) ? a.corner : "";
   return { id: a.id, tag, name, color: String(a.color).toLowerCase(), power, corner };
 }
 
@@ -212,14 +218,14 @@ function cleanAlliance(a, errors) {
  */
 export function checkOp(op, plan, role) {
   const errors = [];
-  if (!op || typeof op !== "object") return { error: "Nothing to save." };
+  if (!isRecord(op)) return { error: "Nothing to save." };
   if (role !== "editor" && role !== "admin") return { error: "Sign in with a leader passcode to make changes." };
   const admin = role === "admin";
   const adminOnly = () => ({ error: "Only an admin can do that." });
 
   switch (op.t) {
     case "city": {
-      if (!CITY_BY_ID[op.id]) return { error: "Unknown city." };
+      if (!isCity(op.id)) return { error: "Unknown city." };
       if (plan.meta.locked && !admin) return { error: "The plan is locked. Ask an admin to unlock it." };
       if (cityOf(plan, op.id).locked && !admin) return { error: `${op.id} is finalized. Only an admin can change it.` };
       const patch = cleanCityPatch(op.patch, plan, role, errors);
@@ -230,8 +236,8 @@ export function checkOp(op, plan, role) {
     case "cities": {
       if (!admin) return adminOnly();
       const patches = {};
-      for (const [id, patch] of Object.entries(op.patches || {})) {
-        if (!CITY_BY_ID[id]) return { error: "Unknown city." };
+      for (const [id, patch] of Object.entries(isRecord(op.patches) ? op.patches : {})) {
+        if (!isCity(id)) return { error: "Unknown city." };
         const p = cleanCityPatch(patch, plan, role, errors);
         if (Object.keys(p).length) patches[id] = p;
       }
@@ -249,13 +255,13 @@ export function checkOp(op, plan, role) {
     }
     case "allianceRemove": {
       if (!admin) return adminOnly();
-      if (!allianceOf(plan, op.id)) return { error: "That alliance is already gone." };
+      if (typeof op.id !== "string" || !allianceOf(plan, op.id)) return { error: "That alliance is already gone." };
       return { op: { t: "allianceRemove", id: op.id } };
     }
     case "move": {
       if (!admin) return adminOnly();
-      if (!CITY_BY_ID[op.id]) return { error: "Unknown city." };
-      if (!Number.isFinite(Number(op.x)) || !Number.isFinite(Number(op.y))) return { error: "Bad position." };
+      if (!isCity(op.id)) return { error: "Unknown city." };
+      if (!isNumber(op.x) || !isNumber(op.y)) return { error: "Bad position." };
       return { op: { t: "move", id: op.id, x: clampPct(op.x), y: clampPct(op.y) } };
     }
     case "moveReset": {
@@ -263,13 +269,13 @@ export function checkOp(op, plan, role) {
       return { op: { t: "moveReset" } };
     }
     case "hub": {
-      if (!HUB_BY_ID[op.id]) return { error: "Unknown trade hub." };
+      if (!isHub(op.id)) return { error: "Unknown trade hub." };
       if (plan.meta.locked && !admin) return { error: "The plan is locked. Ask an admin to unlock it." };
-      const p = op.patch || {};
+      const p = isRecord(op.patch) ? op.patch : {};
       const patch = {};
       if ("holder" in p) {
-        const v = p.holder || "";
-        if (v && !allianceOf(plan, v)) return { error: "That alliance is no longer on the roster." };
+        const v = p.holder ?? "";
+        if (typeof v !== "string" || (v && !allianceOf(plan, v))) return { error: "That alliance is no longer on the roster." };
         patch.holder = v;
       }
       if ("coords" in p) patch.coords = oneLine(p.coords, 24);
@@ -279,14 +285,14 @@ export function checkOp(op, plan, role) {
     }
     case "hubMove": {
       if (!admin) return adminOnly();
-      if (!HUB_BY_ID[op.id]) return { error: "Unknown trade hub." };
-      if (!Number.isFinite(Number(op.x)) || !Number.isFinite(Number(op.y))) return { error: "Bad position." };
+      if (!isHub(op.id)) return { error: "Unknown trade hub." };
+      if (!isNumber(op.x) || !isNumber(op.y)) return { error: "Bad position." };
       return { op: { t: "hubMove", id: op.id, x: clampPct(op.x), y: clampPct(op.y) } };
     }
     case "meta": {
       if (!admin) return adminOnly();
       const patch = {};
-      const p = op.patch || {};
+      const p = isRecord(op.patch) ? op.patch : {};
       if ("title" in p) patch.title = oneLine(p.title, 60) || defaultMeta().title;
       if ("locked" in p) patch.locked = !!p.locked;
       if ("note" in p) patch.note = clean(p.note, 300).trim();
@@ -458,7 +464,7 @@ export function exportPlan(plan) {
  * (currentOwner / plannedAlliance / backupAlliance field names). Returns null if unusable.
  */
 export function normalizeImport(raw) {
-  if (!raw || typeof raw !== "object" || typeof raw.cities !== "object" || raw.cities === null) return null;
+  if (!isRecord(raw) || !isRecord(raw.cities)) return null;
   const errors = [];
   const alliances = [];
   const seen = new Set();
@@ -482,7 +488,7 @@ export function normalizeImport(raw) {
   const shell = { alliances, meta: defaultMeta(), cities: {}, layout: {}, hubs: {} };
   const cities = {};
   for (const [id, c] of Object.entries(raw.cities)) {
-    if (!CITY_BY_ID[id] || !c || typeof c !== "object") continue;
+    if (!isCity(id) || !isRecord(c)) continue;
     const ref = (v) => (seen.has(String(v ?? "").toLowerCase()) ? String(v).toLowerCase() : "");
     const patch = cleanCityPatch(
       {
@@ -504,27 +510,27 @@ export function normalizeImport(raw) {
     if (!isEmptyCity(record)) cities[id] = record;
   }
   const layout = {};
-  for (const [id, p] of Object.entries(raw.layout && typeof raw.layout === "object" ? raw.layout : {})) {
-    if (CITY_BY_ID[id] && p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y))) {
+  for (const [id, p] of Object.entries(isRecord(raw.layout) ? raw.layout : {})) {
+    if (isCity(id) && isRecord(p) && isNumber(p.x) && isNumber(p.y)) {
       layout[id] = { x: clampPct(p.x), y: clampPct(p.y) };
     }
   }
   const hubs = {};
-  for (const [id, h] of Object.entries(raw.hubs && typeof raw.hubs === "object" ? raw.hubs : {})) {
-    if (!HUB_BY_ID[id] || !h || typeof h !== "object") continue;
+  for (const [id, h] of Object.entries(isRecord(raw.hubs) ? raw.hubs : {})) {
+    if (!isHub(id) || !isRecord(h)) continue;
     const record = {};
     const holder = String(h.holder ?? "").toLowerCase();
     if (seen.has(holder)) record.holder = holder;
     if (h.coords) record.coords = oneLine(h.coords, 24);
     if (h.notes) record.notes = clean(h.notes, 300).trim();
-    if (Number.isFinite(Number(h.x)) && Number.isFinite(Number(h.y)) && h.x !== null && h.y !== null) {
+    if (isNumber(h.x) && isNumber(h.y)) {
       record.x = clampPct(h.x);
       record.y = clampPct(h.y);
     }
     if (Object.keys(record).length) hubs[id] = record;
   }
   const meta = defaultMeta();
-  if (raw.meta && typeof raw.meta === "object") {
+  if (isRecord(raw.meta)) {
     if (raw.meta.title) meta.title = oneLine(raw.meta.title, 60);
     if (raw.meta.note) meta.note = clean(raw.meta.note, 300).trim();
   }
