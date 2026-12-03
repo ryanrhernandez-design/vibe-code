@@ -58,22 +58,34 @@ Open the address it prints. The first visit asks you to choose the admin passcod
 ## Put it on the internet (Cloudflare)
 
 It runs on a free Cloudflare account: one Worker serves the page and one Durable Object
-holds the plan.
+holds the plan. The Worker is called `vibe-code`, the `name` in `wrangler.jsonc`, and its
+public address is `https://vibe-code.<your-account>.workers.dev`. That is the link to share.
+
+### From the Cloudflare dashboard
+
+1. **Workers & Pages** > **Create application** > **GitHub**, pick this repository and
+   name the Worker `vibe-code`.
+2. In the Worker's **Settings** > **Build**, set the branch to the one that holds this
+   folder and the **Root directory** to `state277-city-planner`. The deploy command stays
+   `npx wrangler deploy`.
+3. Every push to that branch is built and deployed.
+
+### From a command line
 
 ```sh
 npx wrangler login                  # opens a browser to sign in to Cloudflare
-npx wrangler secret put ADMIN_CODE  # type the admin passcode when asked
 npm run deploy
 ```
 
-The last command prints the public address, such as
-`https://state277-city-planner.<your-account>.workers.dev`. That is the link to share.
-
-Set `ADMIN_CODE` before you share the link. Without it, the first person to open the page
-is asked to choose the admin passcode.
-
 To deploy from a machine with no browser, set `CLOUDFLARE_API_TOKEN` (a token made from
 the "Edit Cloudflare Workers" template) in place of `wrangler login`.
+
+### The admin passcode
+
+The first person to open the page is asked to choose the admin passcode, so open it
+yourself before you share the link. To fix the passcode in advance, add a secret called
+`ADMIN_CODE` to the Worker: **Settings** > **Variables and Secrets** in the dashboard, or
+`npx wrangler secret put ADMIN_CODE`.
 
 ## How it is built
 
