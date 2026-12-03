@@ -26,7 +26,7 @@ import {
   exportPlan,
   formatPower,
 } from "./core.js";
-import { voronoiCells, polygonPath } from "./voronoi.js";
+import { territories, ringsPath } from "./voronoi.js";
 import { createStore } from "./stores.js";
 import { renderPlanImage } from "./export-image.js";
 
@@ -93,7 +93,7 @@ const layer = {};
 const cellEls = {};
 const markerEls = {};
 const hubEls = {};
-let cellPolys = {};
+let cellRings = {}; // city id -> the rings of its territory
 let geometryKey = "";
 let routesKey = "";
 let tradeKey = "";
@@ -120,7 +120,9 @@ function buildMap() {
   layer.markers = s("g", { id: "markers" });
   layer.viewers = s("g", { id: "viewers" });
   layer.scan = s("rect", { class: "scan", x: 0, y: 0, width: 5, height: MAP_H });
-  svg.append(grid, layer.cells, layer.routes, layer.trades, layer.selection, layer.pings, layer.hubs, layer.markers, layer.viewers, layer.scan);
+  // Hubs sit above the city labels: a label over a hub would leave no way to tap the hub, while a
+  // city under a hub can still be opened by its territory.
+  svg.append(grid, layer.cells, layer.routes, layer.trades, layer.selection, layer.pings, layer.markers, layer.hubs, layer.viewers, layer.scan);
 
   for (const city of CITIES) {
     const cell = s("path", { class: `cell${city.level === 7 ? " capital-cell" : ""}`, "data-id": city.id, "data-kind": "city" });
@@ -199,11 +201,11 @@ function updateGeometry(force = false) {
   if (!force && key === geometryKey) return;
   geometryKey = key;
   const points = CITIES.map((c) => cityPoint(c.id));
-  const cells = voronoiCells(points, MAP_W, MAP_H);
-  cellPolys = {};
+  const cells = territories(points, CITIES.findIndex((c) => c.level === 7), MAP_W, MAP_H);
+  cellRings = {};
   CITIES.forEach((city, i) => {
-    cellPolys[city.id] = cells[i];
-    cellEls[city.id].setAttribute("d", polygonPath(cells[i]));
+    cellRings[city.id] = cells[i];
+    cellEls[city.id].setAttribute("d", ringsPath(cells[i]));
     cellEls[city.id].style.setProperty("--d", `${((points[i].x / MAP_W) * 0.95).toFixed(2)}s`);
     markerEls[city.id].style.setProperty("--d", `${((points[i].x / MAP_W) * 0.95).toFixed(2)}s`);
   });
@@ -307,7 +309,7 @@ function renderMap() {
   svg.classList.toggle("no-hubs", !ui.hubs);
   svg.classList.toggle("no-routes", !ui.routes);
   svg.classList.toggle("moving", ui.moveMode);
-  layer.selection.setAttribute("d", CITY_BY_ID[ui.selected] ? polygonPath(cellPolys[ui.selected] || []) : "");
+  layer.selection.setAttribute("d", CITY_BY_ID[ui.selected] ? ringsPath(cellRings[ui.selected]) : "");
   renderRoutes();
   renderTrades();
 }
@@ -683,13 +685,14 @@ function fillSelect(select, options, keep = true) {
 
 function renderOptions() {
   const p = plan();
-  const key = JSON.stringify(p.alliances.map((a) => [a.id, a.tag, a.name]));
+  const key = JSON.stringify([canEdit(), ...p.alliances.map((a) => [a.id, a.tag, a.name])]);
   if (key === optionsKey) return;
   optionsKey = key;
   const list = p.alliances.map((a) => [a.id, `${a.tag} · ${a.name}`]);
   fillSelect($("filter-alliance"), [["", "All alliances"], ["__none", "No alliance yet"], ...list]);
   for (const id of ["city-planned", "city-owner", "city-backup", "hub-holder"]) fillSelect($(id), [["", "None"], ...list]);
-  fillSelect($("paint"), [["", "Off"], ...p.alliances.map((a) => [a.id, `Tap to give to ${a.tag}`]), ["__clear", "Tap to clear"]]);
+  // Always in the toolbar, so the toolbar is the same height for everyone; only leaders can use it.
+  fillSelect($("paint"), canEdit() ? [["", "Off"], ...p.alliances.map((a) => [a.id, `Tap to give to ${a.tag}`]), ["__clear", "Tap to clear"]] : [["", "Leaders only"]]);
   fillSelect($("login-alliance"), [["", "Not listed"], ...list]);
   if (ui.filters.alliance && $("filter-alliance").value !== ui.filters.alliance) ui.filters.alliance = $("filter-alliance").value;
   if (ui.paint && $("paint").value !== ui.paint) ui.paint = $("paint").value;
@@ -1031,11 +1034,11 @@ function renderChrome() {
   $("presence-button").hidden = !presence;
   if (presence) $("presence-button").textContent = `${presence.count} online`;
 
-  $("open-admin").hidden = !isAdmin();
+  // Kept in place, not removed, for people who cannot use them: removing either would reflow
+  // the toolbar and move the map when someone signs in, is signed out or the plan is locked.
+  $("open-admin").classList.toggle("reserved", !isAdmin());
   $("manage-alliances").hidden = !isAdmin();
-  // Switched off, not removed, while the plan is locked: removing it would reflow the toolbar.
   const paintOff = !canEdit() || (p.meta.locked && !isAdmin());
-  $("paint-field").hidden = !canEdit();
   $("paint").disabled = paintOff;
   if (paintOff && ui.paint) {
     ui.paint = "";
@@ -1057,7 +1060,7 @@ function renderChrome() {
       ? `No trade hubs on the map yet. ${how}`
       : loose
         ? `${loose} of ${hubs.length} trade hubs sit at approximate positions. ${how}`
-        : `${hubs.length} trade hubs on the map, all confirmed. ${how}`;
+        : `${hubs.length} trade hubs on the map. ${how}`;
   }
 
   const mode = $("map-mode");
@@ -1519,7 +1522,7 @@ function bindExport() {
     const button = $("export-png");
     button.disabled = true;
     try {
-      const canvas = await renderPlanImage(plan(), { cellPolys, colorBy: ui.colorBy, showHubs: ui.hubs, showRoutes: ui.routes });
+      const canvas = await renderPlanImage(plan(), { cellRings, colorBy: ui.colorBy, showHubs: ui.hubs, showRoutes: ui.routes });
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
       if (!blob) throw new Error("no image");
       await saveFile(`state-${STATE_NUMBER}-city-plan-${day()}.png`, blob, "");

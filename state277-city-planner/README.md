@@ -12,16 +12,18 @@ Unofficial planning aid made by state 277 players. Not affiliated with Last Z or
 ## What it does
 
 - **Map of the state**: 86 cities (levels 1 to 6 and the Capital) drawn as territories,
-  coloured by the alliance that holds or plans to take them. Pan, pinch and zoom on a phone.
+  coloured by the alliance that holds or plans to take them. The Capital is a hexagon, as
+  in the game. Pan, pinch and zoom on a phone.
 - **Roster**: the eight alliances from the Alliance Power board, with power, colour and
   starting corner. STRY top right, SA01 bottom right, NMVM bottom left, EMBR top left.
 - **City planning**: owner, planned owner, backup, status, priority, date, coordinates
   and notes for each city. A city two alliances want is flagged as contested.
 - **Advance routes**: an animated path from each corner alliance towards the Capital
   through the cities it holds or plans to take.
-- **Trade hubs**: the admin adds each hub where the game shows it, sets its level, and can
-  move or remove it. Leaders plan a holder for each. An animated line joins the hubs one
-  alliance plans to hold. The map starts with the three hubs seen in one in-game screenshot.
+- **Trade hubs**: the map starts with the ten hubs of state 277 (one level 3, three level 2,
+  six level 1), read off in-game screenshots. Leaders plan a holder for each, and an animated
+  line joins the hubs one alliance plans to hold. The admin can move, re-level, add or
+  remove hubs.
 - **Quick assign**: pick an alliance, then tap cities to paint them.
 - **Draft from corners**: fills an empty plan by giving each city to the nearest corner alliance.
 - **Finalized cities and plan lock**: the admin can freeze one city or the whole plan.
@@ -123,7 +125,7 @@ Both suites start their own local server with an empty database and drive real b
 They need Playwright with Chromium (`npm i --no-save playwright && npx playwright install chromium`).
 
 ```sh
-npm run test:scenarios                               # 33 scripted scenarios, about 2 minutes
+npm run test:scenarios                               # 37 scripted scenarios, about 2 minutes
 npm run simulate -- --minutes=10 --users=10 --seed=7117
 npm test                                             # scenarios, then a 2-minute simulation
 ```
@@ -132,9 +134,11 @@ npm test                                             # scenarios, then a 2-minut
 desktops, a leader and a viewer on phones. Each scenario checks one promise: sign-in,
 live updates, two leaders on one city, a form that changes under its editor, quick assign,
 finalized cities, plan lock, roster
-changes, moving cities, planning hubs, adding and removing hubs, offline and back, reload,
+changes, the Capital's hexagon, moving cities, planning hubs, adding and removing hubs,
+upgrading a plan saved with an older hub list, offline and back, reload,
 export and import, PNG export,
-pinch and pan, a 320 px phone, a tablet, keyboard use, hostile text, malformed requests,
+pinch and pan, a 320 px phone, tapping every hub on a small phone, the map staying put
+for every role and name length, a tablet, keyboard use, hostile text, malformed requests,
 50 changes at once, passcode changes, server restart, the wrong-passcode block.
 
 **Simulator** (`test/simulate.mjs`): up to ten people with different devices and jobs use
@@ -168,15 +172,15 @@ exit code is 0 only when there were no anomalies and no browser errors.
 
 ## Known limits
 
-- **Only three trade hubs are on the map to start with.** No public map shows where a
-  state's hubs are, so nothing is invented: the plan starts with the three hubs visible in
-  one in-game screenshot of state 277 (H1 between D3 and C6, H2 between C9 and B12, H3 west
-  of D5), drawn with a dashed outline because their positions were read off the picture.
-  To add the rest, open **Admin**, choose **Move cities and hubs on the map**, press
-  **Add hub**, drag the new hub to where the game shows it, then tap it to set its level.
-  Dragging a hub confirms its position. Up to 40 hubs.
-- **City positions follow the lastz.guide layout**, which is the standard state map. If
-  state 277 differs anywhere, the admin can drag cities the same way. Hubs are placed
-  relative to the cities on this layout, not by in-game coordinates.
+- **Trade hub positions are read off screenshots, not measured.** No public map shows where
+  a state's hubs are. The ten on the map come from five in-game screenshots of state 277,
+  each placed against the towns around it, so a hub can be a percent or two out. To correct
+  one, open **Admin**, choose **Move cities and hubs on the map** and drag it. **Add hub**
+  in the same place adds another (up to 40); a hub added that way has a dashed outline
+  until it is dragged into place.
+- **City positions follow the lastz.guide layout**, which is a schematic of the state map
+  and not an exact copy: in the screenshots a few towns sit a little differently (E4 and D7,
+  for one pair). The admin can drag cities the same way. Hubs are placed relative to the
+  cities on this layout, not by in-game coordinates.
 - **One plan per deployment.** A second state needs a second deployment.
 - Alliance power is typed in by the admin; nothing is read from the game.

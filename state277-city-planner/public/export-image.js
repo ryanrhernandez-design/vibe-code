@@ -16,7 +16,7 @@ const SEAM = "#3a424a";
 const STATUS_OPACITY = { Unassigned: 0.45, Proposed: 0.42, Reserved: 0.6, "Planned Transfer": 0.6, Contested: 0.6, Confirmed: 0.9, Protected: 0.9, "Do Not Attack": 0.9 };
 const safeColor = (c) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : "#888888");
 
-export async function renderPlanImage(plan, { cellPolys, colorBy = "planned", showHubs = true, showRoutes = true } = {}) {
+export async function renderPlanImage(plan, { cellRings, colorBy = "planned", showHubs = true, showRoutes = true } = {}) {
   try {
     await Promise.all([
       document.fonts.load(`900 40px ${DISPLAY}`),
@@ -106,18 +106,20 @@ export async function renderPlanImage(plan, { cellPolys, colorBy = "planned", sh
   g.clip();
 
   for (const city of CITIES) {
-    const poly = cellPolys?.[city.id];
-    if (!poly || poly.length < 3) continue;
+    const rings = (cellRings?.[city.id] || []).filter((ring) => ring.length > 2);
+    if (!rings.length) continue;
     const c = cityOf(plan, city.id);
     const a = allianceOf(plan, colorBy === "owner" ? c.owner : c.planned);
     g.beginPath();
-    poly.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))));
-    g.closePath();
+    for (const ring of rings) {
+      ring.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))));
+      g.closePath();
+    }
     g.globalAlpha = a ? (colorBy === "owner" ? 0.85 : STATUS_OPACITY[c.status] ?? 0.6) : 1;
     g.fillStyle = a ? safeColor(a.color) : "#2b3239";
     g.fill();
     g.globalAlpha = 1;
-    g.strokeStyle = "#101316";
+    g.strokeStyle = city.level === 7 ? SIGNAL : "#101316"; // the Capital's hexagon, drawn last
     g.lineWidth = 3;
     g.stroke();
   }

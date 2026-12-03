@@ -80,6 +80,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--ink-dim);
+  /* One line: a long name on the account button must not wrap this and push the page down. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .brand-text { min-width: 0; }
@@ -276,7 +280,19 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 1
 .toolbar .field { flex: 1 1 150px; max-width: 220px; }
 .layers, .toolbar-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .toolbar-actions { margin-left: auto; }
+/* Keeps its place when it is not this person's to use, so signing in or being signed out
+   never reflows the toolbar and moves the map under a finger. */
+.reserved { visibility: hidden; }
+
+/* Wide screens: always two rows (the five lists, then layers and actions), whatever the
+   width and whoever is signed in. */
+@media (min-width: 1021px) {
+  .toolbar { display: grid; grid-template-columns: repeat(5, minmax(0, 220px)) minmax(0, 1fr); align-items: end; }
+  .toolbar .layers { grid-row: 2; grid-column: 1 / span 3; flex-wrap: nowrap; }
+  .toolbar .toolbar-actions { grid-row: 2; grid-column: 4 / -1; flex-wrap: nowrap; justify-content: flex-end; }
+}
 #paint-field select { border-color: var(--signal); }
+#paint-field select:disabled { border-color: var(--seam); color: var(--ink-dim); -webkit-text-fill-color: var(--ink-dim); }
 
 /* --------------------------------------------------------------- workspace */
 
@@ -349,7 +365,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 1
 }
 .cell:hover { filter: brightness(1.25); }
 .cell.dim { opacity: 0.22; }
-.cell.capital-cell { stroke: var(--signal); stroke-opacity: 0.6; }
+.cell.capital-cell { stroke: var(--signal); stroke-opacity: 0.9; stroke-width: 2px; }
 
 /* First paint: a scan line sweeps across and the territories switch on behind it. */
 #map.boot .cell { animation: cell-on 0.5s both; animation-delay: var(--d, 0s); }
@@ -383,7 +399,8 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 1
 .marker.selected text { fill: #101316; }
 .marker.capital .pill { fill: #101316; stroke: var(--signal); stroke-width: 2px; }
 .marker.capital text { fill: var(--signal); font-weight: 600; }
-.marker .ring { fill: none; stroke: var(--signal); stroke-width: 1px; stroke-dasharray: 4 6; opacity: 0.8; transform-box: fill-box; transform-origin: center; animation: spin 18s linear infinite; }
+/* Decoration only: the spinning ring and the hub halo sweep over their neighbours and must never take a tap meant for them. */
+.marker .ring { fill: none; stroke: var(--signal); stroke-width: 1px; stroke-dasharray: 4 6; opacity: 0.8; pointer-events: none; transform-box: fill-box; transform-origin: center; animation: spin 18s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .marker:focus-visible .pill, .hub:focus-visible .diamond { stroke: var(--signal); stroke-width: 3px; }
 .marker:focus, .hub:focus { outline: none; }
@@ -398,7 +415,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 1
 .hub.held text { fill: #ffffff; }
 .hub.unplaced .diamond { stroke-dasharray: 3 2.5; }
 .hub.selected .diamond { stroke: #ffffff; stroke-width: 2.5px; }
-.hub .halo { fill: none; stroke: var(--signal); stroke-width: 1px; opacity: 0; transform-box: fill-box; transform-origin: center; animation: halo 3s ease-out infinite; }
+.hub .halo { fill: none; stroke: var(--signal); stroke-width: 1px; opacity: 0; pointer-events: none; transform-box: fill-box; transform-origin: center; animation: halo 3s ease-out infinite; }
 .hub.lv3 .halo { animation-duration: 2s; }
 @keyframes halo { 0% { transform: scale(0.6); opacity: 0.7; } 100% { transform: scale(1.7); opacity: 0; } }
 #map.no-hubs .hub, #map.no-hubs .trade { display: none; }
@@ -583,7 +600,8 @@ dialog:not([open]) { display: none; }
   body { padding: 0 12px 40px; }
   /* Phones: always two rows (name, then session), whatever the texts are. */
   .topbar { padding: 12px 0 10px; flex-wrap: wrap; }
-  .brand, .session { flex: 1 1 100%; }
+  .brand, .session { flex: 1 1 100%; min-width: 0; }
+  .brand-kicker { white-space: normal; }
   #account-button { flex: 1 1 0; min-width: 0; max-width: none; }
   .brand-mark { width: 52px; height: 44px; font-size: 1.6rem; }
   .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -604,6 +622,8 @@ dialog:not([open]) { display: none; }
 /* Small phones (320 to 360 px wide). */
 @media (max-width: 370px) {
   .panel { min-width: 0; }
+  /* Three actions on one row, so the place kept for Admin is not an empty row of its own. */
+  .toolbar-actions .button { padding-left: 8px; padding-right: 8px; }
   .roster .who small { max-width: 78px; }
   .roster td, .roster th { padding-left: 3px; }
   .roster .num { font-size: 0.7rem; }

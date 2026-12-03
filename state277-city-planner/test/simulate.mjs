@@ -151,11 +151,15 @@ async function join(spec, index) {
           save: !form.hidden && save.getClientRects().length ? Math.round(save.getBoundingClientRect().top - form.getBoundingClientRect().top) : null,
           close: close && close.getClientRects().length ? Math.round(close.getBoundingClientRect().top) : null,
           key: `${ui.selected}|${store.session.role}|${innerWidth}x${innerHeight}`,
+          // The map must stay put even when the role changes: being signed out by a passcode
+          // change is not something this person did.
+          mapKey: `${ui.selected}|${innerWidth}x${innerHeight}`,
         };
-        if (last && now.key === last.key && performance.now() > 4000 && performance.now() - lastAct > 2500) {
-          if (now.map !== last.map) window.__jumps.push(`the map moved ${now.map - last.map}px`);
-          else if (now.save !== null && last.save !== null && now.save !== last.save) window.__jumps.push(`the Save button moved ${now.save - last.save}px inside the form`);
-          else if (now.close !== null && last.close !== null && now.close !== last.close) window.__jumps.push(`the open sheet moved ${now.close - last.close}px on the screen (${ui.selected})`);
+        if (last && performance.now() > 4000 && performance.now() - lastAct > 2500) {
+          const same = now.key === last.key;
+          if (now.mapKey === last.mapKey && now.map !== last.map) window.__jumps.push(`the map moved ${now.map - last.map}px${same ? "" : ` when this person went from ${last.key.split("|")[1]} to ${store.session.role}`}`);
+          else if (same && now.save !== null && last.save !== null && now.save !== last.save) window.__jumps.push(`the Save button moved ${now.save - last.save}px inside the form`);
+          else if (same && now.close !== null && last.close !== null && now.close !== last.close) window.__jumps.push(`the open sheet moved ${now.close - last.close}px on the screen (${ui.selected})`);
         }
         last = now;
       }
@@ -431,6 +435,9 @@ const cityForm = (p) =>
     const differs = Object.keys(shown).filter((k) => !(ui.cityDirty && ui.cityTouched[k]) && shown[k] !== record[k]);
     return {
       id: ui.selected,
+      // Read in the same instant as the form, so a lock landing between two reads cannot look like a fault.
+      role: store.session.role,
+      planLocked: !!store.plan.meta.locked,
       disabled: document.getElementById("city-fields").disabled,
       hint: document.getElementById("form-hint").dataset.kind ? document.getElementById("form-hint").textContent : "",
       actions: !document.getElementById("city-actions").hidden && !document.getElementById("save-city").disabled,
@@ -531,11 +538,15 @@ async function browse(p) {
   if (!id) return "nothing to tap on screen";
   if (!(await openOnMap(p, id))) return "the map changed under the finger";
   if (CITY_BY_ID[id]) {
-    const form = await cityForm(p);
+    let form = await cityForm(p);
     if (form.differs.length) await anomaly(p, "browse", `${id}: the form shows a different ${form.differs.join(", ")} than the plan`);
-    const s = await state(p);
-    const mayEdit = s.role === "admin" || (s.role === "editor" && !s.locked && !form.shown.locked);
-    if (form.disabled === mayEdit) await anomaly(p, "browse", `${id}: fields are ${form.disabled ? "off" : "on"} for a ${s.role} (plan locked: ${s.locked}, finalized: ${form.shown.locked})`);
+    const mayEdit = (f) => f.role === "admin" || (f.role === "editor" && !f.planLocked && !f.shown.locked);
+    if (form.disabled === mayEdit(form)) {
+      // A lock or a sign-out may be landing this very frame: look again once it has been drawn.
+      await sleep(300);
+      form = await cityForm(p);
+    }
+    if (form.id === id && form.disabled === mayEdit(form)) await anomaly(p, "browse", `${id}: fields are ${form.disabled ? "off" : "on"} for a ${form.role} (plan locked: ${form.planLocked}, finalized: ${form.shown.locked})`);
     if (form.disabled && form.actions) await anomaly(p, "browse", `${id}: Save is offered on a read-only form`);
   }
   await think(p, 500, 2200);
