@@ -55,7 +55,8 @@ the plan is sent to a screen before that.
 | Admin | Name, alliance and the admin passcode | Everything: roster, adding, moving and removing hubs, moving cities, lock, passcodes, the sign-in log, import, wipe |
 
 A device stays signed in for 30 days. The admin sees the leader passcode in **Admin** and
-can change it at any time. Changing any passcode, or turning the viewing passcode on or
+can change it at any time. Admin opens from the toolbar, or by tapping your own name at
+the top, which is the quick way on a phone where the toolbar is folded away. Changing any passcode, or turning the viewing passcode on or
 off, signs out everyone except the admin who made the change; they sign in again. Eight
 wrong passcodes from one address block that address for ten minutes.
 
