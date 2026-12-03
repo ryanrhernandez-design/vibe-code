@@ -73,10 +73,15 @@ const ui = {
   savingCity: false,
   view: { x: 0, y: 0, w: MAP_W, h: MAP_H },
   booted: false,
+  // An open form: `Base` is the record as last drawn, `Touched` the fields this person has
+  // edited since, `Dirty` whether there are any, `Merged` whether others changed the record meanwhile.
   cityDirty: false,
   cityBase: "",
+  cityTouched: {},
+  cityMerged: false,
   hubDirty: false,
   hubBase: "",
+  hubTouched: {},
   tempPos: null, // { id, x, y } while an admin drags a marker
   sending: 0, // changes on their way to the server
 };
@@ -655,6 +660,9 @@ function select(id) {
   ui.hubDirty = false;
   ui.cityBase = "";
   ui.hubBase = "";
+  ui.cityTouched = {};
+  ui.hubTouched = {};
+  ui.cityMerged = false;
   const editor = $("editor");
   editor.classList.toggle("open", !!id);
   document.body.classList.toggle("sheet-open", !!id && window.matchMedia("(max-width: 1020px)").matches);
@@ -701,6 +709,39 @@ function formatTime(at) {
   const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   if (d.toDateString() === now.toDateString()) return time;
   return `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
+}
+
+const CITY_INPUTS = {
+  planned: "city-planned",
+  owner: "city-owner",
+  backup: "city-backup",
+  status: "city-status",
+  priority: "city-priority",
+  date: "city-date",
+  coords: "city-coords",
+  notes: "city-notes",
+  locked: "city-locked",
+};
+const HUB_INPUTS = { level: "hub-level-select", holder: "hub-holder", coords: "hub-coords", notes: "hub-notes" };
+
+/** Which field of a form an input belongs to, or "" for anything else. */
+const fieldOf = (inputs, node) => Object.keys(inputs).find((key) => inputs[key] === node?.id) || "";
+
+/**
+ * Draws a record into its form. A form nobody has edited takes every value. Once this person
+ * has edited it, the fields they touched stay as they left them and all the others follow the
+ * plan, so the form always shows what a Save would leave on the server. Returns true when the
+ * record changed under an edited form.
+ */
+function fillForm(inputs, fields, touched, fresh) {
+  if (fresh) for (const key of Object.keys(touched)) delete touched[key];
+  for (const [key, id] of Object.entries(inputs)) {
+    if (!(key in fields) || touched[key]) continue;
+    const node = $(id);
+    if (node.type === "checkbox") node.checked = !!fields[key];
+    else node.value = String(fields[key]);
+  }
+  return !fresh;
 }
 
 function cityFormValues() {
@@ -750,22 +791,12 @@ function renderEditor() {
     $("city-eyebrow").textContent = record.locked ? "Finalized territory" : "Selected territory";
     $("city-eyebrow").classList.toggle("final", !!record.locked);
     if (base !== ui.cityBase) {
-      if (!ui.cityDirty || !ui.cityBase) {
-        $("city-planned").value = fields.planned;
-        $("city-owner").value = fields.owner;
-        $("city-backup").value = fields.backup;
-        $("city-status").value = fields.status;
-        $("city-priority").value = fields.priority;
-        $("city-date").value = fields.date;
-        $("city-coords").value = fields.coords;
-        $("city-notes").value = fields.notes;
-        $("city-locked").checked = !!fields.locked;
-        ui.cityBase = base;
-        ui.cityDirty = false;
-      } else if (editable) {
-        hint = "Someone else just changed this city. Your edits are kept.";
-      }
+      const fresh = !ui.cityDirty || !ui.cityBase;
+      ui.cityMerged = fillForm(CITY_INPUTS, fields, ui.cityTouched, fresh);
+      ui.cityBase = base;
+      if (fresh) ui.cityDirty = false;
     }
+    if (ui.cityMerged && editable) hint = "Someone else just changed this city. Your edits are kept.";
     // Nothing below may change the height of the form because of what someone else did: on a
     // tablet the record is a sheet resting on the bottom of the screen, so one row more or less
     // moves every control under the finger. Rows come and go with this person's role only.
@@ -795,13 +826,11 @@ function renderEditor() {
     else if (lockedPlan) hint = "The plan is locked. Only an admin can change it.";
     else if (!record.placed) hint = isAdmin() ? "Position is approximate. Use Move in Admin to drag it into place." : "Position is approximate until an admin confirms it.";
     else if (!record.level && isAdmin()) hint = "Level not set yet. Choose it below and save.";
-    if (base !== ui.hubBase && (!ui.hubDirty || !ui.hubBase)) {
-      $("hub-level-select").value = String(fields.level);
-      $("hub-holder").value = fields.holder;
-      $("hub-coords").value = fields.coords;
-      $("hub-notes").value = fields.notes;
+    if (base !== ui.hubBase) {
+      const fresh = !ui.hubDirty || !ui.hubBase;
+      fillForm(HUB_INPUTS, fields, ui.hubTouched, fresh);
       ui.hubBase = base;
-      ui.hubDirty = false;
+      if (fresh) ui.hubDirty = false;
     }
     $("hub-hint").textContent = hint || "Plan which alliance holds this hub.";
     $("hub-hint").dataset.kind = !editable ? "readonly" : record.placed ? "" : "conflict";
@@ -1517,12 +1546,20 @@ function bindForms() {
   fillSelect($("filter-status"), [["", "All statuses"], ...STATUSES.map((v) => [v, v])]);
   fillSelect($("city-status"), STATUSES.map((v) => [v, v]));
 
-  $("city-form").addEventListener("input", () => (ui.cityDirty = true));
-  $("city-form").addEventListener("change", () => (ui.cityDirty = true));
+  const touchCity = (e) => {
+    const key = fieldOf(CITY_INPUTS, e.target);
+    if (!key) return;
+    ui.cityTouched[key] = true;
+    ui.cityDirty = true;
+  };
+  $("city-form").addEventListener("input", touchCity);
+  $("city-form").addEventListener("change", touchCity);
   $("city-planned").addEventListener("change", () => {
     // Giving a city to an alliance moves it out of "Unassigned" unless the leader picks otherwise.
-    if ($("city-planned").value && $("city-status").value === "Unassigned") $("city-status").value = "Proposed";
-    if (!$("city-planned").value && $("city-status").value === "Proposed") $("city-status").value = "Unassigned";
+    const status = $("city-status").value;
+    if ($("city-planned").value && status === "Unassigned") $("city-status").value = "Proposed";
+    if (!$("city-planned").value && status === "Proposed") $("city-status").value = "Unassigned";
+    if ($("city-status").value !== status) ui.cityTouched.status = true; // their choice set it, so it is theirs
   });
   $("city-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1544,6 +1581,8 @@ function bindForms() {
     }
     render();
   });
+  // (Both forms send the fields that differ from the record as it stands now. Fields this
+  // person never touched follow the record, so only their own edits can differ.)
   $("clear-city").addEventListener("click", async () => {
     const id = ui.selected;
     if (!CITY_BY_ID[id]) return;
@@ -1559,8 +1598,14 @@ function bindForms() {
   $("close-editor").addEventListener("click", () => select(""));
   $("close-hub").addEventListener("click", () => select(""));
 
-  $("hub-form").addEventListener("input", () => (ui.hubDirty = true));
-  $("hub-form").addEventListener("change", () => (ui.hubDirty = true));
+  const touchHub = (e) => {
+    const key = fieldOf(HUB_INPUTS, e.target);
+    if (!key) return;
+    ui.hubTouched[key] = true;
+    ui.hubDirty = true;
+  };
+  $("hub-form").addEventListener("input", touchHub);
+  $("hub-form").addEventListener("change", touchHub);
   $("hub-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const id = ui.selected;
