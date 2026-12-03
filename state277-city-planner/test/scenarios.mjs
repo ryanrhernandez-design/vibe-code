@@ -227,6 +227,10 @@ async function main() {
     await leaderA.click("#login-submit");
     await waitRole(leaderA, "editor");
     assert((await leaderA.textContent("#account-button")).includes("Kira"), "account button shows the name");
+    await leaderA.click("#account-button");
+    assert(await leaderA.locator("#account-admin").isHidden(), "a leader is not offered Admin");
+    equal(await leaderA.textContent("#account-code"), "Enter the admin passcode", "but can enter the admin passcode");
+    await leaderA.click("#account-dialog [data-close]");
     await signIn(leaderB, { name: "Mako", alliance: "nmvm", code: editCode });
     await waitRole(leaderB, "editor");
     tokens.leaderA = await tokenOf(leaderA);
@@ -281,6 +285,7 @@ async function main() {
 
     // Signing out closes the plan again on that screen; signing back in is one more entry.
     await viewer.locator("#account-button").tap();
+    assert(await viewer.locator("#account-admin").isHidden(), "nor a way to Admin from their name");
     await viewer.locator("#sign-out").tap();
     await viewer.waitForSelector("#login-dialog[open]");
     equal(await heldPlan(viewer), "none", "a signed-out screen holds no plan");
@@ -1089,6 +1094,24 @@ async function main() {
       const boss = await measure(page);
       equal(boss.top, closed.top, `${name}: the map is in the same place for an admin`);
       equal(boss.spare, 0, `${name}: the admin's page is no wider than the screen`);
+      // The passcodes are two taps from the admin's own name, with the toolbar folded or not.
+      await page.evaluate(() => {
+        document.getElementById("toolbar-wrap").open = false;
+        scrollTo(0, 0);
+      });
+      await page.click("#account-button");
+      await page.click("#account-admin");
+      await page.waitForSelector("#admin-dialog[open]");
+      await page.waitForFunction((code) => document.getElementById("admin-edit-code").value === code, editCode, { timeout: 5000 });
+      const reach = await page.evaluate(() => {
+        const box = (id) => document.getElementById(id).getBoundingClientRect();
+        return { field: box("admin-edit-code").bottom, height: innerHeight, account: document.getElementById("account-dialog").open };
+      });
+      assert(reach.field <= reach.height, `${name}: the leader passcode is on screen as soon as Admin opens`);
+      assert(!reach.account, `${name}: the account dialog is out of the way`);
+      await page.locator("#save-codes").scrollIntoViewIfNeeded();
+      assert(await page.locator("#save-codes").isVisible(), `${name}: Save passcodes can be reached`);
+      await page.click("#admin-dialog [data-close]");
       await context.close();
     }
   });

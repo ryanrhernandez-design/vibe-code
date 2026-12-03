@@ -1247,7 +1247,9 @@ function openLogin() {
   $("login-lead").textContent = setup
     ? "This planner is new. Choose the admin passcode now: whoever holds it controls the roster, the passcodes and the plan."
     : !gate
-      ? "Enter the passcode from your state leadership to change the plan. Your name is shown next to your changes."
+      ? canEdit()
+        ? "Enter the admin passcode to manage the roster, the passcodes and the plan."
+        : "Enter the passcode from your state leadership to change the plan. Your name is shown next to your changes."
       : store.access.viewLocked
         ? "This plan is private. Say who you are and enter the passcode from your state leadership."
         : "Say who you are to open the plan. Leaders and admins add their passcode. Everyone else leaves it empty and watches.";
@@ -1316,8 +1318,16 @@ function bindDialogs() {
     const team = allianceOf(plan(), s2.alliance)?.tag || s2.team;
     const role = { admin: "signed in as an admin", editor: "signed in as a leader who can edit", viewer: "signed in as a viewer" }[s2.role] || "watching the plan";
     $("account-lead").textContent = `${s2.name}${team ? ` of ${team}` : ""}, ${role}.`;
-    $("account-code").hidden = !store.features.login || canEdit();
+    // On a phone the Admin button sits inside the folded toolbar: an admin also gets there from their name.
+    $("account-admin").hidden = !isAdmin();
+    $("account-admin").textContent = store.features.signins ? "Admin: passcodes and sign-in log" : "Admin: passcodes and settings";
+    $("account-code").hidden = !store.features.login || isAdmin();
+    $("account-code").textContent = canEdit() ? "Enter the admin passcode" : "Enter a passcode";
     openDialog($("account-dialog"));
+  });
+  $("account-admin").addEventListener("click", () => {
+    closeDialog($("account-dialog"));
+    openAdmin();
   });
   $("account-code").addEventListener("click", () => {
     closeDialog($("account-dialog"));

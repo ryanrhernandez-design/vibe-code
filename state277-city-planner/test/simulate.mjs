@@ -46,7 +46,19 @@ function note(who, action, outcome, ms) {
   appendFileSync(timelineFile, `${JSON.stringify({ t: elapsed(), who, action, outcome, ms })}\n`);
 }
 
+// Checks that are about signing in itself: a closed plan never explains these away.
+const ABOUT_SIGN_IN = new Set(["session", "passcode", "private plan", "sign out", "sign-in log", "checkpoint", "wrong passcode", "reload"]);
+
 async function anomaly(p, action, message) {
+  // A new passcode closes the plan on every screen but the admin's, at once. Whatever someone
+  // was in the middle of then did not happen, the same as when a tap lands on the sign-in dialog.
+  if (p?.page && p.doing && !ABOUT_SIGN_IN.has(action) && board.epoch !== p.epochAtStart) {
+    const shut = await p.page.evaluate(() => !!window.__planner.store.access.blocked).catch(() => false);
+    if (shut) {
+      appendFileSync(timelineFile, `${JSON.stringify({ t: elapsed(), who: p.name, action, outcome: `not counted, the plan closed mid-action: ${String(message).slice(0, 200)}` })}\n`);
+      return;
+    }
+  }
   const n = anomalies.length + 1;
   const entry = { n, at: elapsed(), who: p?.name || "server", device: p?.device || "", action, message: String(message).split("\n")[0].slice(0, 400) };
   anomalies.push(entry);
@@ -1593,6 +1605,7 @@ async function live(p) {
     const [name, run] = p.r.weighted(MENU[p.kind](p));
     const t0 = Date.now();
     p.doing = name;
+    p.epochAtStart = board.epoch;
     let outcome;
     try {
       await settle(p);

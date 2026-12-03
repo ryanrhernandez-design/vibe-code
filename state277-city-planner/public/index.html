@@ -339,6 +339,7 @@
   </div>
   <p class="dialog-lead" id="account-lead"></p>
   <div class="form-actions">
+    <button type="button" class="button primary" id="account-admin" hidden>Admin: passcodes and settings</button>
     <button type="button" class="button primary" id="account-code" hidden>Enter a passcode</button>
     <button type="button" class="button ghost" id="sign-out">Sign out</button>
   </div>
@@ -410,11 +411,12 @@
     <h3>Passcodes</h3>
     <p class="dialog-lead">Share the leader passcode only with people who may change the plan. Changing any passcode signs everyone out.</p>
     <div class="field">
-      <label for="admin-edit-code">Leader passcode (can edit)</label>
+      <label for="admin-edit-code">Leader passcode</label>
       <div class="input-row">
         <input type="text" id="admin-edit-code" maxlength="64" autocomplete="off" spellcheck="false">
         <button type="button" class="button ghost small" id="copy-edit-code">Copy</button>
       </div>
+      <p class="field-hint">Leaders type this when they sign in, to change the plan. To set your own, type it here (6 or more characters) and press Save passcodes.</p>
     </div>
     <div class="field">
       <label for="admin-view-code">Viewing passcode (empty: anyone who signs in can watch)</label>
