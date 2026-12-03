@@ -175,7 +175,7 @@ async function main() {
     await leaderA.fill("#city-notes", "Kira: rally here at reset");
     await leaderB.selectOption("#city-priority", "high");
     await leaderA.click("#save-city");
-    await leaderB.waitForFunction(() => !document.getElementById("form-hint").hidden, null, { timeout: 5000 });
+    await leaderB.waitForFunction(() => document.getElementById("form-hint").dataset.kind === "conflict", null, { timeout: 5000 });
     assert((await leaderB.textContent("#form-hint")).includes("Someone else"), "the second leader is told the city changed under them");
     equal(await leaderB.inputValue("#city-priority"), "high", "their unsaved choice is still in the form");
     await leaderB.click("#save-city");
@@ -209,7 +209,8 @@ async function main() {
       await marker.tap();
       await leaderB.waitForFunction((cid) => JSON.parse(window.__planner.snapshot().plan).cities[cid]?.planned === "nmvm", id, { timeout: 5000 });
     }
-    assert((await leaderB.textContent("#notices")).includes("Quick assign is on"), "a banner says quick assign is on");
+    assert(await leaderB.locator("#chip-assign").isVisible(), "the status strip says quick assign is on");
+    assert((await leaderB.textContent("#chip-assign")).includes("NMVM"), "and for which alliance");
     await leaderB.click("#toolbar-wrap > summary");
     await leaderB.selectOption("#paint", "");
     await leaderB.click("#toolbar-wrap > summary");
@@ -245,7 +246,9 @@ async function main() {
     await admin.click("#save-meta");
     await admin.click("#admin-dialog [data-close]");
     await leaderA.waitForFunction(() => document.getElementById("city-fields").disabled, null, { timeout: 5000 });
-    assert((await leaderA.textContent("#notices")).includes("locked"), "everyone sees the locked notice");
+    assert(await leaderA.locator("#chip-locked").isVisible(), "everyone sees the plan is locked");
+    assert(await viewer.locator("#chip-locked").isVisible(), "guests included");
+    assert(await leaderA.locator("#paint").isDisabled(), "quick assign is switched off while locked");
     const res = await api(server.url, "/api/op", { method: "POST", token: tokens.leaderA, body: { op: { t: "city", id: "A3", patch: { planned: "embr" } } } });
     equal(res.status, 400, "the server refuses leader edits while locked");
     await openAdmin();
@@ -253,6 +256,35 @@ async function main() {
     await admin.click("#save-meta");
     await admin.click("#admin-dialog [data-close]");
     await leaderA.waitForFunction(() => !document.getElementById("city-fields").disabled, null, { timeout: 5000 });
+  });
+
+  await scenario("nothing moves under your finger when the admin locks the plan, posts a notice or renames it", async () => {
+    await openCity(leaderA, "A14");
+    await openCity(leaderB, "A14", true);
+    await sleep(800); // let the phone finish sliding the editor up and scrolling the map into place
+    // Where things sit on the glass: this is what a finger aims at.
+    const where = (page) =>
+      page.evaluate(() => {
+        const top = (node) => Math.round(node.getBoundingClientRect().top);
+        const id = (name) => top(document.getElementById(name));
+        return JSON.stringify({ map: id("map-frame"), stats: id("stat-assigned"), status: id("city-status"), notes: id("city-notes"), a14: top(document.querySelector('.marker[data-id="A14"]')) });
+      });
+    const before = { leaderA: await where(leaderA), leaderB: await where(leaderB), viewer: await where(viewer) };
+    const send = (patch) => api(server.url, "/api/op", { method: "POST", token: tokens.admin, body: { op: { t: "meta", patch } } });
+    const steps = [
+      ["locking", { locked: true }],
+      ["a long notice", { note: "War starts Saturday 14:00 server time. Capital push is week 3, nobody hits early. Read the pinned message before moving." }],
+      ["a long title", { title: "State 277 City Plan for the winter season, second draft" }],
+      ["unlocking", { locked: false }],
+      ["removing the notice", { note: "", title: "State 277 City Plan" }],
+    ];
+    for (const [what, patch] of steps) {
+      await send(patch);
+      await converge();
+      for (const [who, page] of [["leaderA", leaderA], ["leaderB", leaderB], ["viewer", viewer]]) equal(await where(page), before[who], `${who}: positions after ${what}`);
+    }
+    await closeEditor(leaderA);
+    await closeEditor(leaderB);
   });
 
   await scenario("removing an alliance clears it from every city", async () => {
@@ -459,6 +491,30 @@ async function main() {
     assert(markerBox.width > 16 && markerBox.width < 60, `labels stay a readable size on a phone (${markerBox.width.toFixed(0)} px)`);
   });
 
+  await scenario("small phones: the page fits a 320 px screen and every tap lands", async () => {
+    const small = await browser.newContext({ ...devices["iPhone SE"] });
+    const page = await openPage(small, server.url, "small phone", problems);
+    await sleep(1200);
+    const fit = await page.evaluate(() => ({ page: document.documentElement.scrollWidth, screen: document.documentElement.clientWidth }));
+    assert(fit.page <= fit.screen, `the page (${fit.page} px) is no wider than the screen (${fit.screen} px)`);
+    await page.locator("#map-frame").scrollIntoViewIfNeeded();
+    for (const id of ["A6", "E4", "C5", "A36"]) {
+      await sleep(450);
+      await page.locator(`.marker[data-id="${id}"]`).tap();
+      await page.waitForFunction((want) => window.__planner.ui.selected === want, id, { timeout: 4000 });
+      await sleep(500);
+      const sheet = await page.evaluate(() => {
+        const box = document.getElementById("editor").getBoundingClientRect();
+        return { top: box.top, bottom: box.bottom, height: innerHeight, wide: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+      });
+      assert(sheet.top > sheet.height * 0.3 && sheet.bottom <= sheet.height + 1, `${id}: the editor sheet sits in the lower part of the screen`);
+      assert(!sheet.wide, `${id}: still no sideways scrolling with the editor open`);
+      await page.locator("#close-editor").tap();
+      await page.waitForFunction(() => window.__planner.ui.selected === "", null, { timeout: 4000 });
+    }
+    await small.close();
+  });
+
   await scenario("keyboard: a city can be opened with Enter and closed with Escape", async () => {
     await leaderA.focus('.marker[data-id="A1"]');
     await leaderA.keyboard.press("Enter");
@@ -469,7 +525,8 @@ async function main() {
 
   await scenario("others can see which city a signed-in person has open", async () => {
     await openCity(leaderA, "E2");
-    await viewer.waitForFunction(() => [...document.querySelectorAll("#viewers text")].some((t) => t.textContent === "Kira"), null, { timeout: 5000 });
+    await viewer.waitForFunction(() => !!document.querySelector('.viewer[data-name="Kira"]'), null, { timeout: 5000 });
+    await admin.waitForFunction(() => [...document.querySelectorAll(".viewer text")].some((t) => t.textContent === "Kira"), null, { timeout: 5000 });
     await viewer.locator("#presence-button").tap();
     assert((await viewer.textContent("#presence-list")).includes("looking at E2"), "the online list says what Kira is looking at");
     await viewer.locator("#presence-dialog [data-close]").tap();
@@ -489,9 +546,15 @@ async function main() {
     await openCity(viewer, "A2", true);
     for (const [who, page] of pages()) {
       equal(await page.evaluate(() => window.__xss), undefined, `${who}: nothing ran`);
-      equal(await page.locator("#roster img, #activity img, #notices img, #plan-title u, #roster b b").count(), 0, `${who}: no injected elements`);
+      equal(await page.locator("#roster img, #activity img, #ticker img, #plan-title u, #roster b b").count(), 0, `${who}: no injected elements`);
     }
-    assert((await viewer.textContent("#notices")).includes("<img"), "the notice shows the raw text");
+    await closeEditor(viewer);
+    await viewer.evaluate(() => window.scrollTo(0, 0));
+    await viewer.locator("#ticker").tap();
+    assert((await viewer.textContent("#status-list")).includes("<img"), "the notice shows the raw text");
+    equal(await viewer.locator("#status-list img, #status-list script").count(), 0, "and builds no elements from it");
+    await viewer.locator("#status-dialog [data-close]").tap();
+    await openCity(viewer, "A2", true);
     equal(await viewer.inputValue("#city-notes"), evil, "notes round-trip exactly");
     await closeEditor(viewer);
     await api(server.url, "/api/op", { method: "POST", token: tokens.admin, body: { op: { t: "allianceRemove", id: "evil" } } });

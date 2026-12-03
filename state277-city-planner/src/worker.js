@@ -171,8 +171,8 @@ export class PlannerRoom extends DurableObject {
     } catch {
       return null;
     }
-    if (data.k !== this.config.epoch || !(data.e > Date.now()) || !(data.r in RANK)) return null;
-    return { name: data.n || "", alliance: data.a || "", role: data.r };
+    if (!data || data.k !== this.config.epoch || !(data.e > Date.now()) || !Object.hasOwn(RANK, data.r)) return null;
+    return { name: String(data.n || ""), alliance: String(data.a || ""), role: data.r };
   }
 
   async whoIs(request) {
@@ -241,7 +241,7 @@ export class PlannerRoom extends DurableObject {
     if (text.length > MAX_BODY) throw new BadRequest(413, "That is too large to save.");
     try {
       const data = JSON.parse(text || "{}");
-      if (data && typeof data === "object") return data;
+      if (data && typeof data === "object" && !Array.isArray(data)) return data;
     } catch {
       /* fall through */
     }
@@ -389,7 +389,15 @@ export class PlannerRoom extends DurableObject {
   openSocket(request) {
     if (request.headers.get("upgrade") !== "websocket") return fail(426, "Expected a WebSocket.");
     const origin = request.headers.get("origin");
-    if (origin && new URL(origin).host !== new URL(request.url).host) return fail(403, "Wrong origin.");
+    if (origin) {
+      let host = "";
+      try {
+        host = new URL(origin).host;
+      } catch {
+        /* "null" and other non-URL origins */
+      }
+      if (host !== new URL(request.url).host) return fail(403, "Wrong origin.");
+    }
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
     // The page introduces itself with an "auth" message next and is answered there.
@@ -408,7 +416,7 @@ export class PlannerRoom extends DurableObject {
     if (data?.type === "focus") {
       // Which city or hub this person has open, so others can see it on the map.
       const who = ws.deserializeAttachment() || {};
-      const focus = CITY_BY_ID[data.id] || HUB_BY_ID[data.id] ? data.id : "";
+      const focus = typeof data.id === "string" && (data.id in CITY_BY_ID || data.id in HUB_BY_ID) ? data.id : "";
       if (!who.name || who.focus === focus) return;
       ws.serializeAttachment({ ...who, focus });
       this.broadcast({ type: "presence", presence: this.presence() });

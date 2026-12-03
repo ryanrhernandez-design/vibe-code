@@ -162,23 +162,33 @@ export async function serverState(url, token) {
   return data;
 }
 
-/** Waits until every page shows exactly the server's plan. Returns ms taken, or throws with a diff hint. */
+/**
+ * Waits until no page has a change still on its way and every page shows exactly the
+ * server's plan. Returns ms taken, or throws saying which page was behind.
+ */
 export async function waitConverged(url, pages, { timeout = 12000, token } = {}) {
   const started = Date.now();
   let last = "";
   for (;;) {
-    const server = await serverState(url, token);
-    const want = canonical(server.plan);
     let ok = true;
+    const snaps = [];
     for (const [name, page] of pages) {
-      let snap;
       try {
-        snap = await snapshot(page);
+        const snap = await snapshot(page);
+        snaps.push([name, snap]);
+        if (snap.sending) {
+          ok = false;
+          last = `${name}: still sending a change`;
+        }
       } catch {
         ok = false;
         last = `${name}: page not ready`;
-        continue;
       }
+    }
+    // Read the server after the pages: anything a page has finished sending is in this answer.
+    const server = await serverState(url, token);
+    const want = canonical(server.plan);
+    for (const [name, snap] of snaps) {
       if (snap.version !== server.version || canonical(JSON.parse(snap.plan)) !== want) {
         ok = false;
         last = `${name}: page version ${snap.version}, server version ${server.version}, status ${snap.status}`;
