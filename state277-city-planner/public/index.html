@@ -117,6 +117,19 @@
         </div>
         <span class="corner right" id="corner-br"></span>
       </div>
+      <!-- Always here and always this tall, whoever is looking: the map above it never moves. -->
+      <div class="stage-bar" id="stage-bar">
+        <div class="stage-row">
+          <span class="eyebrow" id="stage-label">Unlocked</span>
+          <div class="stage-chips" id="stage-chips" role="group" aria-labelledby="stage-label"></div>
+          <button type="button" class="stage-play" id="stage-play" aria-label="Play through the unlock stages" aria-pressed="false"><span aria-hidden="true"></span></button>
+        </div>
+        <div class="stage-row">
+          <button type="button" class="stage-step" id="target-prev" aria-label="Previous target">&lsaquo;</button>
+          <button type="button" class="stage-caption" id="stage-caption" aria-live="polite"></button>
+          <button type="button" class="stage-step" id="target-next" aria-label="Next target">&rsaquo;</button>
+        </div>
+      </div>
     </div>
     <!-- Under the map, never above it: what it shows changes with the person and the plan. -->
     <section class="claim" id="claim" aria-label="Choose cities for an alliance">
@@ -143,6 +156,8 @@
       <li><i class="key key-final"></i>Finalized</li>
       <li><i class="key key-hub"></i>Trade hub</li>
       <li><i class="key key-route"></i>Advance route</li>
+      <li><i class="key key-interim"></i>Held for now</li>
+      <li><i class="key key-sealed"></i>Still locked</li>
       <li><svg class="key key-watch" viewBox="-9 -6 18 12" aria-hidden="true"><path d="M-8 0Q0 -7 8 0Q0 7 -8 0Z"/><circle r="3"/><circle r="1.2"/></svg>Someone has it open</li>
     </ul>
     <p class="map-help" id="map-help">Tap a territory to open its record. Pinch, or use the &minus; and + buttons under the map, to zoom.</p>
@@ -357,6 +372,16 @@
   <ul class="people" id="presence-list"></ul>
 </dialog>
 
+<dialog id="targets-dialog" aria-labelledby="targets-title">
+  <div class="dialog-head">
+    <h2 id="targets-title">Targets</h2>
+    <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
+  </div>
+  <p class="dialog-lead" id="targets-lead"></p>
+  <p class="form-error" id="targets-over" hidden></p>
+  <ol class="targets" id="targets-list"></ol>
+</dialog>
+
 <!-- Who has signed in: admins only -->
 <dialog id="signins-dialog" class="wide-dialog" aria-labelledby="signins-title">
   <div class="dialog-head">
@@ -462,6 +487,17 @@
     <div class="form-actions">
       <button type="button" class="button primary small" id="save-meta">Save plan settings</button>
     </div>
+  </section>
+
+  <section class="admin-block" id="admin-unlock">
+    <h3>Unlock schedule</h3>
+    <p class="dialog-lead">The game opens cities level by level. Note when each level opens in state 277, as the season screen shows it ("Current attackable cities"). If two levels open together, tick the lower one and they share a stage.</p>
+    <div class="unlock-rows" id="unlock-rows"></div>
+    <div class="form-actions">
+      <button type="button" class="button primary small" id="save-unlock">Save unlock schedule</button>
+      <button type="button" class="button danger small" id="clear-stages">Clear every stage plan</button>
+    </div>
+    <p class="panel-note">Clearing the stage plans takes off everything set for the earlier stages. The full plan stays as it is.</p>
   </section>
 
   <section class="admin-block">

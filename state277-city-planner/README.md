@@ -36,10 +36,53 @@ Unofficial planning aid made by state 277 players. Not affiliated with Last Z or
 - **Draft from corners**: gives each alliance with a starting corner the open cities nearest
   its corner, up to its city cap. Every other city is left open.
 - **Finalized cities and plan lock**: the admin can freeze one city or the whole plan.
-- **Who is online**: names and the city each person has open.
+- **Unlock stages**: the upper city levels open later in the season. The row of buttons
+  under the map (L1 to L6, All) shows the map at each stage, with the levels that are not
+  open yet hatched out, so an alliance can hold lower cities for now and move up when the
+  next level unlocks. See [Unlock stages](#unlock-stages).
+- **Who is online**: names and the territory each person has open. On the map a small eye,
+  in that person's alliance colour, sits on every territory someone else has open, and the
+  open record names them.
 - **Activity log**: the last 200 changes with who made them.
 - **Export and import**: plan as a JSON file, map as a PNG image. Plans exported from the
   lastz.guide planner can be imported.
+
+## Unlock stages
+
+Cities open by level as the season goes on, and the game shows what is open on the season
+screen ("Current attackable cities Lv.1 to Lv.2"). No day-by-day schedule for Last Z is
+published, so the planner does not guess one: the admin types in when each level opens.
+
+- **A stage is named by the highest level open.** L1 is level 1 only, L3 is levels 1 to 3,
+  **All** is everything including the Capital. All is the full plan, the one the rest of the
+  planner edits.
+- **Seeing a stage.** Press a stage button. Territories of levels still locked are hatched
+  and their labels faded. A territory held at that stage by someone other than its
+  full-plan holder has a dashed label ("held for now"). Routes, counters, filters and the
+  saved image all follow the stage on screen. Which stage is on screen is each person's own
+  choice; it starts on All.
+- **Planning a stage.** Press a stage, switch on **Choose cities** for an alliance and tap
+  the cities it holds from that stage. Tap again to take one off. What is set at a stage
+  carries on through the later stages until it is set again, and the full plan always has
+  the last word at All. With nothing set, the full plan's holder takes a city as soon as
+  its level opens.
+- **City cap.** An alliance cannot be given more cities than its cap at the stage being
+  edited. A later stage can still end up over the cap, when a higher city of the full plan
+  opens while the alliance is holding a lower one for now. That stage's button gets a red
+  dot and the roster count turns red: take the lower city off at that stage.
+- **Targets.** The line under the stage buttons counts what changes hands when the stage
+  starts. The arrows step through those targets one at a time and outline each on the map;
+  pressing the line lists them all.
+- **Play.** The play button walks through the stages in order, every screen element moving
+  together, and stops on the full plan.
+- **Schedule.** In **Admin → Unlock schedule** the admin notes when each level opens
+  ("Day 4", a date), and ticks "Opens with Level 3" (and so on) for a level that opens
+  together with the next one, which removes that stage. **Clear every stage plan** takes
+  off everything set at the earlier stages and leaves the full plan alone.
+
+Stage plans are saved with the plan, exported and imported with it, and follow the same
+rules as every other change: leaders set them, finalized cities and a locked plan are
+admin-only, and removing an alliance removes it from every stage.
 
 ## Who can do what
 
@@ -51,8 +94,8 @@ the plan is sent to a screen before that.
 | --- | --- | --- |
 | Watching | Name and alliance, no passcode | See the plan (unless the admin set a viewing passcode) |
 | Viewer | Name, alliance and the viewing passcode | See a plan that is private |
-| Leader | Name, alliance and the leader passcode | Plan cities that are not finalized, set an alliance's city cap, and plan trade hubs |
-| Admin | Name, alliance and the admin passcode | Everything: roster, adding, moving and removing hubs, moving cities, lock, passcodes, the sign-in log, import, wipe |
+| Leader | Name, alliance and the leader passcode | Plan cities that are not finalized, at every unlock stage, set an alliance's city cap, and plan trade hubs |
+| Admin | Name, alliance and the admin passcode | Everything: roster, adding, moving and removing hubs, moving cities, lock, the unlock schedule, passcodes, the sign-in log, import, wipe |
 
 A device stays signed in for 30 days. The admin sees the leader passcode in **Admin** and
 can change it at any time. Admin opens from the toolbar, or by tapping your own name at
@@ -159,7 +202,7 @@ Both suites start their own local server with an empty database and drive real b
 They need Playwright with Chromium (`npm i --no-save playwright && npx playwright install chromium`).
 
 ```sh
-npm run test:scenarios                               # 40 scripted scenarios, about 2 minutes
+npm run test:scenarios                               # 42 scripted scenarios, about 3 minutes
 npm run simulate -- --minutes=10 --users=10 --seed=7117
 npm test                                             # scenarios, then a 2-minute simulation
 ```
@@ -168,7 +211,8 @@ npm test                                             # scenarios, then a 2-minut
 desktops, a leader and someone watching on phones. Each scenario checks one promise: the
 sign-in dialog that opens first and cannot be put away, the sign-in log only an admin can
 read, live updates, two leaders on one city, a form that changes under its editor, choosing
-cities up to a saved city cap, finalized cities, plan lock, roster
+cities up to a saved city cap, the mark on each territory someone has open, unlock stages
+(their own holdings, locked levels, targets, play and the admin's schedule), finalized cities, plan lock, roster
 changes, the Capital's hexagon, moving cities, planning hubs, adding and removing hubs,
 upgrading a plan saved with an older hub list, offline and back, reload,
 export and import, PNG export,
@@ -180,9 +224,10 @@ the wrong-passcode block.
 **Simulator** (`test/simulate.mjs`): up to ten people with different devices and jobs use
 the planner at the same time at human pace. They move a pointer or a finger to a spot,
 check nothing is covering it, press, type letter by letter, pinch to zoom, lose signal,
-reload, sign out and in again, mistype passcodes. Leaders choose cities and set city caps. The admin locks the
+reload, sign out and in again, mistype passcodes. Leaders choose cities and set city caps.
+Everyone looks at the unlock stages, steps through targets and plays them. The admin locks the
 plan, edits the roster, moves cities, adds, re-levels and removes trade hubs, imports a
-plan, wipes it and changes passcodes under everyone. Alongside:
+plan, wipes it, edits the unlock schedule and changes passcodes under everyone. Alongside:
 
 - a fuzzer sends broken, forged and oversized requests; any 5xx answer is a failure, and so
   is the plan or the sign-in log reaching someone who should not have it
@@ -190,8 +235,9 @@ plan, wipes it and changes passcodes under everyone. Alongside:
   in order
 - at the end, everyone who used the planner must be in the sign-in log
 - at each checkpoint everyone pauses and every screen is compared with the server:
-  counters, the colour of each territory, finalized and contested marks, hubs, roster,
-  title, latest change and lock state
+  counters, the colour of each territory at the unlock stage that screen is showing,
+  locked levels, finalized and contested marks, hubs, roster, title, latest change and
+  lock state
 - each page records how long changes take to arrive and whether the map, the Save button
   or the open record moved while the person was not touching anything
 

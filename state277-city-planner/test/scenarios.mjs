@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { OUT, loadPlaywright, startServer, openPage, snapshot, serverState, waitConverged, api, sleep, pinch, args } from "./lib.mjs";
-import { defaultPlan, upgradeHubs, hubsOf, CITIES, capOf, citiesOf } from "../public/core.js";
+import { defaultPlan, upgradeHubs, hubsOf, CITIES, CITY_BY_ID, capOf, citiesOf, citiesAt, holderAt, stageTargets } from "../public/core.js";
 
 const { chromium, devices } = loadPlaywright();
 const opt = args({ port: 8811, only: "", headed: false });
@@ -458,6 +458,181 @@ async function main() {
     equal(await count(), `${had + 3}/7`, "after a reload the cap and the count are as they were left");
   });
 
+  await scenario("unlock stages: each stage has its own holdings, with the levels not open yet hatched out", async () => {
+    const send = (op, token = tokens.leaderA) => api(server.url, "/api/op", { method: "POST", token, body: { op } });
+    const stageOf = (page) => page.evaluate(() => window.__planner.ui.stage);
+    const sealedOn = (page) => page.evaluate(() => document.querySelectorAll(".marker.sealed").length);
+    const levelsAbove = (n) => CITIES.filter((c) => c.level > n).length;
+    const chips = (page) => page.evaluate(() => [...document.querySelectorAll("#stage-chips .stage-chip")].map((n) => `${n.textContent}${n.getAttribute("aria-pressed") === "true" ? "*" : ""}`).join(" "));
+
+    for (const [who, page] of pages()) {
+      equal(await stageOf(page), 7, `${who}: the page opens on the full plan`);
+      equal(await chips(page), "L1 L2 L3 L4 L5 L6 All*", `${who}: with a button for every stage`);
+      equal(await sealedOn(page), 0, `${who}: and nothing hatched out`);
+    }
+    const before = await planOf(admin);
+    // Two Level 1 cities and a Level 3 city that nobody plans to take in the full plan.
+    const free = (level) => CITIES.filter((c) => c.level === level && !before.cities[c.id]?.planned && !before.cities[c.id]?.locked).map((c) => c.id);
+    const [low, low2] = free(1);
+    const [high] = free(3);
+    const embr = before.alliances.find((a) => a.id === "embr");
+
+    await leaderA.click('.stage-chip[data-stage="2"]');
+    equal(await stageOf(leaderA), 2, "a tap on L2 shows the Level 2 unlock");
+    equal(await sealedOn(leaderA), levelsAbove(2), "every city above Level 2 is hatched out");
+    equal(await leaderA.evaluate((id) => getComputedStyle(document.querySelector(`.cell[data-id="${id}"]`)).fill.includes("sealed-hatch"), high), true, "its territory is drawn hatched");
+    assert((await leaderA.textContent("#stage-caption")).includes("Levels 1 to 2 open"), "the line under the buttons says what is open");
+    equal(await stageOf(viewer), 7, "which stage is on screen is each person's own choice");
+    equal(await sealedOn(viewer), 0, "nobody else's map changes");
+
+    // Choosing cities at a stage says who holds them from then on. The full plan is not touched.
+    await leaderA.selectOption("#paint", "embr");
+    const held0 = citiesAt(before, "embr", 2);
+    await leaderA.click(`.marker[data-id="${low}"]`);
+    await leaderA.waitForFunction((id) => window.__planner.heldBy(id) === "embr", low, { timeout: 5000 });
+    await converge();
+    const after = await planOf(viewer);
+    equal(JSON.stringify(after.cities[low].stages), '{"2":"embr"}', "the server keeps who holds the city from that stage");
+    equal(after.cities[low].planned || "", "", "and the full plan still has nobody on it");
+    equal(await fillOf(leaderA, low, rgb(embr.color)), rgb(embr.color), "at the stage the territory is the alliance's colour");
+    assert(await leaderA.evaluate((id) => document.querySelector(`.marker[data-id="${id}"]`).classList.contains("interim"), low), "with a dashed label: held for now");
+    equal(await leaderA.evaluate(() => document.getElementById("claim-count").dataset.have), String(held0 + 1), "the bar counts what the alliance holds at this stage");
+    assert((await leaderA.textContent("#claim-count")).includes("at the Level 2 unlock"), "and says which stage it is counting");
+    equal(await viewer.evaluate((id) => document.querySelector(`.cell[data-id="${id}"]`).style.fill, low), "", "on the full plan that city is still open");
+    assert((await admin.textContent("#activity")).includes(`${low}: EMBR holds it from the Level 2 unlock`), "the log says what was set, and for which stage");
+
+    // A city whose level has not opened cannot be held yet.
+    await leaderA.click(`.marker[data-id="${high}"]`);
+    await leaderA.waitForFunction(() => document.getElementById("toast").textContent.includes("still locked at the Level 2 unlock"), null, { timeout: 5000 });
+    equal((await send({ t: "stage", s: 2, id: high, holder: "embr" })).status, 400, "the server refuses it as well");
+    equal((await send({ t: "stage", s: 7, id: low, holder: "embr" })).status, 400, "the last stage is the full plan and takes no stage settings");
+    equal((await send({ t: "stage", s: 2, id: low2, holder: "embr" }, tokens.viewer)).status, 403, "someone watching cannot set a stage");
+
+    // What is set at one stage lasts through the later ones, until something else is set.
+    await leaderA.click('.stage-chip[data-stage="3"]');
+    equal(await sealedOn(leaderA), levelsAbove(3), "at the Level 3 unlock fewer cities are hatched out");
+    equal(await leaderA.evaluate((id) => window.__planner.heldBy(id), low), "embr", "the city taken at Level 2 is still held at Level 3");
+    await leaderA.click('.stage-chip[data-stage="4"]');
+    await sleep(700); // a second tap on one city within 600 ms is read as a double tap and ignored
+    await leaderA.click(`.marker[data-id="${low}"]`);
+    await leaderA.waitForFunction((id) => window.__planner.heldBy(id) === "", low, { timeout: 5000 });
+    await converge();
+    const later = await planOf(admin);
+    equal(JSON.stringify(later.cities[low].stages), '{"2":"embr","4":""}', "letting it go at Level 4 is one more setting");
+    equal([1, 2, 3, 4, 5, 6, 7].map((n) => holderAt(later, low, n) || "-").join(" "), "- embr embr - - - -", "held from Level 2, let go from Level 4");
+    await leaderA.tap?.("#claim-done").catch(() => {});
+    if (await leaderA.evaluate(() => window.__planner.ui.paint)) await leaderA.click("#claim-done");
+
+    // The city cap holds at each stage.
+    const room = capOf(embr) - citiesAt(later, "embr", 1);
+    const spare = CITIES.filter((c) => c.level === 1 && !later.cities[c.id]?.locked && holderAt(later, c.id, 1) !== "embr").map((c) => c.id);
+    for (const id of spare.slice(0, room)) equal((await send({ t: "stage", s: 1, id, holder: "embr" })).status, 200, `${id} goes to EMBR at the Level 1 unlock`);
+    const full = await send({ t: "stage", s: 1, id: spare[room], holder: "embr" });
+    equal(full.status, 400, "one city past the cap is refused");
+    assert(/already holds \d+ of \d+ cities at the Level 1 unlock/.test(full.data.error), `and the message says where the cap was reached (${full.data.error})`);
+    await converge();
+
+    // Someone watching steps through the stages and the targets.
+    await viewer.evaluate(() => document.getElementById("map-frame").scrollIntoView({ block: "start", behavior: "instant" }));
+    await viewer.locator('.stage-chip[data-stage="1"]').tap();
+    equal(await stageOf(viewer), 1, "someone watching can look at any stage");
+    equal(await fillOf(viewer, spare[0], rgb(embr.color)), rgb(embr.color), "and sees what the leaders set for it");
+    assert(await viewer.locator("#paint").isDisabled(), "but cannot choose cities there either");
+    const truth = (await serverState(server.url, tokens.admin)).plan;
+    const targets = stageTargets(truth, 1);
+    assert(targets.length >= room, `the Level 1 unlock has targets (${targets.length})`);
+    assert((await viewer.textContent("#stage-caption")).includes(`${targets.length} target`), "the line counts them");
+    await viewer.locator("#target-next").tap();
+    await viewer.waitForFunction((id) => document.querySelector(`.marker[data-id="${id}"]`).classList.contains("found"), targets[0].id, { timeout: 4000 });
+    assert((await viewer.textContent("#stage-caption")).startsWith(`1 of ${targets.length}`), "a tap on the arrow steps to the first target and names it");
+    assert((await viewer.textContent("#stage-caption")).includes(targets[0].id), "by its city");
+    equal(await viewer.evaluate(() => window.__planner.ui.selected), "", "without opening a record");
+    await viewer.locator("#target-next").tap();
+    await viewer.waitForFunction((id) => document.querySelector(`.marker[data-id="${id}"]`).classList.contains("found"), targets[1].id, { timeout: 4000 });
+    equal(await viewer.locator("#map .found").count(), 1, "the outline moves along: one target at a time");
+    await viewer.locator("#stage-caption").tap();
+    await viewer.waitForSelector("#targets-dialog[open]");
+    equal(await viewer.locator("#targets-list .target").count(), targets.length, "the full list has every target of the stage");
+    const last = targets[targets.length - 1];
+    await viewer.locator(`#targets-list .target[data-id="${last.id}"]`).tap();
+    await viewer.waitForFunction((id) => !document.getElementById("targets-dialog").open && document.querySelector(`.marker[data-id="${id}"]`).classList.contains("found"), last.id, { timeout: 4000 });
+
+    // An alliance over its cap at a stage shows on that stage's button and in the roster.
+    const tight = CITIES.filter((c) => c.level === 2 && !truth.cities[c.id]?.planned && !truth.cities[c.id]?.locked).map((c) => c.id);
+    equal((await send({ t: "city", id: tight[0], patch: { planned: "embr", status: "Proposed" } })).status, 200, "the full plan may still give EMBR a Level 2 city");
+    await converge();
+    assert(await viewer.evaluate(() => document.querySelector('.stage-chip[data-stage="2"]').classList.contains("over")), "the Level 2 button is flagged: EMBR is over its cap there");
+    await viewer.locator('.stage-chip[data-stage="2"]').tap();
+    assert(await viewer.evaluate(() => document.querySelector('#roster-body tr[data-alliance="embr"] td.total').classList.contains("over")), "and the roster shows the count in red at that stage");
+    equal((await send({ t: "city", id: tight[0], patch: { planned: "", status: "Unassigned" } })).status, 200, "taken off again");
+
+    // The picture that Save image makes is of the stage on screen.
+    const [download] = await Promise.all([leaderA.waitForEvent("download", { timeout: 20000 }), leaderA.click("#export-png")]);
+    const file = path.join(OUT, "scenario-stage.png");
+    await download.saveAs(file);
+    equal(readFileSync(file).subarray(1, 4).toString(), "PNG", "Save image works at a stage");
+    await leaderA.click('.stage-chip[data-stage="7"]');
+    await viewer.locator('.stage-chip[data-stage="7"]').tap();
+    await converge();
+  });
+
+  await scenario("unlock stages: the admin notes when levels open, merges levels that open together, and the stages play through", async () => {
+    const stageOf = (page) => page.evaluate(() => window.__planner.ui.stage);
+    const chips = (page) => page.evaluate(() => [...document.querySelectorAll("#stage-chips .stage-chip")].map((n) => n.textContent).join(" "));
+    await leaderA.click('.stage-chip[data-stage="3"]');
+    await openAdmin();
+    await admin.fill("#unlock-when-2", "Day 4");
+    await admin.check("#unlock-off-3");
+    await admin.click("#save-unlock");
+    await admin.waitForFunction(() => document.getElementById("toast").textContent.includes("Unlock schedule saved"), null, { timeout: 5000 });
+    await admin.click("#admin-dialog [data-close]");
+    await converge();
+    for (const [who, page] of pages()) equal(await chips(page), "L1 L2 L4 L5 L6 All", `${who}: Level 3 opens with Level 4, so it has no stage of its own`);
+    equal(await stageOf(leaderA), 4, "someone on the stage that went moves on to the one it joined");
+    await leaderA.click('.stage-chip[data-stage="2"]');
+    assert((await leaderA.textContent("#stage-caption")).includes("Day 4"), "the note on when a level opens shows under the buttons");
+    equal((await api(server.url, "/api/op", { method: "POST", token: tokens.leaderA, body: { op: { t: "meta", patch: { unlock: {} } } } })).status, 400, "a leader cannot change the schedule");
+    equal((await api(server.url, "/api/op", { method: "POST", token: tokens.leaderA, body: { op: { t: "stage", s: 3, id: "A1", holder: "" } } })).status, 400, "and nothing can be set for a stage that is switched off");
+
+    // Play runs from the first stage to the full plan, every territory changing together, and stops there.
+    await api(server.url, "/api/op", { method: "POST", token: tokens.admin, body: { op: { t: "meta", patch: { unlock: { 2: { when: "Day 4" }, 3: { off: true }, 4: { off: true }, 5: { off: true } } } } } });
+    await converge();
+    await viewer.evaluate(() => document.getElementById("map-frame").scrollIntoView({ block: "start", behavior: "instant" }));
+    equal(await stageOf(viewer), 7, "the watcher starts on the full plan");
+    await viewer.locator("#stage-play").tap();
+    const seen = [];
+    for (let i = 0; i < 60; i++) {
+      const now = await viewer.evaluate(() => `${window.__planner.ui.stage}${window.__planner.ui.playing ? "" : " stopped"}`);
+      if (seen[seen.length - 1] !== now) seen.push(now);
+      if (now === "7 stopped") break;
+      await sleep(200);
+    }
+    equal(seen.join(", "), "1, 2, 6, 7 stopped", "Play starts at the first stage, steps through each one in use and stops on the full plan");
+    await viewer.locator("#stage-play").tap();
+    await viewer.waitForFunction(() => window.__planner.ui.playing && window.__planner.ui.stage === 1, null, { timeout: 3000 });
+    await viewer.locator('.stage-chip[data-stage="6"]').tap();
+    equal(await viewer.evaluate(() => `${window.__planner.ui.stage} ${window.__planner.ui.playing}`), "6 false", "a tap on a stage stops the play there");
+    await viewer.locator('.stage-chip[data-stage="7"]').tap();
+    await leaderA.click('.stage-chip[data-stage="7"]');
+
+    // Clearing the stage plans leaves the full plan alone.
+    const before = await planOf(admin);
+    assert(Object.values(before.cities).some((c) => c.stages), "there are stage settings to clear");
+    equal((await api(server.url, "/api/op", { method: "POST", token: tokens.leaderA, body: { op: { t: "stageClear", s: 0 } } })).status, 400, "only an admin can clear the stage plans");
+    await openAdmin();
+    await admin.click("#clear-stages");
+    await admin.waitForSelector("#confirm-dialog[open]");
+    await admin.click("#confirm-yes");
+    await admin.waitForFunction(() => document.getElementById("toast").textContent.includes("Stage plans cleared"), null, { timeout: 5000 });
+    await admin.click("#admin-dialog [data-close]");
+    await api(server.url, "/api/op", { method: "POST", token: tokens.admin, body: { op: { t: "meta", patch: { unlock: {} } } } });
+    await converge();
+    const after = await planOf(viewer);
+    assert(!Object.values(after.cities).some((c) => c.stages), "every stage setting is gone");
+    equal(JSON.stringify(CITIES.map((c) => after.cities[c.id]?.planned || "")), JSON.stringify(CITIES.map((c) => before.cities[c.id]?.planned || "")), "and the full plan is exactly as it was");
+    for (const [who, page] of pages()) equal(await chips(page), "L1 L2 L3 L4 L5 L6 All", `${who}: every stage is back`);
+  });
+
   await scenario("a finalized city can only be changed by an admin", async () => {
     await openCity(admin, "D1");
     await admin.selectOption("#city-planned", "sa01");
@@ -613,6 +788,7 @@ async function main() {
     await leaderA.click("#save-city");
     await converge();
     equal((await city(viewer, "A10")).planned, "test", "the new alliance can be planned");
+    equal((await api(server.url, "/api/op", { method: "POST", token: tokens.leaderA, body: { op: { t: "stage", s: 2, id: "A9", holder: "test" } } })).status, 200, "and can hold a city at an unlock stage");
     equal(await admin.locator('.alliance-item[data-alliance="test"]').count(), 1, "the new alliance has a row in the Manage dialog");
     await admin.click('.alliance-item[data-alliance="test"] button');
     assert((await admin.textContent("#confirm-text")).includes("used on one or more cities"), "the admin is warned it is in use");
@@ -620,6 +796,7 @@ async function main() {
     await converge();
     for (const [who, page] of pages()) {
       equal((await city(page, "A10")).planned, "", `${who}: A10 is open again`);
+      equal(JSON.stringify((await city(page, "A9")).stages || {}), "{}", `${who}: and so is what it held at an unlock stage`);
       equal(await page.locator('#city-planned option[value="test"]').count(), 0, `${who}: the alliance is gone from the lists`);
     }
     equal(await admin.locator('.alliance-item[data-alliance="test"]').count(), 0, "its row is gone from the Manage dialog");
@@ -881,6 +1058,11 @@ async function main() {
 
   let exported = "";
   await scenario("export, wipe and import brings the plan back", async () => {
+    const staged = CITY_BY_ID.A5.level;
+    const holder = (await city(admin, "A5")).planned === "sdk1" ? "sa03" : "sdk1";
+    equal((await api(server.url, "/api/op", { method: "POST", token: tokens.admin, body: { op: { t: "stage", s: staged, id: "A5", holder } } })).status, 200, "a stage setting to carry through the file");
+    await api(server.url, "/api/op", { method: "POST", token: tokens.admin, body: { op: { t: "meta", patch: { unlock: { 2: { when: "Day 4" } } } } } });
+    await converge();
     const [download] = await Promise.all([admin.waitForEvent("download"), admin.click("#export-json")]);
     exported = path.join(OUT, "scenario-export.json");
     await download.saveAs(exported);
@@ -909,6 +1091,11 @@ async function main() {
       }
     }
     equal(after.hubs.H3.holder, "embr", "hub plans restored");
+    equal(JSON.stringify(after.cities.A5.stages), JSON.stringify({ [staged]: holder }), "what is held at an unlock stage is restored");
+    equal(after.meta.unlock?.[2]?.when, "Day 4", "and so is the unlock schedule");
+    await api(server.url, "/api/op", { method: "POST", token: tokens.admin, body: { op: { t: "stageClear", s: 0 } } });
+    await api(server.url, "/api/op", { method: "POST", token: tokens.admin, body: { op: { t: "meta", patch: { unlock: {} } } } });
+    await converge();
     equal(after.layout.A8.x, before.layout.A8.x, "moved city position restored");
   });
 

@@ -15,7 +15,7 @@
 import { writeFileSync, appendFileSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { OUT, loadPlaywright, startServer, openPage, snapshot, serverState, waitConverged, api, sleep, pinch, tappable, rng, args } from "./lib.mjs";
-import { CITIES, HUB_IDS, STATUSES, PRIORITIES, CITY_BY_ID, HUB_BY_ID, planStats, cityOf, hubsOf } from "../public/core.js";
+import { CITIES, HUB_IDS, STATUSES, PRIORITIES, CITY_BY_ID, HUB_BY_ID, planStats, cityOf, hubsOf, planAt, holderAt, stagesOf, stageTargets, FULL_STAGE } from "../public/core.js";
 
 const { chromium, devices } = loadPlaywright();
 const opt = args({ minutes: 3, users: 8, listeners: 12, seed: 0, speed: 1, check: 25, port: 8801, headed: false });
@@ -210,6 +210,8 @@ const state = (p) =>
       locked: !!store.plan.meta.locked,
       selected: ui.selected,
       paint: ui.paint,
+      stage: ui.stage,
+      playing: ui.playing,
       move: ui.moveMode,
       viewW: ui.view.w,
       dialogs: [...document.querySelectorAll("dialog[open]")].map((d) => d.id),
@@ -356,7 +358,10 @@ const KNOWN = [
   [/no longer on the roster|already gone/i, "refused: alliance was removed"],
   [/^Signed in|^Signed out/, "session message"],
   [/^Nothing to save/, "nothing to save"],
-  [/already has \d+ of \d+ cities|more than its city cap|before lowering its cap/i, "refused: city cap"],
+  [/already has \d+ of \d+ cities|already holds \d+ of \d+ cities|more than its city cap|before lowering its cap/i, "refused: city cap"],
+  [/still locked at/i, "refused: level still locked"],
+  [/unlock stage is switched off/i, "refused: stage switched off"],
+  [/^Nothing to change/, "nothing to change"],
   [/can now hold \d+ cities/, "city cap saved"],
 ];
 function classify(toast) {
@@ -480,6 +485,7 @@ async function settle(p) {
   if (open(s).length) throw new Error(`could not close ${open(s).join(", ")}`);
   if (s.blocked) return; // nothing else is on screen until this person has signed in
   if (s.move) await press(p, "#move-done", { what: "Done (move mode)" });
+  if (s.playing) await press(p, "#stage-play", { what: "Stop (the stages were playing)" });
   if (s.paint) {
     if (p.narrow && s.selected) await closeEditor(p);
     await choose(p, "#paint", ""); // already off if a lock or a sign-out got there first
@@ -534,10 +540,17 @@ async function signIn(p, code, want) {
   if (/not right/.test(result)) {
     board.wrong.push(Date.now());
     // Fine if leadership changed the passcode while this person was typing the old one.
-    if (code !== (want === "viewer" ? board.viewCode : want === "admin" ? board.adminCode : board.editCode)) return "refused: passcode had just changed";
+    // They are still signed out for that reason, so the next look at who they are must not call it a surprise.
+    if (code !== (want === "viewer" ? board.viewCode : want === "admin" ? board.adminCode : board.editCode)) {
+      p.epochSeen = -1;
+      return "refused: passcode had just changed";
+    }
   }
   // The admin made the plan private, or opened it again, while this person was typing.
-  if (/private|Enter the passcode/.test(result) && want === "guest") return "refused: the plan had just gone private";
+  if (/private|Enter the passcode/.test(result) && want === "guest") {
+    p.epochSeen = -1;
+    return "refused: the plan had just gone private";
+  }
   throw new Error(`could not sign in as ${want}: ${result}`);
 }
 
@@ -729,25 +742,27 @@ async function chooseCities(p) {
       if (!id) break;
       if (again) await sleep(750); // a second tap within 600 ms is read as a double tap and ignored
       again = "";
+      // At an earlier unlock stage a tap says who holds the city from that stage on; on the full plan, who it is planned for.
       const was = await p.page.evaluate((cid) => {
         const c = window.__planner.store.plan.cities[cid] || {};
-        return { planned: c.planned || "", at: c.at || 0, n: Number(document.getElementById("toast").dataset.n) || 0 };
+        return { planned: window.__planner.heldBy(cid), at: c.at || 0, n: Number(document.getElementById("toast").dataset.n) || 0, stage: window.__planner.ui.stage };
       }, id);
       const want = choice === "__clear" || was.planned === choice ? "" : choice;
       if (choice === "__clear" && !was.planned) continue; // nothing to clear, and the app does nothing
       await press(p, markerOf(p, id), { what: `${id} on the map`, center: true, scroll: false });
       const result = await p.page
         .waitForFunction(
-          ([cid, at0, n0]) => {
+          ([cid, at0, n0, stage0]) => {
             const { store, ui } = window.__planner;
             const c = store.plan.cities[cid] || {};
             const t = document.getElementById("toast");
             if ((Number(t.dataset.n) || 0) > n0) return { said: t.textContent };
-            if ((c.at || 0) !== at0) return { planned: c.planned || "", at: c.at || 0 };
+            if (ui.stage !== stage0) return { off: true };
+            if ((c.at || 0) !== at0) return { planned: window.__planner.heldBy(cid), at: c.at || 0 };
             if (!ui.paint) return { off: true };
             return false;
           },
-          [id, was.at, was.n],
+          [id, was.at, was.n, was.stage],
           { timeout: 6000 },
         )
         .then((h) => h.jsonValue())
@@ -775,7 +790,7 @@ async function chooseCities(p) {
       const { store, ui } = window.__planner;
       const a = store.plan.alliances.find((x) => x.id === ui.paint);
       if (!a) return null;
-      const have = Object.entries(store.plan.cities).filter(([cid, c]) => cid !== "Capital" && c.planned === a.id).length;
+      const have = window.__planner.held(a.id);
       return { shown: `${n.dataset.have}/${n.dataset.cap}`, want: `${have}/${[6, 7, 8].includes(a.cap) ? a.cap : 6}` };
     });
     if (bar && bar.shown !== bar.want) await anomaly(p, "choose cities", `the bar counts ${bar.shown}, this screen's plan says ${bar.want}`);
@@ -911,8 +926,9 @@ async function filters(p) {
       const core = await import("/core.js");
       const { store, ui } = window.__planner;
       let want = 0;
+      const seenPlan = core.planAt(store.plan, ui.stage);
       for (const c of core.CITIES) {
-        const r = core.cityOf(store.plan, c.id);
+        const r = core.cityOf(seenPlan, c.id);
         const shown = ui.colorBy === "owner" ? r.owner : r.planned;
         const f = ui.filters;
         if (f.alliance === "__none" ? shown : f.alliance && shown !== f.alliance) continue;
@@ -1244,7 +1260,7 @@ async function roster(p) {
         if (await p.page.locator(row(id)).count()) await anomaly(p, "roster", "the removed alliance still has a row in the dialog");
         const left = await p.page.evaluate((aid) => {
           const plan = window.__planner.store.plan;
-          return Object.entries(plan.cities).filter(([, c]) => [c.owner, c.planned, c.backup].includes(aid)).length + Object.values(plan.hubs).filter((hub) => hub.holder === aid).length;
+          return Object.entries(plan.cities).filter(([, c]) => [c.owner, c.planned, c.backup, ...Object.values(c.stages || {})].includes(aid)).length + Object.values(plan.hubs).filter((hub) => hub.holder === aid).length;
         }, id);
         if (left) await anomaly(p, "roster", `${left} records still point at the removed alliance`);
         did = "removed an alliance";
@@ -1431,6 +1447,7 @@ async function exportImport(p) {
   for (const [id, c] of Object.entries(data.cities)) {
     const got = cityOf(now, id);
     const bad = ["owner", "planned", "backup", "status", "priority", "date", "notes", "coords", "locked"].filter((k) => (c[k] ?? cityOf({ cities: {} }, id)[k]) !== got[k]);
+    if (JSON.stringify(c.stages || {}) !== JSON.stringify(got.stages || {})) bad.push("what is held at the unlock stages");
     if (bad.length && now.cities[id]?.by === undefined) {
       await anomaly(p, "import", `${id} after import differs from the file in ${bad.join(", ")}`);
       break;
@@ -1536,12 +1553,143 @@ async function notice(p) {
   return "posted a notice";
 }
 
+/**
+ * Steps through the unlock stages under the map: picks one, checks what the map shows against
+ * the plan, taps through a target or two, sometimes plays the stages. Most people go back to
+ * the full plan afterwards; some stay, so everything else is also used at an earlier stage.
+ */
+async function unlockStages(p) {
+  const s = await state(p);
+  if (p.narrow && s.selected) await closeEditor(p);
+  await showMap(p);
+  const plan = await planOf(p);
+  const active = stagesOf(plan);
+  if (active.length < 2) return "only the full plan is in use";
+  const to = p.r.pick(active.filter((n) => n !== s.stage));
+  await press(p, `.stage-chip[data-stage="${to}"]`, { what: `stage ${to}` });
+  const seen = await p.page.evaluate(() => {
+    const { ui } = window.__planner;
+    return {
+      stage: ui.stage,
+      pressed: [...document.querySelectorAll("#stage-chips [aria-pressed=true]")].map((n) => n.dataset.stage).join(","),
+      sealed: [...document.querySelectorAll(".marker.sealed")].map((n) => n.dataset.id).length,
+      caption: document.getElementById("stage-caption").textContent,
+    };
+  });
+  // An admin may switch a stage off at that very moment: the page then moves on to the next one in use.
+  const now = stagesOf(await planOf(p));
+  if (seen.stage !== to && now.includes(to)) await anomaly(p, "unlock stages", `tapped stage ${to}, the map is on ${seen.stage}`);
+  if (seen.pressed !== String(seen.stage)) await anomaly(p, "unlock stages", `stage ${seen.stage} is on screen but the lit button is ${seen.pressed || "none"}`);
+  const wantSealed = CITIES.filter((c) => c.level > seen.stage).length;
+  if (seen.sealed !== wantSealed) await anomaly(p, "unlock stages", `stage ${seen.stage} should hatch out ${wantSealed} cities, the map hatches ${seen.sealed}`);
+  await think(p, 600, 1800);
+  let did = `looked at stage ${seen.stage === FULL_STAGE ? "all" : seen.stage}`;
+  const what = p.r.weighted([
+    [4, "targets"],
+    [2, "list"],
+    [2, "play"],
+    [2, "nothing"],
+  ]);
+  if (what === "targets") {
+    const steps = p.r.int(1, 3);
+    for (let i = 0; i < steps; i++) {
+      if (await p.page.locator("#target-next").isDisabled()) break;
+      await press(p, p.r.chance(0.8) ? "#target-next" : "#target-prev", { what: "the next target" });
+      const hit = await p.page.evaluate(async () => {
+        const core = await import("/core.js");
+        const { store, ui } = window.__planner;
+        const targets = core.stageTargets(store.plan, ui.stage);
+        const target = targets[ui.target];
+        return { n: targets.length, id: target?.id || "", caption: document.getElementById("stage-caption").textContent, found: [...document.querySelectorAll("#map .found")].map((n) => n.dataset.id).join(","), selected: ui.selected };
+      });
+      // Someone else may change the plan between the tap and the look: then the list is new and the stepper starts over.
+      if (hit.id && !hit.caption.includes(hit.id)) await anomaly(p, "unlock stages", `the stepper is on ${hit.id} but reads "${hit.caption}"`);
+      if (hit.id && hit.found !== hit.id) await anomaly(p, "unlock stages", `stepping to ${hit.id} outlined ${hit.found || "nothing"} on the map`);
+      if (hit.selected) await anomaly(p, "unlock stages", "stepping through the targets opened a record");
+      await think(p, 500, 1400);
+    }
+    did += ", stepped through targets";
+  } else if (what === "list") {
+    await press(p, "#stage-caption", { what: "the stage line" });
+    await p.page.waitForSelector("#targets-dialog[open]", { timeout: 4000 });
+    const rows = p.page.locator("#targets-list .target");
+    const n = await rows.count();
+    const want = stageTargets(await planOf(p), (await state(p)).stage).length;
+    if (n !== want && (await changesSince(p, Date.now() - 3000)) < 1) await anomaly(p, "unlock stages", `the list shows ${n} targets, the plan has ${want}`);
+    await think(p, 500, 1500);
+    if (n && p.r.chance(0.7)) {
+      const row = rows.nth(p.r.int(0, n - 1));
+      const id = await row.getAttribute("data-id").catch(() => "");
+      await press(p, row, { what: "a target in the list" }).catch(() => {});
+      await sleep(300);
+      const after = await state(p);
+      if (id && after.dialogs.includes("targets-dialog") && (await changesSince(p, Date.now() - 3000)) < 1) await anomaly(p, "unlock stages", "tapping a target left the list open");
+    }
+    // The list is redrawn when its targets change, so a tap can land between two drawings: close it by hand then.
+    if ((await state(p)).dialogs.includes("targets-dialog")) await press(p, "#targets-dialog [data-close]", { what: "close" });
+    did += ", read the target list";
+  } else if (what === "play") {
+    await press(p, "#stage-play", { what: "Play" });
+    const from = (await state(p)).stage;
+    await sleep(2400 + p.r.int(600, 3200));
+    const mid = await state(p);
+    const list = stagesOf(await planOf(p));
+    if (mid.playing && mid.stage === from && list.indexOf(from) < list.length - 1) await anomaly(p, "unlock stages", `playing has not left stage ${from} after its turn`);
+    if (mid.playing) await press(p, "#stage-play", { what: "Stop" });
+    if ((await state(p)).playing) await anomaly(p, "unlock stages", "Stop did not stop the stages playing");
+    did += ", played";
+  }
+  // Mostly back to the full plan; sometimes this person stays on the stage and carries on there.
+  const end = await state(p);
+  if (end.stage !== FULL_STAGE && p.r.chance(0.75)) {
+    await press(p, `.stage-chip[data-stage="${FULL_STAGE}"]`, { what: "All" });
+    if ((await state(p)).stage !== FULL_STAGE) await anomaly(p, "unlock stages", "All did not bring the full plan back");
+  }
+  return did;
+}
+
+/** The admin notes when a level opens, now and then merges two levels into one stage, and sometimes wipes the stage plans. */
+async function unlockSchedule(p) {
+  await openAdminPanel(p);
+  const n = p.r.int(1, 7);
+  const before = await toastCount(p);
+  if (p.r.chance(0.12)) {
+    await press(p, "#clear-stages", { what: "Clear every stage plan" });
+    await p.page.waitForSelector("#confirm-dialog[open]", { timeout: 4000 });
+    await think(p, 300, 900);
+    await press(p, "#confirm-yes", { what: "Clear stage plans" });
+    const toast = await nextToast(p, before);
+    if (!toast || !/Stage plans cleared|Nothing is set there/.test(toast.text)) await anomaly(p, "unlock schedule", `clearing the stage plans said "${toast?.text || "nothing"}"`);
+    await closeAdminPanel(p);
+    return /cleared/.test(toast?.text || "") ? "cleared the stage plans" : "no stage plans to clear";
+  }
+  const when = p.r.pick(["", `Day ${p.r.int(1, 40)}`, `Week ${p.r.int(1, 6)}`, "12 Dec, 20:00"]);
+  await typeInto(p, `#unlock-when-${n}`, when).catch(async () => p.page.fill(`#unlock-when-${n}`, when));
+  let off = null;
+  if (n < FULL_STAGE && p.r.chance(0.3)) {
+    const box = p.page.locator(`#unlock-off-${n}`);
+    await press(p, box, { what: `opens with the next level (${n})` });
+    off = await box.isChecked();
+  }
+  await press(p, "#save-unlock", { what: "Save unlock schedule" });
+  const toast = await nextToast(p, before);
+  if (!toast || !/Unlock schedule saved/.test(toast.text)) await anomaly(p, "unlock schedule", `saving said "${toast?.text || "nothing"}"`);
+  else {
+    const row = (await planOf(p)).meta.unlock?.[n] || {};
+    if ((row.when || "") !== when.trim()) await anomaly(p, "unlock schedule", `stage ${n} was noted "${when}", the plan says "${row.when || ""}"`);
+    if (off !== null && !!row.off !== off) await anomaly(p, "unlock schedule", `stage ${n} ${off ? "should be" : "should not be"} switched off`);
+  }
+  await closeAdminPanel(p);
+  return off === null ? "noted when a level opens" : off ? "merged a level into the next stage" : "gave a level its own stage back";
+}
+
 // --------------------------------------------------------------- menus
 
 const MENU = {
   leader: (p) => [
     [34, ["edit city", editCity]],
     [10, ["choose cities", chooseCities]],
+    [9, ["unlock stages", unlockStages]],
     [2.5, ["city cap", cityCap]],
     [8, ["edit hub", editHub]],
     [10, ["browse", browse]],
@@ -1556,6 +1704,8 @@ const MENU = {
   admin: () => [
     [18, ["edit city", editCity]],
     [5, ["choose cities", chooseCities]],
+    [5, ["unlock stages", unlockStages]],
+    [3, ["unlock schedule", unlockSchedule]],
     [2, ["city cap", cityCap]],
     [4, ["edit hub", editHub]],
     [5, ["lock plan", lockPlan]],
@@ -1580,6 +1730,7 @@ const MENU = {
     [15, ["zoom", zoom]],
     [14, ["filters", filters]],
     [8, ["who is online", whoIsOnline]],
+    [10, ["unlock stages", unlockStages]],
     [5, ["lose signal", loseSignal]],
     [4, ["reload", reload]],
     [2, ["wrong passcode", wrongPasscode]],
@@ -1658,6 +1809,11 @@ async function fuzzer() {
     { t: r.pick(junk) },
     { t: "city", id: r.pick(junk), patch: { planned: "stry" } },
     { t: "city", id: r.pick(CITIES).id, patch: r.pick(junk) },
+    { t: "stage", s: r.pick(junk), id: r.pick(CITIES).id, holder: "stry" },
+    { t: "stage", s: r.int(1, 6), id: r.pick(junk), holder: r.pick(junk) },
+    { t: "stage", s: r.pick([0, 7, 8, -3, 2.5, "3x"]), id: "A1", holder: "" },
+    { t: "stage", s: 1, id: r.pick(["F1", "E2", "D3", "C4", "B5", "Capital"]), holder: "stry" },
+    { t: "stageClear", s: r.pick([0, 1, 6, "x", null]) },
     { t: "city", id: r.pick(CITIES).id, patch: { [r.pick(fields)]: r.pick(junk), [r.pick(fields)]: r.pick(junk) } },
     { t: "hub", id: r.pick(junk), patch: { notes: "x" } },
     { t: "hub", id: r.pick(HUB_IDS), patch: r.pick(junk) },
@@ -1718,7 +1874,7 @@ async function fuzzer() {
       const res = await hit("/api/op", { method: "POST", token: editor, body: { op } }, "an editor");
       if (res?.status === 403) editor = "";
       // The list of hubs belongs to the admin: a leader may plan a hub, never add, move, remove or re-level one.
-      const adminOnly = op && typeof op === "object" && (["hubAdd", "hubRemove", "hubMove"].includes(op.t) || (op.t === "hub" && op.patch && typeof op.patch === "object" && "level" in op.patch));
+      const adminOnly = op && typeof op === "object" && (["hubAdd", "hubRemove", "hubMove", "stageClear"].includes(op.t) || (op.t === "hub" && op.patch && typeof op.patch === "object" && "level" in op.patch));
       if (adminOnly && res?.status === 200) await anomaly(null, "fuzz", `a leader's ${op.t} was accepted: ${JSON.stringify(op).slice(0, 120)}`);
     } else if (kind === "guest") {
       // Someone who has not signed in, and someone who signed in only to watch.
@@ -1911,6 +2067,19 @@ function planProblems(plan) {
     if (String(c.notes || "").length > 600) out.push(`${id} notes are too long`);
     if (typeof (c.notes ?? "") !== "string" || typeof (c.coords ?? "") !== "string") out.push(`${id} has a non-text note or coordinates`);
     if (c.date && !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) out.push(`${id} has date ${c.date}`);
+    if (c.stages !== undefined) {
+      if (!c.stages || typeof c.stages !== "object" || !Object.keys(c.stages).length) out.push(`${id} has empty stage settings stored`);
+      for (const [s, holder] of Object.entries(c.stages || {})) {
+        if (!["1", "2", "3", "4", "5", "6"].includes(s)) out.push(`${id} has a setting for unlock stage "${s}"`);
+        else if (CITY_BY_ID[id] && CITY_BY_ID[id].level > Number(s)) out.push(`${id} is held at stage ${s}, before its level opens`);
+        if (typeof holder !== "string" || (holder && !ids.has(holder))) out.push(`${id} at stage ${s} points at missing alliance ${JSON.stringify(holder)}`);
+      }
+    }
+  }
+  for (const [s, row] of Object.entries(plan.meta?.unlock || {})) {
+    if (!["1", "2", "3", "4", "5", "6", "7"].includes(s)) out.push(`the unlock schedule has stage "${s}"`);
+    if (row.when !== undefined && (typeof row.when !== "string" || row.when.length > 24)) out.push(`unlock stage ${s} has a bad note`);
+    if (s === "7" && row.off) out.push("the last unlock stage is switched off");
   }
   for (const [id, pos] of Object.entries(plan.layout)) {
     if (!CITY_BY_ID[id]) out.push(`unknown city "${id}" in the layout`);
@@ -1943,6 +2112,9 @@ async function compareScreen(p, truth) {
     return {
       stats: [text("stat-assigned"), text("stat-unassigned"), text("stat-contested"), text("stat-finalized"), text("stat-alliances"), text("stat-hubs")].join("|"),
       colorBy: window.__planner.ui.colorBy,
+      stage: window.__planner.ui.stage,
+      sealed: ids(".marker.sealed"),
+      chips: [...document.querySelectorAll("#stage-chips .stage-chip")].map((n) => `${n.dataset.stage}${n.getAttribute("aria-pressed") === "true" ? "*" : ""}`).join(","),
       fills: Object.fromEntries([...document.querySelectorAll(".cell[data-id]")].map((c) => [c.dataset.id, c.style.fill])),
       finalized: ids(".marker.locked"),
       contested: ids(".marker.contested"),
@@ -1961,9 +2133,14 @@ async function compareScreen(p, truth) {
       jumps: window.__jumps.splice(0),
     };
   });
-  const plan = truth.plan;
-  const stats = planStats(plan);
   const out = [];
+  // Each person looks at the unlock stage they chose: the screen is held against the plan as that stage shows it.
+  const active = stagesOf(truth.plan);
+  if (!active.includes(dom.stage)) out.push(`is on unlock stage ${dom.stage}, which is switched off`);
+  const wantChips = active.map((s) => `${s}${s === dom.stage ? "*" : ""}`).join(",");
+  if (dom.chips !== wantChips) out.push(`the stage buttons read ${dom.chips}, the plan says ${wantChips}`);
+  const plan = planAt(truth.plan, dom.stage);
+  const stats = planStats(plan);
   const hubs = hubsOf(plan);
   const hubsHeld = hubs.filter((h) => h.holder && plan.alliances.some((a) => a.id === h.holder));
   const wantStats = [stats.assigned, stats.unassigned, stats.contested, stats.finalized, stats.alliances, `${hubs.filter((h) => h.holder).length} / ${hubs.length}`].join("|");
@@ -1978,6 +2155,7 @@ async function compareScreen(p, truth) {
     }
   }
   const sorted = (list) => list.sort().join(",");
+  if (dom.sealed !== sorted(CITIES.filter((c) => c.level > dom.stage).map((c) => c.id))) out.push(`the cities shown as still locked do not match unlock stage ${dom.stage}`);
   if (dom.finalized !== sorted(CITIES.filter((c) => cityOf(plan, c.id).locked).map((c) => c.id))) out.push("the finalized markers do not match the plan");
   if (dom.contested !== sorted(CITIES.filter((c) => cityOf(plan, c.id).status === "Contested").map((c) => c.id))) out.push("the contested markers do not match the plan");
   if (dom.held !== sorted(hubsHeld.map((h) => h.id))) out.push("the held trade hubs do not match the plan");
