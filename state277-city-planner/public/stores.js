@@ -7,7 +7,7 @@
 // Every store exposes: kind, plan, log, session, access, status, presence,
 // on(event, fn), send(op), and (where supported) login / setup / logout / admin*.
 
-import { defaultPlan, defaultMeta, checkOp, applyOp, describeOp, cityOf, allianceOf, CITY_BY_ID, HUB_BY_ID, isEmptyCity, hubExists, bareHub, upgradeHubs, HUB_SEED } from "./core.js";
+import { defaultPlan, defaultMeta, checkOp, applyOp, describeOp, cityOf, allianceOf, CITY_BY_ID, HUB_BY_ID, isEmptyCity, hubExists, bareHub, upgradeHubs, HUB_SEED, withoutAlliance } from "./core.js";
 
 class Emitter {
   constructor() {
@@ -557,6 +557,17 @@ export class ClaudeStore extends BaseStore {
         case "cities":
           for (const [id, patch] of Object.entries(op.patches)) await cityDoc(id, patch);
           break;
+        case "stage":
+        case "stageClear": {
+          // The shared rules work out each city's new record; every record that changed is written.
+          const next = applyOp({ ...this.plan, cities: { ...this.plan.cities } }, op).cities;
+          for (const [id, record] of Object.entries(next)) {
+            if (record === this.plan.cities[id]) continue;
+            const { id: _, ...doc } = record;
+            await db.doc(`cities/${id}`).set({ ...doc, ...stamp });
+          }
+          break;
+        }
         case "alliance": {
           const existing = allianceOf(this.plan, op.a.id);
           if (op.a.corner) {
@@ -585,6 +596,8 @@ export class ClaudeStore extends BaseStore {
           for (const [id, c] of Object.entries(this.plan.cities)) {
             const patch = {};
             for (const key of ["owner", "planned", "backup"]) if (c[key] === op.id) patch[key] = "";
+            const stages = withoutAlliance(c.stages, op.id);
+            if (stages) patch.stages = stages;
             if (Object.keys(patch).length) await cityDoc(id, patch);
           }
           for (const [id, h] of Object.entries(this.plan.hubs)) {

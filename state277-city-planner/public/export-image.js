@@ -16,7 +16,7 @@ const SEAM = "#3a424a";
 const STATUS_OPACITY = { Unassigned: 0.45, Proposed: 0.42, Reserved: 0.6, "Planned Transfer": 0.6, Contested: 0.6, Confirmed: 0.9, Protected: 0.9, "Do Not Attack": 0.9 };
 const safeColor = (c) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : "#888888");
 
-export async function renderPlanImage(plan, { cellRings, colorBy = "planned", showHubs = true, showRoutes = true } = {}) {
+export async function renderPlanImage(plan, { cellRings, colorBy = "planned", showHubs = true, showRoutes = true, stageNote = "" } = {}) {
   try {
     await Promise.all([
       document.fonts.load(`900 40px ${DISPLAY}`),
@@ -64,7 +64,8 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
   g.textAlign = "left";
   g.fillStyle = DIM;
   g.font = `500 17px ${MONO}`;
-  g.fillText("LAST Z  ·  STATE 277  ·  TERRITORY BOARD", pad + 138, 56);
+  // An earlier unlock stage is named beside the board's name, so nobody takes the picture for the full plan.
+  g.fillText(`LAST Z  ·  STATE 277  ·  TERRITORY BOARD${stageNote ? `  ·  ${stageNote.toUpperCase()}` : ""}`, pad + 138, 56);
   g.fillStyle = INK;
   g.font = `900 62px ${DISPLAY}`;
   g.fillText(String(plan.meta.title || "State 277 City Plan").toUpperCase(), pad + 138, 98);
@@ -116,7 +117,7 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
       g.closePath();
     }
     g.globalAlpha = a ? (colorBy === "owner" ? 0.85 : STATUS_OPACITY[c.status] ?? 0.6) : 1;
-    g.fillStyle = a ? safeColor(a.color) : "#2b3239";
+    g.fillStyle = a ? safeColor(a.color) : c.sealed ? "#171b1f" : "#2b3239"; // darker: its level is not open at this stage
     g.fill();
     g.globalAlpha = 1;
     g.strokeStyle = city.level === 7 ? SIGNAL : "#101316"; // the Capital's hexagon, drawn last
@@ -200,7 +201,8 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
     g.fillStyle = "rgba(13,16,19,0.88)";
     g.strokeStyle = c.status === "Contested" ? ALERT : c.priority !== "normal" || capital ? SIGNAL : "rgba(233,230,223,0.55)";
     g.lineWidth = c.priority === "critical" ? 4.5 : c.priority === "high" || c.status === "Contested" || capital ? 3 : 1.5;
-    g.setLineDash(c.status === "Contested" ? [5, 3] : []);
+    g.setLineDash(c.status === "Contested" || (c.interim && c.planned) ? [5, 3] : []); // dashed too: held only for now
+    g.globalAlpha = c.sealed ? 0.45 : 1;
     g.beginPath();
     g.rect(cx - w / 2, cy - hgt / 2, w, hgt);
     g.fill();
@@ -224,6 +226,7 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
       g.arc(cx + w / 2, cy - hgt / 2, 5.5, 0, Math.PI * 2);
       g.fill();
     }
+    g.globalAlpha = 1;
   }
   g.restore();
   g.strokeStyle = SEAM;
@@ -275,7 +278,10 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
     drawRow(safeColor(a.color), a.tag, a.name, row.cities, row.levels, row.cap);
   }
   const open = {};
-  for (const city of CITIES) if (!cityOf(plan, city.id).planned) open[city.level] = (open[city.level] || 0) + 1;
+  for (const city of CITIES) {
+    const c = cityOf(plan, city.id);
+    if (!c.planned && !c.sealed) open[city.level] = (open[city.level] || 0) + 1;
+  }
   drawRow("#2b3239", "OPEN", "No alliance yet", stats.openCities, open);
 
   ly = Math.max(ly + 10, oy + mapH - 190);
