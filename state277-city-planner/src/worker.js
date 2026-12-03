@@ -222,12 +222,12 @@ export class PlannerRoom extends DurableObject {
     const path = url.pathname;
     try {
       if (path === "/api/ws") return this.openSocket(request);
-      if (path === "/api/state" && request.method === "GET") return this.getState(request);
-      if (path === "/api/login" && request.method === "POST") return this.login(request);
-      if (path === "/api/setup" && request.method === "POST") return this.setup(request);
-      if (path === "/api/op" && request.method === "POST") return this.postOp(request);
-      if (path === "/api/admin" && request.method === "GET") return this.getAdmin(request);
-      if (path === "/api/admin" && request.method === "POST") return this.postAdmin(request);
+      if (path === "/api/state" && request.method === "GET") return await this.getState(request);
+      if (path === "/api/login" && request.method === "POST") return await this.login(request);
+      if (path === "/api/setup" && request.method === "POST") return await this.setup(request);
+      if (path === "/api/op" && request.method === "POST") return await this.postOp(request);
+      if (path === "/api/admin" && request.method === "GET") return await this.getAdmin(request);
+      if (path === "/api/admin" && request.method === "POST") return await this.postAdmin(request);
       return fail(404, "Not found.");
     } catch (err) {
       if (err instanceof BadRequest) return fail(err.status, err.message);
@@ -392,8 +392,8 @@ export class PlannerRoom extends DurableObject {
     if (origin && new URL(origin).host !== new URL(request.url).host) return fail(403, "Wrong origin.");
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
+    // The page introduces itself with an "auth" message next and is answered there.
     pair[1].serializeAttachment({ role: "guest", name: "", alliance: "" });
-    if (!this.viewLocked) pair[1].send(JSON.stringify({ type: "hello", version: this.version, presence: this.presence() }));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -421,7 +421,8 @@ export class PlannerRoom extends DurableObject {
         ws.send(JSON.stringify({ type: "hello", version: this.version, presence: this.presence() }));
         this.broadcast({ type: "presence", presence: this.presence() });
       } else {
-        ws.send(JSON.stringify({ type: "signout" }));
+        // Connected, but the plan needs a passcode this person does not hold.
+        ws.send(JSON.stringify({ type: "locked" }));
       }
     }
   }

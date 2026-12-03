@@ -113,16 +113,34 @@ export class ServerStore extends BaseStore {
         if (!this.live) this.connect();
       }
     });
+    // Phones drop and regain signal all the time: say so, and catch up the moment it is back.
+    window.addEventListener("offline", () => {
+      this.live = false;
+      this.setStatus("offline", "Offline");
+    });
+    window.addEventListener("online", () => {
+      this.retry = 0;
+      this.refresh().then(() => this.reconnect());
+    });
   }
 
-  async refresh() {
+  /**
+   * Fetches the whole plan. Answers can arrive late or out of order (a slow phone, a
+   * sign-in half way through), so an answer is only used if it is still the newest
+   * request and was asked with the session we still hold.
+   */
+  async refresh(second = false) {
+    const sent = this.token;
+    const seq = (this.refreshSeq = (this.refreshSeq || 0) + 1);
     let out;
     try {
       out = await this.api("/api/state");
     } catch {
-      this.setStatus("offline", "Offline");
+      if (seq === this.refreshSeq) this.setStatus("offline", "Offline");
       return;
     }
+    if (seq !== this.refreshSeq) return; // a newer request is already on its way
+    if (sent !== this.token) return this.refresh(); // signed in or out meanwhile: ask again as who we are now
     const { res, data } = out;
     if (res.status === 401 && data) {
       // The plan needs a passcode, or our session ended.
@@ -134,17 +152,19 @@ export class ServerStore extends BaseStore {
       this.setStatus("locked", "Passcode needed");
       return;
     }
-    if (!res.ok || !data) {
+    if (!res.ok || !data || typeof data.version !== "number") {
       this.setStatus("offline", "Server unavailable");
       return;
     }
+    // A live change can overtake this answer. Never step back to an older plan: ask once more.
+    if (data.version < this.version && !second) return this.refresh(true);
     const expired = this.token && data.you.role === "guest";
     if (expired) this.dropSession();
     this.plan = { ...defaultPlan(), ...data.plan };
     this.log = data.log;
     this.version = data.version;
     this.access = { ...data.access, blocked: false };
-    this.session = data.you;
+    this.session = expired ? this.session : data.you;
     this.presence = data.presence;
     this.emit("session");
     this.emit("change");
@@ -170,8 +190,11 @@ export class ServerStore extends BaseStore {
     }
     this.ws = ws;
     ws.onopen = () => {
+      if (this.ws !== ws) return ws.close();
       this.retry = 0;
-      if (this.token) ws.send(JSON.stringify({ type: "auth", token: this.token }));
+      // Always say who we are, signed in or not: the answer is "hello", or "signout" when
+      // the plan needs a passcode we do not have.
+      ws.send(JSON.stringify({ type: "auth", token: this.token || "" }));
       clearInterval(this.pingTimer);
       this.pingTimer = setInterval(() => {
         if (ws.readyState !== 1) return;
@@ -181,6 +204,7 @@ export class ServerStore extends BaseStore {
       }, 30000);
     };
     ws.onmessage = (event) => {
+      if (this.ws !== ws) return; // a connection we have already replaced
       if (event.data === "pong") return clearTimeout(this.pongTimer);
       let msg;
       try {
@@ -200,10 +224,16 @@ export class ServerStore extends BaseStore {
       } else if (msg.type === "presence") {
         this.presence = msg.presence;
         this.emit("presence");
+      } else if (msg.type === "locked") {
+        // The plan needs a passcode we do not hold. Stay connected and wait for a sign-in.
+        this.live = false;
+        if (!this.access.blocked || this.token) this.refresh();
       } else if (msg.type === "signout") {
-        this.dropSession();
-        this.emit("signedout");
-        this.refresh();
+        // Passcodes changed. If that was us, the new session is already on its way;
+        // otherwise let the server say whether our session survived.
+        // The server is hanging up on this connection: open a fresh one straight away
+        // instead of waiting for the old one to finish closing.
+        if (!this.rekeying) this.refresh().then(() => this.reconnect());
       }
     };
     ws.onclose = () => {
@@ -300,12 +330,19 @@ export class ServerStore extends BaseStore {
   }
 
   async adminSet(patch) {
-    const { res, data } = await this.api("/api/admin", { method: "POST", body: patch });
-    if (!res.ok) throw new Error(data?.error || "Could not save the passcodes.");
-    this.token = data.token;
-    storage.set(TOKEN_KEY, data.token);
-    this.refresh().then(() => this.reconnect());
-    return data;
+    // Changing a passcode ends every session, ours included: the answer carries our new one.
+    this.rekeying = true;
+    try {
+      const { res, data } = await this.api("/api/admin", { method: "POST", body: patch });
+      if (!res.ok) throw new Error(data?.error || "Could not save the passcodes.");
+      this.token = data.token;
+      storage.set(TOKEN_KEY, data.token);
+      this.session = data.you;
+      this.refresh().then(() => this.reconnect());
+      return data;
+    } finally {
+      this.rekeying = false;
+    }
   }
 }
 
