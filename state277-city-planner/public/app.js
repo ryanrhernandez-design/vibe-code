@@ -10,10 +10,12 @@ import {
   LEVEL_LABELS,
   CITIES,
   CITY_BY_ID,
-  HUBS,
   HUB_BY_ID,
+  HUB_LIMIT,
   cityOf,
   hubOf,
+  hubsOf,
+  freeHubId,
   positionOf,
   allianceOf,
   emptyCity,
@@ -139,19 +141,38 @@ function buildMap() {
     layer.markers.append(marker);
   }
 
-  for (const hub of HUBS) {
-    const r = 6 + hub.level * 2.4;
-    const g = s("g", { class: `hub lv${hub.level}`, "data-id": hub.id, "data-kind": "hub", tabindex: "0", role: "button" });
+}
+
+/**
+ * One marker for each hub on the map. Hubs are added and removed while the page is open, so
+ * the markers follow the plan. Returns the hubs.
+ */
+function syncHubs() {
+  const hubs = hubsOf(plan());
+  const live = new Set();
+  for (const hub of hubs) {
+    live.add(hub.id);
+    const old = hubEls[hub.id];
+    if (old && old.dataset.level === String(hub.level)) continue;
+    const r = 6 + Math.max(hub.level, 1) * 2.4; // a hub of unknown level is drawn as the smallest
+    const g = s("g", { class: `hub lv${hub.level}`, "data-id": hub.id, "data-kind": "hub", "data-level": hub.level, tabindex: "0", role: "button" });
     g.append(
       s("circle", { class: "halo", r: r + 2 }),
       s("polygon", { class: "diamond", points: `0,${-r} ${r},0 0,${r} ${-r},0` }),
     );
     const label = s("text", { y: 0.5 });
-    label.textContent = String(hub.level);
+    label.textContent = hub.level ? String(hub.level) : "?";
     g.append(label);
+    if (old) old.replaceWith(g);
+    else layer.hubs.append(g);
     hubEls[hub.id] = g;
-    layer.hubs.append(g);
   }
+  for (const id of Object.keys(hubEls)) {
+    if (live.has(id)) continue;
+    hubEls[id].remove();
+    delete hubEls[id];
+  }
+  return hubs;
 }
 
 const toUnits = (pos) => ({ x: (pos.x / 100) * MAP_W, y: (pos.y / 100) * MAP_H });
@@ -161,9 +182,11 @@ function cityPoint(id) {
   return toUnits(positionOf(plan(), id));
 }
 
+/** Where a hub is drawn, or null if it is not on the map. */
 function hubPoint(id) {
   if (ui.tempPos?.id === id) return toUnits(ui.tempPos);
-  return toUnits(hubOf(plan(), id));
+  const hub = hubOf(plan(), id);
+  return hub ? toUnits(hub) : null;
 }
 
 function updateGeometry(force = false) {
@@ -201,12 +224,17 @@ function placeMarkers() {
     const p = cityPoint(city.id);
     markerEls[city.id].setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${k})`);
   }
-  for (const hub of HUBS) {
+  placeHubs();
+  placeViewers();
+}
+
+function placeHubs() {
+  const k = markerScale().toFixed(4);
+  for (const hub of syncHubs()) {
     const p = hubPoint(hub.id);
     hubEls[hub.id].setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${k})`);
     hubEls[hub.id].style.setProperty("--d", `${((p.x / MAP_W) * 0.95).toFixed(2)}s`);
   }
-  placeViewers();
 }
 
 // ------------------------------------------------------------ map: render
@@ -256,20 +284,20 @@ function renderMap() {
       `${city.id}, ${LEVEL_LABELS[city.level]}, ${planned ? `planned for ${planned.tag}, ${c.status}` : "no plan yet"}`,
     );
   }
-  for (const hub of HUBS) {
-    const record = hubOf(p, hub.id);
+  for (const record of syncHubs()) {
     const a = allianceOf(p, record.holder);
-    const g = hubEls[hub.id];
+    const g = hubEls[record.id];
     const diamond = g.querySelector(".diamond");
     diamond.style.fill = a ? safeColor(a.color) : "";
     g.classList.toggle("held", !!a);
     g.classList.toggle("unplaced", !record.placed);
-    g.classList.toggle("selected", ui.selected === hub.id);
+    g.classList.toggle("selected", ui.selected === record.id);
     g.setAttribute(
       "aria-label",
-      `Trade hub ${hub.id}, level ${hub.level}, ${a ? `planned for ${a.tag}` : "no holder planned"}${record.placed ? "" : ", position not confirmed"}`,
+      `Trade hub ${record.id}, ${record.level ? `level ${record.level}` : "level not known"}, ${a ? `planned for ${a.tag}` : "no holder planned"}${record.placed ? "" : ", position approximate"}`,
     );
   }
+  placeHubs();
   svg.classList.toggle("no-labels", !ui.labels);
   svg.classList.toggle("no-hubs", !ui.hubs);
   svg.classList.toggle("no-routes", !ui.routes);
@@ -302,15 +330,21 @@ function renderRoutes() {
 
 function renderTrades() {
   const p = plan();
-  const key = JSON.stringify([HUBS.map((hub) => [hubPoint(hub.id).x, hubPoint(hub.id).y])]);
+  const key = JSON.stringify([
+    hubsOf(p).map((hub) => [hub.id, hub.holder, hubPoint(hub.id)]),
+    p.alliances.map((a) => [a.id, a.color]),
+    ui.filters.alliance,
+  ]);
   if (key === tradeKey) return;
   tradeKey = key;
   layer.trades.replaceChildren();
-  tradeRoutes(p).forEach(([a, b], i) => {
+  tradeRoutes(p).forEach(([a, b, holder], i) => {
+    if (ui.filters.alliance && ui.filters.alliance !== holder) return;
     const from = ui.tempPos?.id === a.id ? hubPoint(a.id) : a;
     const to = ui.tempPos?.id === b.id ? hubPoint(b.id) : b;
     const d = `M${from.x.toFixed(1)},${from.y.toFixed(1)}L${to.x.toFixed(1)},${to.y.toFixed(1)}`;
-    const g = s("g", { class: "trade" });
+    const g = s("g", { class: "trade", "data-holder": holder });
+    g.style.setProperty("--c", safeColor(allianceOf(p, holder)?.color || ""));
     g.append(s("path", { class: "line", d }));
     if (!reducedMotion) {
       const cargo = s("circle", { class: "cargo", r: 3 });
@@ -692,7 +726,7 @@ function cityFields(record) {
 function renderEditor() {
   const p = plan();
   const cityId = CITY_BY_ID[ui.selected] ? ui.selected : "";
-  const hubId = HUB_BY_ID[ui.selected] ? ui.selected : "";
+  const hubId = HUB_BY_ID[ui.selected] && hubOf(p, ui.selected) ? ui.selected : "";
   $("editor-empty").hidden = !!(cityId || hubId);
   $("city-form").hidden = !cityId;
   $("hub-form").hidden = !hubId;
@@ -749,18 +783,20 @@ function renderEditor() {
 
   if (hubId) {
     const record = hubOf(p, hubId);
-    const fields = { holder: record.holder, coords: record.coords, notes: record.notes };
+    const fields = { holder: record.holder, coords: record.coords, notes: record.notes, level: record.level };
     const base = JSON.stringify(fields);
     const editable = canEdit() && !lockedPlan;
     $("hub-name").textContent = hubId;
-    $("hub-level").textContent = `Lv.${record.level}`;
+    $("hub-level").textContent = record.level ? `Lv.${record.level}` : "Lv.?";
     $("hub-stamp").textContent = whoStamp(record);
     // One short line each: the hint keeps its two-line box whatever it says.
     let hint = "";
-    if (!canEdit()) hint = record.placed ? (store.features.login ? "View only. Leaders sign in to change this." : "View only.") : "View only. Map position not confirmed yet.";
+    if (!canEdit()) hint = record.placed ? (store.features.login ? "View only. Leaders sign in to change this." : "View only.") : "View only. Map position is approximate.";
     else if (lockedPlan) hint = "The plan is locked. Only an admin can change it.";
-    else if (!record.placed) hint = isAdmin() ? "Map position not confirmed. Use Move in Admin to drag it into place." : "Map position not confirmed yet. An admin can drag it into place.";
+    else if (!record.placed) hint = isAdmin() ? "Position is approximate. Use Move in Admin to drag it into place." : "Position is approximate until an admin confirms it.";
+    else if (!record.level && isAdmin()) hint = "Level not set yet. Choose it below and save.";
     if (base !== ui.hubBase && (!ui.hubDirty || !ui.hubBase)) {
+      $("hub-level-select").value = String(fields.level);
       $("hub-holder").value = fields.holder;
       $("hub-coords").value = fields.coords;
       $("hub-notes").value = fields.notes;
@@ -770,6 +806,9 @@ function renderEditor() {
     $("hub-hint").textContent = hint || "Plan which alliance holds this hub.";
     $("hub-hint").dataset.kind = !editable ? "readonly" : record.placed ? "" : "conflict";
     $("hub-fields").disabled = !editable;
+    // These two come and go with the person's own role only, never with what others do.
+    $("hub-level-field").hidden = !isAdmin();
+    $("remove-hub").hidden = !isAdmin();
     $("hub-actions").hidden = !canEdit();
     $("save-hub").disabled = !editable;
     $("hub-signin").hidden = !(guest && store.features.login);
@@ -784,7 +823,8 @@ function renderStats() {
   $("stat-contested").textContent = stats.contested;
   $("stat-finalized").textContent = stats.finalized;
   $("stat-alliances").textContent = stats.alliances;
-  $("stat-hubs").textContent = `${HUBS.filter((hub) => hubOf(p, hub.id).holder).length} / ${HUBS.length}`;
+  const hubs = hubsOf(p);
+  $("stat-hubs").textContent = `${hubs.filter((hub) => hub.holder).length} / ${hubs.length}`;
   $("stat-assigned-bar").firstElementChild.style.width = `${Math.round((stats.assigned / CITIES.length) * 100)}%`;
 
   const body = $("roster-body");
@@ -978,16 +1018,30 @@ function renderChrome() {
   const notices = [];
   if (store.kind === "local" && store.reason) notices.push(["warn", store.reason]);
   $("notices").replaceChildren(...notices.map(([kind, text]) => h("div", { class: `notice ${kind}` }, h("span", { text }))));
-  const loose = isAdmin() && ui.hubs ? HUBS.filter((hub) => !hubOf(p, hub.id).placed).length : 0;
-  $("hub-help").hidden = !loose;
-  if (loose) $("hub-help").textContent = `${loose} of 10 trade hubs are still at placeholder positions. Open Admin, choose Move cities and hubs, and drag each to its real spot.`;
+  // Shown to admins whatever the plan says, so the page under it never shifts.
+  $("hub-help").hidden = !isAdmin();
+  if (isAdmin()) {
+    const hubs = hubsOf(p);
+    const loose = hubs.filter((hub) => !hub.placed).length;
+    const how = "To add, move or remove hubs, open Admin and choose Move cities and hubs.";
+    $("hub-help").textContent = !hubs.length
+      ? `No trade hubs on the map yet. ${how}`
+      : loose
+        ? `${loose} of ${hubs.length} trade hubs sit at approximate positions. ${how}`
+        : `${hubs.length} trade hubs on the map, all confirmed. ${how}`;
+  }
 
   const mode = $("map-mode");
   mode.hidden = !ui.moveMode;
   if (ui.moveMode && !mode.firstChild) {
     mode.append(
-      h("span", { text: "Move mode: drag a city or trade hub to its real position." }),
-      h("button", { type: "button", class: "button primary small", text: "Done", onclick: () => setMoveMode(false) }),
+      h("span", { text: "Drag a city or hub into place." }),
+      h(
+        "span",
+        { class: "map-mode-actions" },
+        h("button", { type: "button", class: "button ghost small", id: "add-hub", text: "Add hub", onclick: addHub }),
+        h("button", { type: "button", class: "button primary small", id: "move-done", text: "Done", onclick: () => setMoveMode(false) }),
+      ),
     );
   }
 
@@ -999,6 +1053,13 @@ function renderChrome() {
 
 function render() {
   if (!store) return;
+  if (HUB_BY_ID[ui.selected] && !hubOf(plan(), ui.selected)) {
+    // The open hub was taken off the map: there is no record left to show.
+    const gone = ui.selected;
+    select(""); // draws the page again
+    toast(`Trade hub ${gone} was removed from the map.`);
+    return;
+  }
   renderOptions();
   renderMap();
   renderStats();
@@ -1012,6 +1073,29 @@ function render() {
       setTimeout(() => svg.classList.remove("boot"), 2200);
     }
   }
+}
+
+/** Puts a new hub in the middle of what is on screen, for the admin to drag into place. */
+async function addHub() {
+  if (!isAdmin()) return;
+  const p = plan();
+  const id = freeHubId(p);
+  if (!id) return toast(`The map already has ${HUB_LIMIT} trade hubs.`, true);
+  // The most open spot near the middle of what is on screen: a new hub under a city label
+  // could not be picked up again.
+  const taken = [...CITIES.map((city) => positionOf(p, city.id)), ...hubsOf(p)];
+  let spot = null;
+  for (let i = 0; i <= 8; i += 1) {
+    for (let j = 0; j <= 8; j += 1) {
+      const x = ((ui.view.x + ui.view.w * (0.2 + 0.075 * i)) / MAP_W) * 100;
+      const y = ((ui.view.y + ui.view.h * (0.2 + 0.075 * j)) / MAP_H) * 100;
+      const room = Math.min(...taken.map((t) => Math.hypot(((t.x - x) / 100) * MAP_W, ((t.y - y) / 100) * MAP_H)));
+      if (!spot || room > spot.room) spot = { x, y, room };
+    }
+  }
+  const { x, y } = spot;
+  const ok = await send({ t: "hubAdd", id, level: 0, x: Number(x.toFixed(2)), y: Number(y.toFixed(2)) }, null);
+  if (ok) toast(`Added trade hub ${id}. Drag it into place, then tap it to set its level.`);
 }
 
 function setMoveMode(on) {
@@ -1327,7 +1411,7 @@ function bindAdmin() {
     setMoveMode(!ui.moveMode);
   });
   $("reset-layout").addEventListener("click", async () => {
-    if (await confirmAction("Restore standard positions?", "Every moved city goes back to the standard map, and trade hubs go back to placeholders.", "Restore")) {
+    if (await confirmAction("Restore standard positions?", "Every moved city goes back to the standard map. Trade hubs stay where they are.", "Restore")) {
       send({ t: "moveReset" }, "Standard positions restored.");
     }
   });
@@ -1359,7 +1443,7 @@ function bindAdmin() {
   });
 
   $("reset-plan").addEventListener("click", async () => {
-    if (await confirmAction("Clear every assignment?", "All city and trade hub records are wiped for everyone. The roster and map positions stay. Export the plan first if you might want it back.", "Clear everything")) {
+    if (await confirmAction("Clear every assignment?", "All city and trade hub plans are wiped for everyone. The roster, the hubs themselves and map positions stay. Export the plan first if you might want it back.", "Clear everything")) {
       closeDialog($("admin-dialog"));
       send({ t: "reset" }, "Every assignment cleared.");
     }
@@ -1483,15 +1567,24 @@ function bindForms() {
     if (!HUB_BY_ID[id]) return;
     const base = JSON.parse(ui.hubBase || "{}");
     const now = { holder: $("hub-holder").value, coords: $("hub-coords").value.trim(), notes: $("hub-notes").value.trim() };
+    if (isAdmin()) now.level = Number($("hub-level-select").value);
     const patch = {};
     for (const [key, value] of Object.entries(now)) if (value !== base[key]) patch[key] = value;
     if (!Object.keys(patch).length) return toast("Nothing changed.");
     const ok = await send({ t: "hub", id, patch }, `Saved trade hub ${id}.`);
-    if (ok) {
+    if (ok && ui.selected === id) {
       ui.hubDirty = false;
       ui.hubBase = "";
-      render();
     }
+    render();
+  });
+  $("remove-hub").addEventListener("click", async () => {
+    const id = ui.selected;
+    if (!HUB_BY_ID[id] || !isAdmin()) return;
+    const sure = await confirmAction(`Remove trade hub ${id}?`, "It comes off the map for everyone, along with anything planned for it.", "Remove hub");
+    if (!sure) return;
+    if (ui.selected === id) select("");
+    await send({ t: "hubRemove", id }, `Removed trade hub ${id}.`);
   });
 
   const bindFilter = (id, key) =>
@@ -1535,7 +1628,7 @@ function onChange(detail) {
   if (!op) return;
   const colorFor = (id) => allianceOf(plan(), cityOf(plan(), id).planned)?.color;
   if (op.t === "city") ping(op.id, colorFor(op.id));
-  else if (op.t === "hub" || op.t === "hubMove") ping(op.id, allianceOf(plan(), hubOf(plan(), op.id).holder)?.color);
+  else if (op.t === "hub" || op.t === "hubMove" || op.t === "hubAdd") ping(op.id, allianceOf(plan(), hubOf(plan(), op.id)?.holder)?.color);
   else if (op.t === "cities") {
     Object.keys(op.patches)
       .slice(0, 87)
