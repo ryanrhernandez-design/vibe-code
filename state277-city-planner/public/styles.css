@@ -434,13 +434,6 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 1
 .trade .cargo { fill: var(--c, var(--signal)); stroke: #ffffff; stroke-width: 0.8px; filter: brightness(1.5) saturate(1.2); }
 @keyframes flow-slow { to { stroke-dashoffset: -22; } }
 
-.viewer rect { fill: #101316; stroke: var(--c, var(--ink)); stroke-width: 1.2px; }
-.viewer text { fill: var(--ink); font: 500 8.5px/1 var(--font-mono); dominant-baseline: central; }
-.viewer.compact circle { fill: #101316; stroke: var(--c, var(--ink)); stroke-width: 1.6px; }
-.viewer.compact text { font-size: 6.5px; font-weight: 600; }
-.viewer { pointer-events: none; animation: bob 2.4s ease-in-out infinite; }
-@keyframes bob { 50% { transform: translateY(-2px); } }
-
 .zoom { display: flex; gap: 4px; flex: none; }
 .zoom button { width: 38px; height: 30px; border: 1px solid var(--seam); border-radius: 2px; background: var(--plate-3); font: 600 1.05rem/1 var(--font-mono); cursor: pointer; }
 .zoom button:hover { border-color: var(--signal); color: var(--signal); }
