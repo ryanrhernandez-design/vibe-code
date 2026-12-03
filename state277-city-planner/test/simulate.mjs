@@ -15,7 +15,7 @@
 import { writeFileSync, appendFileSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { OUT, loadPlaywright, startServer, openPage, snapshot, serverState, waitConverged, api, sleep, pinch, tappable, rng, args } from "./lib.mjs";
-import { CITIES, HUBS, STATUSES, PRIORITIES, CITY_BY_ID, HUB_BY_ID, planStats, cityOf, hubOf } from "../public/core.js";
+import { CITIES, HUB_IDS, STATUSES, PRIORITIES, CITY_BY_ID, HUB_BY_ID, planStats, cityOf, hubsOf } from "../public/core.js";
 
 const { chromium, devices } = loadPlaywright();
 const opt = args({ minutes: 3, users: 8, listeners: 12, seed: 0, speed: 1, check: 25, port: 8801, headed: false });
@@ -327,6 +327,7 @@ const KNOWN = [
   [/finalized/i, "refused: finalized"],
   [/No connection/i, "refused: no signal"],
   [/Sign in with a leader passcode|signed out|Only an admin/i, "refused: signed out meanwhile"],
+  [/was removed from the map|no longer on the map|hub is already gone/i, "the hub was taken off the map"],
   [/no longer on the roster|already gone/i, "refused: alliance was removed"],
   [/^Signed in as|^Signed out/, "session message"],
   [/^Nothing to save/, "nothing to save"],
@@ -350,7 +351,14 @@ async function closeEditor(p) {
   if (!s.selected) return;
   const how = !p.touch && p.r.chance(0.5) && !s.dialogs.length ? "the Escape key" : "the close button";
   if (how === "the Escape key") await p.page.keyboard.press("Escape");
-  else await press(p, HUB_BY_ID[s.selected] ? "#close-hub" : "#close-editor", { what: "the close button" });
+  else {
+    try {
+      await press(p, HUB_BY_ID[s.selected] ? "#close-hub" : "#close-editor", { what: "the close button" });
+    } catch (err) {
+      // An admin can take a hub off the map while its record is open: the sheet is then already shut.
+      if (!(HUB_BY_ID[s.selected] && (await hubGone(p, s.selected)))) throw err;
+    }
+  }
   const closed = await p.page
     .waitForFunction(() => window.__planner.ui.selected === "", null, { timeout: 4000 })
     .then(() => true)
@@ -379,14 +387,24 @@ async function pickOnMap(p, kind = "city") {
 
 const markerOf = (p, id) => p.page.locator(HUB_BY_ID[id] ? `.hub[data-id="${id}"]` : `.marker[data-id="${id}"]`);
 
+/** True once a hub is off the map, or this page has just been told it was removed. */
+const hubGone = (p, id) =>
+  p.page.evaluate((hid) => !window.__planner.store.plan.hubs[hid] || document.getElementById("toast").textContent === `Trade hub ${hid} was removed from the map.`, id);
+
 async function openOnMap(p, id) {
-  await press(p, markerOf(p, id), { what: `${id} on the map`, center: true, scroll: false });
+  try {
+    await press(p, markerOf(p, id), { what: `${id} on the map`, center: true, scroll: false });
+  } catch (err) {
+    if (HUB_BY_ID[id] && (await hubGone(p, id))) return false; // removed between looking and tapping
+    throw err;
+  }
   const opened = await p.page
     .waitForFunction((want) => window.__planner.ui.selected === want, id, { timeout: 4000 })
     .then(() => true)
     .catch(() => false);
   if (!opened) {
     const s = await state(p);
+    if (HUB_BY_ID[id] && (await hubGone(p, id))) return false;
     // Fine if the map itself changed under the finger (an admin moved the marker, the plan went private).
     if (s.blocked || s.status !== "live") return false;
     throw new Error(`tapped ${id} but ${s.selected || "nothing"} is open (quick assign: ${s.paint || "off"}, move mode: ${s.move}, dialogs: ${s.dialogs.join(",") || "none"})`);
@@ -428,11 +446,11 @@ async function settle(p) {
   }
   const s = await state(p);
   if (s.dialogs.length) throw new Error(`could not close ${s.dialogs.join(", ")}`);
-  if (s.move) await press(p, "#map-mode button", { what: "Done (move mode)" });
+  if (s.move) await press(p, "#move-done", { what: "Done (move mode)" });
   if (s.paint) {
     if (p.narrow && s.selected) await closeEditor(p);
     await toolbar(p, true);
-    await p.page.selectOption("#paint", "");
+    await choose(p, "#paint", ""); // already off if a lock or a sign-out got there first
     await toolbar(p, false);
   }
 }
@@ -577,7 +595,7 @@ async function editCity(p) {
     // The plan was locked, the city finalized or this person signed out while they were typing.
     if (!ready.hint && (await state(p)).role !== "guest") await anomaly(p, "edit city", `${id} went read-only mid-edit without saying why`);
     // Whatever reached the field before it was switched off must still be there to copy.
-    if (touched.notes && !interrupted && ready.shown.notes !== touched.notes) await anomaly(p, "edit city", `${id}: going read-only threw away the typed notes ("${touched.notes}" became "${ready.shown.notes}")`);
+    if (touched.notes && !interrupted && ready.shown.notes.trim() !== touched.notes) await anomaly(p, "edit city", `${id}: going read-only threw away the typed notes ("${touched.notes}" became "${ready.shown.notes}")`);
     await closeEditor(p);
     return "went read-only while typing";
   }
@@ -676,7 +694,9 @@ async function quickAssign(p) {
     if (after.selected) await closeEditor(p).catch(() => {});
     if (after.paint) {
       await toolbar(p, true);
-      await p.page.selectOption("#paint", "");
+      // A lock or a passcode change can land right here: the app has then switched quick
+      // assign off itself and the list is disabled or gone, so there is nothing left to do.
+      await choose(p, "#paint", "");
       await toolbar(p, false);
     }
   }
@@ -693,6 +713,7 @@ async function editHub(p) {
     await closeEditor(p);
     return "read-only";
   }
+  const removed = "the hub was taken off the map meanwhile";
   const plan = await planOf(p);
   const ids = plan.alliances.map((a) => a.id);
   const holder = p.r.chance(0.2) ? "" : ids.includes(p.alliance) ? p.alliance : p.r.pick(ids);
@@ -708,14 +729,17 @@ async function editHub(p) {
     await choose(p, "#hub-holder", holder);
     if (p.r.chance(0.5)) await typeInto(p, "#hub-coords", `X:${p.r.int(1, 999)} Y:${p.r.int(1, 999)}`);
     if (p.r.chance(0.4)) await typeInto(p, "#hub-notes", `${p.name}: ${p.r.pick(NOTES)}`);
+    if (await hubGone(p, id)) return removed;
     if (await lockedOut()) return "went read-only while typing";
     await press(p, "#save-hub", { what: "Save hub" });
   } catch (err) {
+    if (await hubGone(p, id)) return removed;
     if (await lockedOut()) return "went read-only while typing";
     throw err;
   }
   const toast = await nextToast(p, before);
   const outcome = classify(toast);
+  if (await hubGone(p, id)) return removed;
   if (!toast) {
     const s = await state(p);
     if (s.status !== "live") return `no answer while ${s.status}`;
@@ -1130,10 +1154,85 @@ async function moveThings(p) {
       await think(p, 400, 1200);
     }
   } finally {
-    if ((await state(p)).move) await press(p, "#map-mode button", { what: "Done" });
+    if ((await state(p)).move) await press(p, "#move-done", { what: "Done" });
   }
   if ((await state(p)).move) await anomaly(p, "move", "Done did not leave move mode");
   return `moved ${moved}`;
+}
+
+/** The admin keeps the list of hubs: adds one where the game shows it, sets its level, takes one off. */
+async function manageHubs(p) {
+  const hubs = hubsOf(await planOf(p));
+  const what = hubs.length < 3 ? "add" : hubs.length >= 9 ? p.r.pick(["level", "remove"]) : p.r.pick(["add", "add", "level", "level", "remove"]);
+  if (what === "add") {
+    await openAdminPanel(p);
+    await press(p, "#toggle-move", { what: "Move cities and hubs" });
+    await p.page.waitForSelector("#map-mode:not([hidden])", { timeout: 4000 });
+    try {
+      const before = await toastCount(p);
+      await press(p, "#add-hub", { what: "Add hub" });
+      const toast = await nextToast(p, before);
+      const id = toast?.text.match(/^Added trade hub (H\d+)\./)?.[1];
+      if (!id) {
+        await anomaly(p, "hubs", `adding a hub said "${toast?.text || "nothing"}"`);
+        return "could not add a hub";
+      }
+      if (hubs.some((hub) => hub.id === id)) await anomaly(p, "hubs", `the new hub took the name of ${id}, which is already on the map`);
+      const drawn = await p.page
+        .waitForSelector(`.hub[data-id="${id}"]`, { timeout: 3000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!drawn) await anomaly(p, "hubs", `${id} was added but is not drawn on the map`);
+      // Drag it to where the game shows it, when nothing is lying on top of it.
+      if (drawn && p.r.chance(0.75) && (await tappable(p.page, "hub")).includes(id)) {
+        await think(p, 300, 900);
+        const read = () => p.page.evaluate((hid) => JSON.stringify([window.__planner.store.plan.hubs[hid]?.x, window.__planner.store.plan.hubs[hid]?.y]), id);
+        const was = await read();
+        await drag(p, id, p.r.pick([-1, 1]) * p.r.int(20, 60), p.r.pick([-1, 1]) * p.r.int(16, 44));
+        const changed = await p.page
+          .waitForFunction(([hid, old]) => JSON.stringify([window.__planner.store.plan.hubs[hid]?.x, window.__planner.store.plan.hubs[hid]?.y]) !== old, [id, was], { timeout: 6000 })
+          .then(() => true)
+          .catch(() => false);
+        if (!changed) await anomaly(p, "hubs", `dragging the new hub ${id} did not move it`);
+      }
+      return `added ${id}`;
+    } finally {
+      if ((await state(p)).move) await press(p, "#move-done", { what: "Done" });
+    }
+  }
+  const id = await pickOnMap(p, "hub");
+  if (!id) return "no trade hub on screen";
+  if (!(await openOnMap(p, id))) return "the map changed under the finger";
+  if (what === "level") {
+    const level = String(p.r.int(0, 3));
+    if (!(await choose(p, "#hub-level-select", level))) {
+      await anomaly(p, "hubs", `${id}: the admin is not offered the level`);
+      await closeEditor(p);
+      return "no level field";
+    }
+    const before = await toastCount(p);
+    await press(p, "#save-hub", { what: "Save hub" });
+    const toast = await nextToast(p, before);
+    const outcome = classify(toast);
+    if (!outcome) await anomaly(p, "hubs", `${id}: setting the level said "${toast?.text || "nothing"}"`);
+    else if (outcome === "saved") {
+      const shown = await p.page.evaluate((hid) => document.querySelector(`.hub[data-id="${hid}"] text`)?.textContent, id);
+      if (shown !== (level === "0" ? "?" : level)) await anomaly(p, "hubs", `${id} was set to level ${level} but the map shows "${shown}"`);
+    }
+    await closeEditor(p);
+    return `set ${id} to level ${level}`;
+  }
+  await press(p, "#remove-hub", { what: "Remove hub" });
+  await p.page.waitForSelector("#confirm-dialog[open]", { timeout: 4000 });
+  await think(p, 300, 900);
+  const before = await toastCount(p);
+  await press(p, "#confirm-yes", { what: "Remove hub (confirm)" });
+  const toast = await nextToast(p, before);
+  if (!toast || !/^Removed trade hub/.test(toast.text)) await anomaly(p, "hubs", `removing ${id} said "${toast?.text || "nothing"}"`);
+  const left = await p.page.evaluate((hid) => ({ open: window.__planner.ui.selected, drawn: document.querySelectorAll(`.hub[data-id="${hid}"]`).length, kept: !!window.__planner.store.plan.hubs[hid] }), id);
+  if (left.open === id) await anomaly(p, "hubs", `the record of ${id} is still open after removing it`);
+  if (left.drawn || left.kept) await anomaly(p, "hubs", `${id} is still on the map after removing it`);
+  return `removed ${id}`;
 }
 
 async function draft(p) {
@@ -1304,6 +1403,7 @@ const MENU = {
     [5, ["lock plan", lockPlan]],
     [10, ["roster", roster]],
     [7, ["move", moveThings]],
+    [7, ["manage hubs", manageHubs]],
     [3, ["draft", draft]],
     [3, ["export and import", exportImport]],
     [2.5, ["new leader passcode", newLeaderPasscode]],
@@ -1352,9 +1452,15 @@ async function live(p) {
       await settle(p);
       outcome = (await identity(p)) || (await run(p));
     } catch (err) {
-      outcome = err instanceof Covered ? "blocked: something was in the way" : "went wrong";
-      await anomaly(p, name, err.message);
-      await recover(p);
+      // The admin can make the plan private at any moment: the passcode screen then covers the
+      // map on purpose, whatever a guest was about to tap.
+      const shut = err instanceof Covered && (await state(p).then((now) => now.blocked).catch(() => false));
+      if (shut) outcome = "the plan went private under the finger";
+      else {
+        outcome = err instanceof Covered ? "blocked: something was in the way" : "went wrong";
+        await anomaly(p, name, err.message);
+        await recover(p);
+      }
     }
     p.actions += 1;
     p.doing = "";
@@ -1394,8 +1500,13 @@ async function fuzzer() {
     { t: "city", id: r.pick(CITIES).id, patch: r.pick(junk) },
     { t: "city", id: r.pick(CITIES).id, patch: { [r.pick(fields)]: r.pick(junk), [r.pick(fields)]: r.pick(junk) } },
     { t: "hub", id: r.pick(junk), patch: { notes: "x" } },
-    { t: "hub", id: r.pick(HUBS).id, patch: r.pick(junk) },
-    { t: "hub", id: r.pick(HUBS).id, patch: { holder: r.pick(junk), coords: r.pick(junk), notes: r.pick(junk) } },
+    { t: "hub", id: r.pick(HUB_IDS), patch: r.pick(junk) },
+    { t: "hub", id: r.pick(HUB_IDS), patch: { holder: r.pick(junk), coords: r.pick(junk), notes: r.pick(junk), level: r.pick(junk) } },
+    { t: "hub", id: r.pick(HUB_IDS), patch: { level: 3 } },
+    { t: "hubAdd", id: r.pick(HUB_IDS), level: 1, x: 50, y: 50 },
+    { t: "hubAdd", id: r.pick(junk), level: r.pick(junk), x: r.pick(junk), y: r.pick(junk) },
+    { t: "hubRemove", id: r.pick(HUB_IDS) },
+    { t: "hubRemove", id: r.pick(junk) },
     { t: "cities", patches: r.pick(junk) },
     { t: "cities", patches: { [String(r.pick(junk))]: { notes: "x" } } },
     { t: "alliance", a: r.pick(junk) },
@@ -1403,7 +1514,7 @@ async function fuzzer() {
     { t: "allianceRemove", id: r.pick(junk) },
     { t: "move", id: r.pick(CITIES).id, x: r.pick(junk), y: r.pick(junk) },
     { t: "move", id: r.pick(junk), x: 5, y: 5 },
-    { t: "hubMove", id: r.pick(HUBS).id, x: r.pick(junk), y: r.pick(junk) },
+    { t: "hubMove", id: r.pick(HUB_IDS), x: r.pick(junk), y: r.pick(junk) },
     { t: "meta", patch: r.pick(junk) },
     { t: "meta", patch: { title: r.pick(junk), note: r.pick(junk) } },
     { t: "import", plan: r.pick(junk) },
@@ -1442,8 +1553,12 @@ async function fuzzer() {
         const login = await hit("/api/login", { method: "POST", body: { name: "Fuzz", alliance: "sdk1", code: board.editCode } }, "editor");
         editor = login?.data?.token || "";
       }
-      const res = await hit("/api/op", { method: "POST", token: editor, body: { op: r.pick(shapes()) } }, "an editor");
+      const op = r.pick(shapes());
+      const res = await hit("/api/op", { method: "POST", token: editor, body: { op } }, "an editor");
       if (res?.status === 403) editor = "";
+      // The list of hubs belongs to the admin: a leader may plan a hub, never add, move, remove or re-level one.
+      const adminOnly = op && typeof op === "object" && (["hubAdd", "hubRemove", "hubMove"].includes(op.t) || (op.t === "hub" && op.patch && typeof op.patch === "object" && "level" in op.patch));
+      if (adminOnly && res?.status === 200) await anomaly(null, "fuzz", `a leader's ${op.t} was accepted: ${JSON.stringify(op).slice(0, 120)}`);
     } else if (kind === "guest") {
       const res = await hit("/api/op", { method: "POST", body: { op: r.chance(0.5) ? r.pick(shapes()) : { t: "reset" } } }, "a guest");
       if (res && res.status !== 403 && res.status !== 400) await anomaly(null, "fuzz", `a guest write answered ${res.status}`);
@@ -1454,6 +1569,9 @@ async function fuzzer() {
         { t: "alliance", a: { id: r.pick(junk), tag: r.pick(junk), name: r.pick(junk), color: r.pick(junk), power: r.pick(junk), corner: r.pick(junk) } },
         { t: "move", id: r.pick(junk), x: r.pick(junk), y: r.pick(junk) },
         { t: "hubMove", id: r.pick(junk), x: r.pick(junk), y: r.pick(junk) },
+        { t: "hubAdd", id: r.pick(junk), level: r.pick(junk), x: r.pick(junk), y: r.pick(junk) },
+        { t: "hubAdd", id: r.pick(HUB_IDS), level: r.pick(junk), x: r.pick(junk), y: r.pick(junk) },
+        { t: "hubRemove", id: r.pick(junk) },
         { t: "cities", patches: { A1: { status: r.pick(junk) } } },
         { t: "import", plan: r.pick(junk) },
         { t: "meta", patch: r.pick([null, 0, "x", []]) },
@@ -1583,7 +1701,8 @@ function planProblems(plan) {
   for (const [id, h] of Object.entries(plan.hubs)) {
     if (!HUB_BY_ID[id]) out.push(`unknown trade hub "${id}" stored`);
     if (h.holder && !ids.has(h.holder)) out.push(`hub ${id} points at missing alliance ${h.holder}`);
-    if ("x" in h && !(h.x >= 1 && h.x <= 99 && h.y >= 1 && h.y <= 99)) out.push(`hub ${id} is placed off the map`);
+    if (!(h.x >= 1 && h.x <= 99 && h.y >= 1 && h.y <= 99)) out.push(`hub ${id} has no place on the map (${h.x}, ${h.y})`);
+    if (![0, 1, 2, 3].includes(h.level)) out.push(`hub ${id} has level ${JSON.stringify(h.level)}`);
   }
   if (typeof plan.meta?.title !== "string" || !plan.meta.title) out.push("the plan has no title");
   return out;
@@ -1611,6 +1730,10 @@ async function compareScreen(p, truth) {
       contested: ids(".marker.contested"),
       held: ids(".hub.held"),
       unplaced: ids(".hub.unplaced"),
+      hubs: [...document.querySelectorAll(".hub[data-id]")]
+        .map((n) => `${n.dataset.id}:${n.querySelector("text").textContent}`)
+        .sort()
+        .join(","),
       roster: [...document.querySelectorAll("#roster-body tr[data-alliance]")].map((r) => `${r.dataset.alliance}:${r.querySelector("td.total")?.textContent}`).join(","),
       title: text("plan-title"),
       activity: text("activity"),
@@ -1623,8 +1746,9 @@ async function compareScreen(p, truth) {
   const plan = truth.plan;
   const stats = planStats(plan);
   const out = [];
-  const hubsHeld = HUBS.filter((h) => hubOf(plan, h.id).holder);
-  const wantStats = [stats.assigned, stats.unassigned, stats.contested, stats.finalized, stats.alliances, `${hubsHeld.length} / ${HUBS.length}`].join("|");
+  const hubs = hubsOf(plan);
+  const hubsHeld = hubs.filter((h) => h.holder && plan.alliances.some((a) => a.id === h.holder));
+  const wantStats = [stats.assigned, stats.unassigned, stats.contested, stats.finalized, stats.alliances, `${hubs.filter((h) => h.holder).length} / ${hubs.length}`].join("|");
   if (dom.stats !== wantStats) out.push(`the counters read ${dom.stats}, the plan says ${wantStats}`);
   for (const city of CITIES) {
     const c = cityOf(plan, city.id);
@@ -1639,7 +1763,9 @@ async function compareScreen(p, truth) {
   if (dom.finalized !== sorted(CITIES.filter((c) => cityOf(plan, c.id).locked).map((c) => c.id))) out.push("the finalized markers do not match the plan");
   if (dom.contested !== sorted(CITIES.filter((c) => cityOf(plan, c.id).status === "Contested").map((c) => c.id))) out.push("the contested markers do not match the plan");
   if (dom.held !== sorted(hubsHeld.map((h) => h.id))) out.push("the held trade hubs do not match the plan");
-  if (dom.unplaced !== sorted(HUBS.filter((h) => !hubOf(plan, h.id).placed).map((h) => h.id))) out.push("the unconfirmed trade hubs do not match the plan");
+  if (dom.unplaced !== sorted(hubs.filter((h) => !h.placed).map((h) => h.id))) out.push("the approximate trade hubs do not match the plan");
+  const wantHubs = sorted(hubs.map((h) => `${h.id}:${h.level || "?"}`));
+  if (dom.hubs !== wantHubs) out.push(`the map shows trade hubs ${dom.hubs || "none"}, the plan has ${wantHubs || "none"}`);
   const wantRoster = [...plan.alliances.map((a) => `${a.id}:${stats.perAlliance[a.id].total}`), `__none:${stats.unassigned}`].join(",");
   if (dom.roster !== wantRoster) out.push(`the alliance table reads ${dom.roster}, the plan says ${wantRoster}`);
   if (dom.title !== plan.meta.title) out.push(`the title reads "${dom.title}", the plan says "${plan.meta.title}"`);

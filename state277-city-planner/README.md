@@ -19,8 +19,9 @@ Unofficial planning aid made by state 277 players. Not affiliated with Last Z or
   and notes for each city. A city two alliances want is flagged as contested.
 - **Advance routes**: an animated path from each corner alliance towards the Capital
   through the cities it holds or plans to take.
-- **Trade hubs**: ten hubs (one level 3, three level 2, six level 1) with a planned holder
-  each, and animated trade routes between the hubs an alliance holds.
+- **Trade hubs**: the admin adds each hub where the game shows it, sets its level, and can
+  move or remove it. Leaders plan a holder for each. An animated line joins the hubs one
+  alliance plans to hold. The map starts with the three hubs seen in one in-game screenshot.
 - **Quick assign**: pick an alliance, then tap cities to paint them.
 - **Draft from corners**: fills an empty plan by giving each city to the nearest corner alliance.
 - **Finalized cities and plan lock**: the admin can freeze one city or the whole plan.
@@ -35,8 +36,8 @@ Unofficial planning aid made by state 277 players. Not affiliated with Last Z or
 | --- | --- | --- |
 | Guest | Open the link | See the plan (unless the admin set a view passcode) |
 | Viewer | View passcode | See a plan that is private |
-| Leader | Leader passcode | Edit cities and hubs that are not finalized |
-| Admin | Admin passcode | Everything: roster, moving cities and hubs, lock, passcodes, import, wipe |
+| Leader | Leader passcode | Plan cities that are not finalized, and trade hubs |
+| Admin | Admin passcode | Everything: roster, adding, moving and removing hubs, moving cities, lock, passcodes, import, wipe |
 
 The admin sees the leader passcode in **Admin** and can change it at any time. Changing a
 passcode signs out everyone who used the old one. Eight wrong passcodes from one address
@@ -100,7 +101,7 @@ Both suites start their own local server with an empty database and drive real b
 They need Playwright with Chromium (`npm i --no-save playwright && npx playwright install chromium`).
 
 ```sh
-npm run test:scenarios                               # 31 scripted scenarios, about 2 minutes
+npm run test:scenarios                               # 32 scripted scenarios, about 2 minutes
 npm run simulate -- --minutes=10 --users=10 --seed=7117
 npm test                                             # scenarios, then a 2-minute simulation
 ```
@@ -108,15 +109,17 @@ npm test                                             # scenarios, then a 2-minut
 **Scenarios** (`test/scenarios.mjs`): four people share one plan, an admin and a leader on
 desktops, a leader and a viewer on phones. Each scenario checks one promise: sign-in,
 live updates, two leaders on one city, quick assign, finalized cities, plan lock, roster
-changes, moving cities, hubs, offline and back, reload, export and import, PNG export,
+changes, moving cities, planning hubs, adding and removing hubs, offline and back, reload,
+export and import, PNG export,
 pinch and pan, a 320 px phone, a tablet, keyboard use, hostile text, malformed requests,
 50 changes at once, passcode changes, server restart, the wrong-passcode block.
 
 **Simulator** (`test/simulate.mjs`): up to ten people with different devices and jobs use
 the planner at the same time at human pace. They move a pointer or a finger to a spot,
 check nothing is covering it, press, type letter by letter, pinch to zoom, lose signal,
-reload, mistype passcodes. The admin locks the plan, edits the roster, moves cities,
-imports a plan, wipes it and changes passcodes under everyone. Alongside:
+reload, mistype passcodes. The admin locks the plan, edits the roster, moves cities, adds,
+re-levels and removes trade hubs, imports a plan, wipes it and changes passcodes under
+everyone. Alongside:
 
 - a fuzzer sends broken, forged and oversized requests; any 5xx answer is a failure
 - silent WebSocket viewers check that every version arrives once and in order
@@ -142,10 +145,15 @@ exit code is 0 only when there were no anomalies and no browser errors.
 
 ## Known limits
 
-- **Trade hub positions are placeholders.** No public map gives hub positions, so the ten
-  hubs start evenly spread and are drawn as "position not confirmed". In **Admin**, choose
-  **Move cities and hubs on the map** and drag each hub to where the in-game list puts it.
+- **Only three trade hubs are on the map to start with.** No public map shows where a
+  state's hubs are, so nothing is invented: the plan starts with the three hubs visible in
+  one in-game screenshot of state 277 (H1 between D3 and C6, H2 between C9 and B12, H3 west
+  of D5), drawn with a dashed outline because their positions were read off the picture.
+  To add the rest, open **Admin**, choose **Move cities and hubs on the map**, press
+  **Add hub**, drag the new hub to where the game shows it, then tap it to set its level.
+  Dragging a hub confirms its position. Up to 40 hubs.
 - **City positions follow the lastz.guide layout**, which is the standard state map. If
-  state 277 differs anywhere, the admin can drag cities the same way.
+  state 277 differs anywhere, the admin can drag cities the same way. Hubs are placed
+  relative to the cities on this layout, not by in-game coordinates.
 - **One plan per deployment.** A second state needs a second deployment.
 - Alliance power is typed in by the admin; nothing is read from the game.

@@ -332,17 +332,20 @@ async function main() {
     await page.waitForFunction(() => window.__planner.ui.selected === "", null, { timeout: 4000 });
 
     await sleep(450);
-    await page.locator('.hub[data-id="H7"]').tap();
-    await page.waitForFunction(() => window.__planner.ui.selected === "H7", null, { timeout: 4000 });
+    await page.locator('.hub[data-id="H2"]').tap();
+    await page.waitForFunction(() => window.__planner.ui.selected === "H2", null, { timeout: 4000 });
     await sleep(900);
     const hub = await where();
     assert(!hub.includes("null"), `close, fields and Save are all on the hub sheet (${hub})`);
-    const spot = (await serverState(server.url, tokens.admin)).plan.hubs?.H7 || {};
+    const spot = (await serverState(server.url, tokens.admin)).plan.hubs?.H2 || {};
     const hubSteps = [
       ["the plan is locked", { t: "meta", patch: { locked: true } }],
       ["the plan is unlocked", { t: "meta", patch: { locked: false } }],
-      ["the admin confirms where the hub is", { t: "hubMove", id: "H7", x: 84, y: 21 }],
-      ["another leader plans the hub", { t: "hub", id: "H7", patch: { notes: "Hold with two rallies" } }],
+      ["the admin confirms where the hub is", { t: "hubMove", id: "H2", x: 75, y: 68.4 }],
+      ["the admin sets the hub's level", { t: "hub", id: "H2", patch: { level: 2 } }],
+      ["another leader plans the hub", { t: "hub", id: "H2", patch: { notes: "Hold with two rallies" } }],
+      ["the admin adds another hub", { t: "hubAdd", id: "H9", level: 1, x: 30, y: 30 }],
+      ["the admin removes that hub again", { t: "hubRemove", id: "H9" }],
     ];
     for (const [what, op] of hubSteps) {
       const res = await send(op);
@@ -350,7 +353,7 @@ async function main() {
       await settle();
       equal(await where(), hub, `hub sheet positions on the glass after ${what}`);
     }
-    await send({ t: "hub", id: "H7", patch: { notes: spot.notes || "" } });
+    await send({ t: "hub", id: "H2", patch: { notes: spot.notes || "", level: 1 } });
     await page.locator("#close-hub").tap();
     await page.waitForFunction(() => window.__planner.ui.selected === "", null, { timeout: 4000 });
     await converge();
@@ -407,17 +410,18 @@ async function main() {
     await admin.waitForFunction(() => !!JSON.parse(window.__planner.snapshot().plan).layout.A8, null, { timeout: 5000 });
     await converge();
     assert((await viewer.getAttribute('.cell[data-id="A8"]', "d")) !== before, "the viewer's territory shape changed");
-    // Trade hubs move the same way and stop being "position not confirmed".
-    const hub = await admin.locator('.hub[data-id="H6"]').boundingBox();
+    // Trade hubs move the same way and stop being "position approximate".
+    equal(await viewer.locator('.hub[data-id="H1"].unplaced').count(), 1, "a hub placed from a screenshot is shown as approximate");
+    const hub = await admin.locator('.hub[data-id="H1"]').boundingBox();
     await admin.mouse.move(hub.x + hub.width / 2, hub.y + hub.height / 2);
     await admin.mouse.down();
     await admin.mouse.move(hub.x + hub.width / 2 - 26, hub.y + hub.height / 2 + 14, { steps: 8 });
     await admin.mouse.up();
-    await admin.waitForFunction(() => Number.isFinite(JSON.parse(window.__planner.snapshot().plan).hubs.H6?.x), null, { timeout: 5000 });
-    await admin.click("#map-mode button");
+    await admin.waitForFunction(() => !JSON.parse(window.__planner.snapshot().plan).hubs.H1?.approx, null, { timeout: 5000 });
+    await admin.click("#move-done");
     await converge();
-    equal(await viewer.locator('.hub[data-id="H6"].unplaced').count(), 0, "the placed hub is no longer shown as unconfirmed");
-    equal(await viewer.locator('.hub[data-id="H5"].unplaced').count(), 1, "the others still are");
+    equal(await viewer.locator('.hub[data-id="H1"].unplaced').count(), 0, "the hub the admin dragged is no longer shown as approximate");
+    equal(await viewer.locator('.hub[data-id="H3"].unplaced').count(), 1, "the others still are");
   });
 
   await scenario("a trade hub can be planned for an alliance", async () => {
@@ -428,7 +432,73 @@ async function main() {
     await leaderA.click("#save-hub");
     await converge();
     equal((await planOf(viewer)).hubs.H3.holder, "embr", "viewer sees the hub's planned holder");
-    equal(await viewer.textContent("#stat-hubs").catch(() => ""), "1 / 10", "hub count readout");
+    equal(await viewer.textContent("#stat-hubs").catch(() => ""), "1 / 3", "hub count readout");
+  });
+
+  await scenario("the admin adds a trade hub, sets its level and takes it off again", async () => {
+    equal(await viewer.locator(".hub[data-id]").count(), 3, "the map starts with the three hubs seen in the game");
+    equal((await viewer.textContent('.hub[data-id="H3"] text')).trim(), "?", "a hub whose level nobody has read yet shows a question mark");
+    await openAdmin();
+    await admin.click("#toggle-move");
+    await admin.waitForSelector("#map-mode:not([hidden])");
+    await admin.click("#add-hub");
+    await admin.waitForFunction(() => !!JSON.parse(window.__planner.snapshot().plan).hubs.H4, null, { timeout: 5000 });
+    await admin.click("#move-done");
+    await converge();
+    equal(await viewer.locator('.hub[data-id="H4"]').count(), 1, "the new hub appears on a viewer's map");
+    equal(await leaderB.locator('.hub[data-id="H4"]').count(), 1, "and on a phone");
+    equal(await viewer.textContent("#stat-hubs"), "1 / 4", "the hub count grows");
+    const born = (await planOf(viewer)).hubs.H4;
+    const boxes = await admin.evaluate(() => {
+      const box = (node) => node.getBoundingClientRect();
+      const hub = box(document.querySelector('.hub[data-id="H4"] .diamond'));
+      const cx = hub.left + hub.width / 2;
+      const cy = hub.top + hub.height / 2;
+      return { hit: document.elementFromPoint(cx, cy)?.closest("[data-id]")?.dataset.id || "" };
+    });
+    equal(boxes.hit, "H4", "the new hub lands where nothing covers it");
+
+    // The admin reads the level in the game and sets it; leaders plan hubs but cannot change the list.
+    await admin.locator('.hub[data-id="H4"]').click();
+    await admin.waitForFunction(() => window.__planner.ui.selected === "H4");
+    equal(await admin.locator("#hub-level-field").isVisible(), true, "the admin is offered the level");
+    await admin.selectOption("#hub-level-select", "2");
+    await admin.click("#save-hub");
+    await converge();
+    equal((await viewer.textContent('.hub[data-id="H4"] text')).trim(), "2", "the level shows on the map for everyone");
+    await leaderA.locator('.hub[data-id="H4"]').click();
+    await leaderA.waitForFunction(() => window.__planner.ui.selected === "H4");
+    equal(await leaderA.locator("#hub-level-field").isVisible(), false, "a leader is not offered the level");
+    equal(await leaderA.locator("#remove-hub").isVisible(), false, "or the Remove button");
+    for (const op of [
+      { t: "hubAdd", id: "H5", level: 1, x: 40, y: 40 },
+      { t: "hubRemove", id: "H4" },
+      { t: "hubMove", id: "H4", x: 10, y: 10 },
+      { t: "hub", id: "H4", patch: { level: 3 } },
+    ]) {
+      const res = await api(server.url, "/api/op", { method: "POST", token: tokens.leaderA, body: { op } });
+      equal(res.status, 400, `a leader's ${op.t} is refused`);
+    }
+    equal((await api(server.url, "/api/op", { method: "POST", token: tokens.admin, body: { op: { t: "hubAdd", id: "H4", level: 1, x: 40, y: 40 } } })).status, 400, "a hub cannot be added twice");
+    equal((await api(server.url, "/api/op", { method: "POST", token: tokens.admin, body: { op: { t: "hub", id: "H20", patch: { notes: "x" } } } })).status, 400, "a hub that is not on the map cannot be planned");
+    const kept = (await serverState(server.url, tokens.admin)).plan.hubs;
+    equal(JSON.stringify([kept.H4.x, kept.H4.y, kept.H4.level, !!kept.H5]), JSON.stringify([born.x, born.y, 2, false]), "none of that changed the plan");
+
+    // A leader plans it; then the admin finds it was a mistake and removes it while the leader has it open.
+    await leaderA.selectOption("#hub-holder", "stry");
+    await leaderA.click("#save-hub");
+    await converge();
+    equal(await viewer.textContent("#stat-hubs"), "2 / 4", "the plan for the new hub counts");
+    await admin.click("#remove-hub");
+    await admin.waitForSelector("#confirm-dialog[open]");
+    await admin.click("#confirm-yes");
+    await converge();
+    for (const [name, page] of pages()) equal(await page.locator('.hub[data-id="H4"]').count(), 0, `the hub is gone from ${name}'s map`);
+    equal(await viewer.textContent("#stat-hubs"), "1 / 3", "the count drops back");
+    equal(await admin.evaluate(() => window.__planner.ui.selected), "", "the admin's sheet closed");
+    equal(await leaderA.evaluate(() => window.__planner.ui.selected), "", "the leader's open record closed");
+    assert((await leaderA.textContent("#toast")).includes("H4 was removed"), "and the leader is told why");
+    assert(!("H4" in (await serverState(server.url, tokens.admin)).plan.hubs), "nothing of the hub is left on the server");
   });
 
   await scenario("drafting from the starting corners proposes every open city", async () => {
@@ -491,7 +561,10 @@ async function main() {
     await converge();
     equal(await viewer.textContent("#stat-assigned"), "0", "everything is cleared for everyone");
     equal((await planOf(viewer)).alliances.length, before.alliances.length, "the roster survives a clear");
-    assert(Number.isFinite((await planOf(viewer)).hubs.H6.x), "placed hubs keep their position through a clear");
+    const cleared = (await planOf(viewer)).hubs;
+    equal(Object.keys(cleared).sort().join(","), "H1,H2,H3", "the hubs stay on the map through a clear");
+    equal(cleared.H1.x, before.hubs.H1.x, "where the admin put them");
+    equal(cleared.H3.holder || "", "", "with nothing planned for them");
     await openAdmin();
     await admin.setInputFiles("#import-file", exported);
     await admin.waitForSelector("#confirm-dialog[open]");
@@ -523,6 +596,8 @@ async function main() {
     const plan = await planOf(viewer);
     equal(plan.cities.A1.planned, "sin", "old field names are understood");
     equal(plan.cities.A1.date, "2026-12-24", "dates carry over");
+    equal(Object.keys(plan.hubs).sort().join(","), "H1,H2,H3", "a file with no trade hubs leaves the map's hubs in place");
+    equal(plan.hubs.H3.holder || "", "", "with nothing planned for them");
     // Put the scenario plan back.
     await openAdmin();
     await admin.setInputFiles("#import-file", exported);

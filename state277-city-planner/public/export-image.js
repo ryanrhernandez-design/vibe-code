@@ -1,7 +1,7 @@
 // Draws the current plan to a canvas so it can be saved as a PNG and dropped into
 // alliance mail or chat. Same geometry as the live map, laid out as a briefing sheet.
 
-import { MAP_W, MAP_H, CITIES, HUBS, CORNERS, cityOf, hubOf, positionOf, allianceOf, planStats, advanceRoutes, tradeRoutes } from "./core.js";
+import { MAP_W, MAP_H, CITIES, CORNERS, cityOf, hubsOf, positionOf, allianceOf, planStats, advanceRoutes, tradeRoutes } from "./core.js";
 
 const DISPLAY = '"Big Shoulders Display", "Arial Narrow", Impact, sans-serif';
 const BODY = '"Barlow Semi Condensed", "Segoe UI", Arial, sans-serif';
@@ -141,25 +141,24 @@ export async function renderPlanImage(plan, { cellPolys, colorBy = "planned", sh
 
   if (showHubs) {
     if (showRoutes) {
-      g.strokeStyle = SIGNAL;
-      g.globalAlpha = 0.6;
+      g.globalAlpha = 0.7;
       g.lineWidth = 2;
       g.setLineDash([10, 8]);
-      g.beginPath();
-      for (const [a, b] of tradeRoutes(plan)) {
+      for (const [a, b, holder] of tradeRoutes(plan)) {
+        g.strokeStyle = safeColor(allianceOf(plan, holder)?.color || SIGNAL);
+        g.beginPath();
         g.moveTo(X(a.x), Y(a.y));
         g.lineTo(X(b.x), Y(b.y));
+        g.stroke();
       }
-      g.stroke();
       g.globalAlpha = 1;
     }
     g.setLineDash([]);
-    for (const hub of HUBS) {
-      const record = hubOf(plan, hub.id);
+    for (const record of hubsOf(plan)) {
       const a = allianceOf(plan, record.holder);
       const cx = X((record.x / 100) * MAP_W);
       const cy = Y((record.y / 100) * MAP_H);
-      const r = (6 + hub.level * 2.4) * 1.7;
+      const r = (6 + Math.max(record.level, 1) * 2.4) * 1.7;
       g.beginPath();
       g.moveTo(cx, cy - r);
       g.lineTo(cx + r, cy);
@@ -177,7 +176,7 @@ export async function renderPlanImage(plan, { cellPolys, colorBy = "planned", sh
       g.font = `600 15px ${MONO}`;
       g.textAlign = "center";
       g.textBaseline = "middle";
-      g.fillText(String(hub.level), cx, cy + 1);
+      g.fillText(record.level ? String(record.level) : "?", cx, cy + 1);
     }
   }
   g.setLineDash([]);
@@ -268,7 +267,7 @@ export async function renderPlanImage(plan, { cellPolys, colorBy = "planned", sh
     ["Yellow outline = high priority", (x, y) => { g.strokeStyle = SIGNAL; g.lineWidth = 3; g.strokeRect(x + 1, y + 1, 24, 14); }],
     ["Red dashes = contested", (x, y) => { g.strokeStyle = ALERT; g.lineWidth = 3; g.setLineDash([5, 3]); g.strokeRect(x + 1, y + 1, 24, 14); g.setLineDash([]); }],
     ["Yellow dot = finalized", (x, y) => { g.fillStyle = SIGNAL; g.beginPath(); g.arc(x + 13, y + 8, 6, 0, Math.PI * 2); g.fill(); }],
-    ["Diamond = trade hub (dashed: position not confirmed)", (x, y) => { g.strokeStyle = SIGNAL; g.lineWidth = 2; g.beginPath(); g.moveTo(x + 13, y - 1); g.lineTo(x + 22, y + 8); g.lineTo(x + 13, y + 17); g.lineTo(x + 4, y + 8); g.closePath(); g.stroke(); }],
+    ["Diamond = trade hub (dashed: position approximate)", (x, y) => { g.strokeStyle = SIGNAL; g.lineWidth = 2; g.beginPath(); g.moveTo(x + 13, y - 1); g.lineTo(x + 22, y + 8); g.lineTo(x + 13, y + 17); g.lineTo(x + 4, y + 8); g.closePath(); g.stroke(); }],
     ["Dotted line = advance route from a starting corner", (x, y) => { g.strokeStyle = INK; g.lineWidth = 3; g.setLineDash([2, 8]); g.lineCap = "round"; g.beginPath(); g.moveTo(x, y + 8); g.lineTo(x + 26, y + 8); g.stroke(); g.setLineDash([]); }],
   ];
   g.font = `400 17px ${BODY}`;

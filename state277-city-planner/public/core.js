@@ -71,21 +71,31 @@ export const DEFAULT_ALLIANCES = [
   { id: "sdk1", tag: "SDK1", name: "Simons Army", color: "#2fa7a0", power: 17827768746, corner: "" },
 ];
 
-// Trade hubs (season maps): one Lv.3, three Lv.2 and six Lv.1 per state.
-// No public map gives their positions, so these start as evenly spread placeholders.
-// An admin drags each one to where the in-game hub list says it is; until then it is
-// drawn as "position not confirmed".
-const HUB_ROWS = [
-  ["H1", 3, 50.0, 36.5],
-  ["H2", 2, 28.0, 45.5], ["H3", 2, 72.5, 47.0], ["H4", 2, 47.0, 76.0],
-  ["H5", 1, 17.0, 18.5], ["H6", 1, 50.0, 13.5], ["H7", 1, 84.5, 19.5],
-  ["H8", 1, 17.0, 73.5], ["H9", 1, 65.5, 90.0], ["H10", 1, 87.0, 78.0],
-];
-export const HUBS = HUB_ROWS.map(([id, level, x, y]) => ({ id, level, x, y }));
-export const HUB_BY_ID = lookup(HUBS);
+// Trade hubs. No public map shows where a state's hubs are or how many it has, so the plan
+// keeps its own list: an admin adds each hub where the game shows it, sets its level, and
+// can move or remove it. Ids come from a fixed pool so an id can always be checked.
+export const HUB_LIMIT = 40;
+export const HUB_IDS = Array.from({ length: HUB_LIMIT }, (_, i) => `H${i + 1}`);
+export const HUB_BY_ID = lookup(HUB_IDS.map((id) => ({ id })));
+export const HUB_LEVELS = [0, 1, 2, 3]; // 0: level not known yet
+
+// The three hubs visible in one in-game screenshot of state 277, placed against the towns
+// around them: H1 between D3 and C6, H2 between C9 and B12, H3 west of D5 (its level was cut
+// off). Each may be a percent or two out. `approx` marks a position nobody has confirmed; it
+// clears when an admin drags the hub.
+const SEED_HUBS = {
+  H1: { level: 1, x: 73.5, y: 51.6, approx: true },
+  H2: { level: 1, x: 74.1, y: 68.9, approx: true },
+  H3: { level: 0, x: 62.7, y: 64.2, approx: true },
+};
 
 export function emptyHub() {
   return { holder: "", coords: "", notes: "" };
+}
+
+/** A hub with its plan wiped: where it is and what level it is, nothing else. */
+export function bareHub(hub) {
+  return { level: HUB_LEVELS.includes(hub.level) ? hub.level : 0, x: hub.x, y: hub.y, ...(hub.approx ? { approx: true } : {}) };
 }
 
 export function emptyCity() {
@@ -112,23 +122,42 @@ export function defaultPlan() {
     alliances: DEFAULT_ALLIANCES.map((a) => ({ ...a })),
     cities: {}, // sparse: a missing city is emptyCity()
     layout: {}, // sparse: a missing entry uses the built-in position
-    hubs: {}, // sparse: { holder, coords, notes, x?, y? }; x/y present once an admin has placed it
+    hubs: Object.fromEntries(Object.entries(SEED_HUBS).map(([id, hub]) => [id, { ...hub }])), // { level, x, y, approx?, holder, coords, notes }
   };
 }
 
+/** A hub is on the map once it has a position. */
+export function hubExists(plan, id) {
+  const saved = plan.hubs && plan.hubs[id];
+  return isHub(id) && !!saved && Number.isFinite(saved.x) && Number.isFinite(saved.y);
+}
+
+/** The hub's record, or null if there is no such hub on the map. */
 export function hubOf(plan, id) {
-  const base = HUB_BY_ID[id];
-  const saved = (plan.hubs && plan.hubs[id]) || {};
-  const placed = Number.isFinite(saved.x) && Number.isFinite(saved.y);
+  if (!hubExists(plan, id)) return null;
+  const saved = plan.hubs[id];
   return {
     ...emptyHub(),
     ...saved,
     id,
-    level: base.level,
-    x: placed ? saved.x : base.x,
-    y: placed ? saved.y : base.y,
-    placed,
+    level: HUB_LEVELS.includes(saved.level) ? saved.level : 0,
+    placed: !saved.approx,
   };
+}
+
+/** Every hub on the map, in id order. */
+export function hubsOf(plan) {
+  return HUB_IDS.filter((id) => hubExists(plan, id)).map((id) => hubOf(plan, id));
+}
+
+/**
+ * The id a new hub would get, or "" when the map is full. Numbers above the highest in use go
+ * first, so a hub that was just removed does not hand its name straight to a new one.
+ */
+export function freeHubId(plan) {
+  const used = HUB_IDS.filter((id) => hubExists(plan, id));
+  const next = HUB_IDS[used.length ? HUB_IDS.indexOf(used[used.length - 1]) + 1 : 0];
+  return next || HUB_IDS.find((id) => !hubExists(plan, id)) || "";
 }
 
 export function cityOf(plan, id) {
@@ -269,10 +298,15 @@ export function checkOp(op, plan, role) {
       return { op: { t: "moveReset" } };
     }
     case "hub": {
-      if (!isHub(op.id)) return { error: "Unknown trade hub." };
+      if (!hubExists(plan, op.id)) return { error: "That trade hub is no longer on the map." };
       if (plan.meta.locked && !admin) return { error: "The plan is locked. Ask an admin to unlock it." };
       const p = isRecord(op.patch) ? op.patch : {};
       const patch = {};
+      if ("level" in p) {
+        if (!admin) return adminOnly();
+        if (!isNumber(p.level) || !HUB_LEVELS.includes(Number(p.level))) return { error: "Bad hub level." };
+        patch.level = Number(p.level);
+      }
       if ("holder" in p) {
         const v = p.holder ?? "";
         if (typeof v !== "string" || (v && !allianceOf(plan, v))) return { error: "That alliance is no longer on the roster." };
@@ -285,9 +319,22 @@ export function checkOp(op, plan, role) {
     }
     case "hubMove": {
       if (!admin) return adminOnly();
-      if (!isHub(op.id)) return { error: "Unknown trade hub." };
+      if (!hubExists(plan, op.id)) return { error: "That trade hub is no longer on the map." };
       if (!isNumber(op.x) || !isNumber(op.y)) return { error: "Bad position." };
       return { op: { t: "hubMove", id: op.id, x: clampPct(op.x), y: clampPct(op.y) } };
+    }
+    case "hubAdd": {
+      if (!admin) return adminOnly();
+      if (!isHub(op.id)) return { error: "Unknown trade hub." };
+      if (hubExists(plan, op.id)) return { error: "Someone else just added a hub. Try again." };
+      if (!isNumber(op.level) || !HUB_LEVELS.includes(Number(op.level))) return { error: "Bad hub level." };
+      if (!isNumber(op.x) || !isNumber(op.y)) return { error: "Bad position." };
+      return { op: { t: "hubAdd", id: op.id, level: Number(op.level), x: clampPct(op.x), y: clampPct(op.y) } };
+    }
+    case "hubRemove": {
+      if (!admin) return adminOnly();
+      if (!hubExists(plan, op.id)) return { error: "That trade hub is already gone." };
+      return { op: { t: "hubRemove", id: op.id } };
     }
     case "meta": {
       if (!admin) return adminOnly();
@@ -307,6 +354,11 @@ export function checkOp(op, plan, role) {
       if (!admin) return adminOnly();
       const plan2 = normalizeImport(op.plan);
       if (!plan2) return { error: "That file is not a city plan." };
+      // A file with no trade hubs (a lastz.guide export, say) leaves the map's hubs where they
+      // are, with nothing planned for them.
+      if (!Object.keys(plan2.hubs).length) {
+        for (const hub of hubsOf(plan)) plan2.hubs[hub.id] = bareHub(hub);
+      }
       return { op: { t: "import", plan: plan2 } };
     }
     default:
@@ -354,11 +406,7 @@ export function applyOp(plan, op, stamp = {}) {
       plan.layout[op.id] = { x: op.x, y: op.y };
       break;
     case "moveReset":
-      plan.layout = {};
-      for (const [id, h] of Object.entries(plan.hubs || {})) {
-        const { x, y, ...rest } = h;
-        plan.hubs[id] = rest;
-      }
+      plan.layout = {}; // cities only: a hub has no standard position to go back to
       break;
     case "hub":
       plan.hubs = plan.hubs || {};
@@ -367,17 +415,31 @@ export function applyOp(plan, op, stamp = {}) {
       if (stamp.uid) plan.hubs[op.id].uid = stamp.uid;
       if (stamp.at) plan.hubs[op.id].at = stamp.at;
       break;
-    case "hubMove":
+    case "hubMove": {
       plan.hubs = plan.hubs || {};
-      plan.hubs[op.id] = { ...(plan.hubs[op.id] || {}), x: op.x, y: op.y };
+      const { approx, ...rest } = plan.hubs[op.id] || {};
+      plan.hubs[op.id] = { ...rest, x: op.x, y: op.y }; // an admin put it here: no longer approximate
+      break;
+    }
+    case "hubAdd":
+      plan.hubs = plan.hubs || {};
+      plan.hubs[op.id] = { level: op.level, x: op.x, y: op.y, approx: true }; // until an admin drags it into place
+      if (stamp.by) plan.hubs[op.id].by = stamp.by;
+      if (stamp.uid) plan.hubs[op.id].uid = stamp.uid;
+      if (stamp.at) plan.hubs[op.id].at = stamp.at;
+      break;
+    case "hubRemove":
+      if (plan.hubs) delete plan.hubs[op.id];
       break;
     case "meta":
       plan.meta = { ...plan.meta, ...op.patch };
       break;
     case "reset":
       plan.cities = {};
-      for (const [id, h] of Object.entries(plan.hubs || {})) {
-        plan.hubs[id] = Number.isFinite(h.x) && Number.isFinite(h.y) ? { x: h.x, y: h.y } : {};
+      // The hubs stay on the map; only what was planned for them goes.
+      for (const id of Object.keys(plan.hubs || {})) {
+        if (hubExists(plan, id)) plan.hubs[id] = bareHub(plan.hubs[id]);
+        else delete plan.hubs[id];
       }
       break;
     case "import":
@@ -419,18 +481,23 @@ export function describeOp(plan, op) {
     case "move":
       return `Moved ${op.id} on the map`;
     case "moveReset":
-      return "Restored the standard map positions";
+      return "Restored the standard city positions";
     case "hub": {
-      const before = hubOf(plan, op.id);
+      const before = hubOf(plan, op.id) || emptyHub();
       const p = op.patch;
       const parts = [];
+      if ("level" in p && p.level !== before.level) parts.push(p.level ? `level ${p.level}` : "level not known");
       if ("holder" in p && p.holder !== before.holder) parts.push(p.holder ? `planned for ${tag(p.holder)}` : "plan cleared");
       if ("coords" in p && p.coords !== before.coords) parts.push("coordinates updated");
       if ("notes" in p && p.notes !== before.notes) parts.push("notes updated");
       return `Trade hub ${op.id}: ${parts.length ? parts.join(", ") : "saved"}`;
     }
     case "hubMove":
-      return `Placed trade hub ${op.id} on the map`;
+      return `Moved trade hub ${op.id} on the map`;
+    case "hubAdd":
+      return `Added trade hub ${op.id}${op.level ? `, level ${op.level}` : ""}`;
+    case "hubRemove":
+      return `Removed trade hub ${op.id}`;
     case "meta":
       if ("locked" in op.patch && op.patch.locked !== plan.meta.locked) return op.patch.locked ? "Locked the plan" : "Unlocked the plan";
       return "Updated the plan title or notice";
@@ -517,17 +584,15 @@ export function normalizeImport(raw) {
   }
   const hubs = {};
   for (const [id, h] of Object.entries(isRecord(raw.hubs) ? raw.hubs : {})) {
-    if (!isHub(id) || !isRecord(h)) continue;
-    const record = {};
+    // A hub without a position is not on the map, so there is nothing to bring in.
+    if (!isHub(id) || !isRecord(h) || !isNumber(h.x) || !isNumber(h.y)) continue;
+    const record = { level: isNumber(h.level) && HUB_LEVELS.includes(Number(h.level)) ? Number(h.level) : 0, x: clampPct(h.x), y: clampPct(h.y) };
+    if (h.approx) record.approx = true;
     const holder = String(h.holder ?? "").toLowerCase();
     if (seen.has(holder)) record.holder = holder;
     if (h.coords) record.coords = oneLine(h.coords, 24);
     if (h.notes) record.notes = clean(h.notes, 300).trim();
-    if (isNumber(h.x) && isNumber(h.y)) {
-      record.x = clampPct(h.x);
-      record.y = clampPct(h.y);
-    }
-    if (Object.keys(record).length) hubs[id] = record;
+    hubs[id] = record;
   }
   const meta = defaultMeta();
   if (isRecord(raw.meta)) {
@@ -635,23 +700,33 @@ export function advanceRoutes(plan) {
   return routes;
 }
 
-/** Trade network: every Lv.1 hub feeds its nearest Lv.2 hub, every Lv.2 feeds the Lv.3. */
+/**
+ * Lines between the hubs one alliance plans to hold: each alliance's hubs joined into a single
+ * web, always reaching for the nearest hub not yet joined. Says nothing about game rules.
+ * Returns [from, to, allianceId] with positions in map units.
+ */
 export function tradeRoutes(plan) {
-  const hubs = HUBS.map((h) => {
-    const hub = hubOf(plan, h.id);
-    return { id: h.id, level: h.level, x: (hub.x / 100) * MAP_W, y: (hub.y / 100) * MAP_H };
-  });
-  const top = hubs.find((h) => h.level === 3);
-  const mids = hubs.filter((h) => h.level === 2);
+  const groups = {};
+  for (const hub of hubsOf(plan)) {
+    if (!hub.holder || !allianceOf(plan, hub.holder)) continue;
+    (groups[hub.holder] ||= []).push({ id: hub.id, x: (hub.x / 100) * MAP_W, y: (hub.y / 100) * MAP_H });
+  }
   const legs = [];
-  for (const m of mids) legs.push([m, top]);
-  for (const h of hubs.filter((x) => x.level === 1)) {
-    let best = null;
-    for (const m of mids) {
-      const d = (h.x - m.x) ** 2 + (h.y - m.y) ** 2;
-      if (!best || d < best.d) best = { d, m };
+  for (const [holder, list] of Object.entries(groups)) {
+    const joined = [list[0]];
+    const rest = list.slice(1);
+    while (rest.length) {
+      let best = null;
+      for (const a of joined) {
+        for (const b of rest) {
+          const d = (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+          if (!best || d < best.d) best = { d, a, b };
+        }
+      }
+      legs.push([best.a, best.b, holder]);
+      joined.push(best.b);
+      rest.splice(rest.indexOf(best.b), 1);
     }
-    legs.push([h, best.m]);
   }
   return legs;
 }

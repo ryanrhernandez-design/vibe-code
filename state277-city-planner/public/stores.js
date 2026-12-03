@@ -7,7 +7,7 @@
 // Every store exposes: kind, plan, log, session, access, status, presence,
 // on(event, fn), send(op), and (where supported) login / setup / logout / admin*.
 
-import { defaultPlan, defaultMeta, checkOp, applyOp, describeOp, cityOf, allianceOf, CITY_BY_ID, HUB_BY_ID, isEmptyCity } from "./core.js";
+import { defaultPlan, defaultMeta, checkOp, applyOp, describeOp, cityOf, allianceOf, CITY_BY_ID, HUB_BY_ID, isEmptyCity, hubExists, bareHub } from "./core.js";
 
 class Emitter {
   constructor() {
@@ -564,16 +564,20 @@ export class ClaudeStore extends BaseStore {
           break;
         case "moveReset":
           for (const id of Object.keys(this.plan.layout)) await db.doc(`layout/${id}`).delete();
-          for (const [id, h] of Object.entries(this.plan.hubs)) {
-            const { x, y, ...rest } = h;
-            if (x !== undefined || y !== undefined) await db.doc(`hubs/${id}`).set(rest);
-          }
           break;
         case "hub":
           await db.doc(`hubs/${op.id}`).set({ ...(this.plan.hubs[op.id] || {}), ...op.patch, ...stamp });
           break;
-        case "hubMove":
-          await db.doc(`hubs/${op.id}`).set({ ...(this.plan.hubs[op.id] || {}), x: op.x, y: op.y });
+        case "hubMove": {
+          const { approx, ...rest } = this.plan.hubs[op.id] || {};
+          await db.doc(`hubs/${op.id}`).set({ ...rest, x: op.x, y: op.y });
+          break;
+        }
+        case "hubAdd":
+          await db.doc(`hubs/${op.id}`).set({ level: op.level, x: op.x, y: op.y, approx: true, ...stamp });
+          break;
+        case "hubRemove":
+          await db.doc(`hubs/${op.id}`).delete();
           break;
         case "meta":
           await db.doc("plan/meta").set({ ...this.plan.meta, ...op.patch });
@@ -581,7 +585,7 @@ export class ClaudeStore extends BaseStore {
         case "reset":
           for (const id of Object.keys(this.plan.cities)) await db.doc(`cities/${id}`).delete();
           for (const [id, h] of Object.entries(this.plan.hubs)) {
-            if (Number.isFinite(h.x) && Number.isFinite(h.y)) await db.doc(`hubs/${id}`).set({ x: h.x, y: h.y });
+            if (hubExists(this.plan, id)) await db.doc(`hubs/${id}`).set(bareHub(h));
             else await db.doc(`hubs/${id}`).delete();
           }
           break;
