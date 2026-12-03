@@ -1,8 +1,9 @@
 # State 277 City Planner
 
 A shared city allocation board for Last Z: Survival Shooter, state 277. Everyone with the
-link sees the same map. Alliance leaders sign in with a passcode and plan who takes which
-city and trade hub; every change shows up on every screen within a fraction of a second.
+link signs in with a name and an alliance and sees the same map. Alliance leaders add a
+passcode and plan who takes which city and trade hub; every change shows up on every
+screen within a fraction of a second.
 
 It is modelled on the city planner at lastz.guide, which keeps its plan in one browser.
 This one keeps the plan on a server so the whole state works on a single copy.
@@ -42,17 +43,35 @@ Unofficial planning aid made by state 277 players. Not affiliated with Last Z or
 
 ## Who can do what
 
+The sign-in dialog opens first and stays until the person has given a name and an
+alliance: one from the roster, or **Other alliance** with its name typed in. Nothing of
+the plan is sent to a screen before that.
+
 | Role | How you get it | Can |
 | --- | --- | --- |
-| Guest | Open the link | See the plan (unless the admin set a view passcode) |
-| Viewer | View passcode | See a plan that is private |
-| Leader | Leader passcode | Plan cities that are not finalized, set an alliance's city cap, and plan trade hubs |
-| Admin | Admin passcode | Everything: roster, adding, moving and removing hubs, moving cities, lock, passcodes, import, wipe |
+| Watching | Name and alliance, no passcode | See the plan (unless the admin set a viewing passcode) |
+| Viewer | Name, alliance and the viewing passcode | See a plan that is private |
+| Leader | Name, alliance and the leader passcode | Plan cities that are not finalized, set an alliance's city cap, and plan trade hubs |
+| Admin | Name, alliance and the admin passcode | Everything: roster, adding, moving and removing hubs, moving cities, lock, passcodes, the sign-in log, import, wipe |
 
-The admin sees the leader passcode in **Admin** and can change it at any time. Changing any
-passcode, or turning the viewing passcode on or off, signs out everyone except the admin
-who made the change; they sign in again with the current passcode. Eight wrong passcodes
-from one address block that address for ten minutes.
+A device stays signed in for 30 days. The admin sees the leader passcode in **Admin** and
+can change it at any time. Changing any passcode, or turning the viewing passcode on or
+off, signs out everyone except the admin who made the change; they sign in again. Eight
+wrong passcodes from one address block that address for ten minutes.
+
+### The sign-in log
+
+**Admin** > **Open the sign-in log** lists, newest first, every sign-in, every wrong
+passcode and every return visit: when, the name and alliance given, what they signed in
+as, the kind of device and browser, the country, and a short tag that is the same for
+everyone on one network. Only an admin can read it, and it can be saved as a CSV file.
+
+- A name and an alliance are whatever the person typed. The log shows who people say they
+  are; only a passcode proves anything.
+- The network tag is a salted hash cut to six characters. The address itself is not kept.
+- Someone already signed in who opens the planner again is logged as a return visit, at
+  most once every 30 minutes (`VISIT_GAP_MINUTES` on the Worker changes that).
+- The log keeps the newest 2,000 entries and shows the latest 500.
 
 Passcodes belong in alliance chat, not in this repository.
 
@@ -106,7 +125,7 @@ the "Edit Cloudflare Workers" template) in place of `wrangler login`.
 ### The admin passcode
 
 The first person to open the page is asked to choose the admin passcode, so open it
-yourself before you share the link. To fix the passcode in advance, add a secret called
+yourself before you share the link. An admin who is signed in can replace it in **Admin**. To fix the passcode in advance, add a secret called
 `ADMIN_CODE` to the Worker: **Settings** > **Variables and Secrets** in the dashboard, or
 `npx wrangler secret put ADMIN_CODE`.
 
@@ -139,31 +158,36 @@ Both suites start their own local server with an empty database and drive real b
 They need Playwright with Chromium (`npm i --no-save playwright && npx playwright install chromium`).
 
 ```sh
-npm run test:scenarios                               # 37 scripted scenarios, about 2 minutes
+npm run test:scenarios                               # 40 scripted scenarios, about 2 minutes
 npm run simulate -- --minutes=10 --users=10 --seed=7117
 npm test                                             # scenarios, then a 2-minute simulation
 ```
 
 **Scenarios** (`test/scenarios.mjs`): four people share one plan, an admin and a leader on
-desktops, a leader and a viewer on phones. Each scenario checks one promise: sign-in,
-live updates, two leaders on one city, a form that changes under its editor, choosing
+desktops, a leader and someone watching on phones. Each scenario checks one promise: the
+sign-in dialog that opens first and cannot be put away, the sign-in log only an admin can
+read, live updates, two leaders on one city, a form that changes under its editor, choosing
 cities up to a saved city cap, finalized cities, plan lock, roster
 changes, the Capital's hexagon, moving cities, planning hubs, adding and removing hubs,
 upgrading a plan saved with an older hub list, offline and back, reload,
 export and import, PNG export,
 pinch and pan, a 320 px phone, tapping every hub on a small phone, the map staying put
 for every role and name length, a tablet, keyboard use, hostile text, malformed requests,
-50 changes at once, passcode changes, server restart, the wrong-passcode block.
+50 changes at once, passcode changes, server restart, return visits in the sign-in log,
+the wrong-passcode block.
 
 **Simulator** (`test/simulate.mjs`): up to ten people with different devices and jobs use
 the planner at the same time at human pace. They move a pointer or a finger to a spot,
 check nothing is covering it, press, type letter by letter, pinch to zoom, lose signal,
-reload, mistype passcodes. Leaders choose cities and set city caps. The admin locks the
+reload, sign out and in again, mistype passcodes. Leaders choose cities and set city caps. The admin locks the
 plan, edits the roster, moves cities, adds, re-levels and removes trade hubs, imports a
 plan, wipes it and changes passcodes under everyone. Alongside:
 
-- a fuzzer sends broken, forged and oversized requests; any 5xx answer is a failure
-- silent WebSocket viewers check that every version arrives once and in order
+- a fuzzer sends broken, forged and oversized requests; any 5xx answer is a failure, and so
+  is the plan or the sign-in log reaching someone who should not have it
+- silent WebSocket viewers, signed in to watch, check that every version arrives once and
+  in order
+- at the end, everyone who used the planner must be in the sign-in log
 - at each checkpoint everyone pauses and every screen is compared with the server:
   counters, the colour of each territory, finalized and contested marks, hubs, roster,
   title, latest change and lock state

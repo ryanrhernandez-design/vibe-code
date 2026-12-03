@@ -687,7 +687,9 @@ function fillSelect(select, options, keep = true) {
 
 function renderOptions() {
   const p = plan();
-  const key = JSON.stringify([canEdit(), ...p.alliances.map((a) => [a.id, a.tag, a.name])]);
+  // Before sign-in the plan is closed: the server sends just the alliances to choose from.
+  const signIn = (store.access.blocked && store.roster?.length ? store.roster : p.alliances).map((a) => [a.id, `${a.tag} · ${a.name}`]);
+  const key = JSON.stringify([canEdit(), ...p.alliances.map((a) => [a.id, a.tag, a.name]), signIn]);
   if (key === optionsKey) return;
   optionsKey = key;
   const list = p.alliances.map((a) => [a.id, `${a.tag} · ${a.name}`]);
@@ -695,7 +697,8 @@ function renderOptions() {
   for (const id of ["city-planned", "city-owner", "city-backup", "hub-holder"]) fillSelect($(id), [["", "None"], ...list]);
   // Picking an alliance here switches choosing on: every city tapped after that is added to it.
   fillSelect($("paint"), canEdit() ? [["", "Off"], ...list, ["__clear", "Nobody: tap cities to clear them"]] : [["", "Leaders only"]]);
-  fillSelect($("login-alliance"), [["", "Not listed"], ...list]);
+  fillSelect($("login-alliance"), [["", "Choose your alliance"], ...signIn, [OTHER_ALLIANCE, "Other alliance"]]);
+  syncLoginOther();
   if (ui.filters.alliance && $("filter-alliance").value !== ui.filters.alliance) ui.filters.alliance = $("filter-alliance").value;
   if (ui.paint && $("paint").value !== ui.paint) ui.paint = $("paint").value;
 }
@@ -1032,16 +1035,16 @@ function renderChrome() {
   sync.dataset.state = store.status.state;
   sync.title = store.status.text;
   // A short fixed-width word, so a dropped connection never reflows the header.
-  $("sync-text").textContent = SYNC_WORD[store.status.state] || store.status.text;
+  // "Private" only when the plan needs a passcode: otherwise the person just has not signed in yet.
+  $("sync-text").textContent = store.status.state === "locked" && !store.access.viewLocked ? "Sign in" : SYNC_WORD[store.status.state] || store.status.text;
 
   const account = $("account-button");
   account.hidden = !store.features.login;
-  if (session.role === "guest") {
-    account.textContent = store.access.setupNeeded ? "Set up" : "Sign in to edit";
+  if (!session.name) {
+    account.textContent = store.access.setupNeeded ? "Set up" : "Sign in";
     account.classList.add("primary");
   } else {
-    const role = { admin: "Admin", editor: "Leader", viewer: "Viewer" }[session.role];
-    account.textContent = `${session.name} · ${role}`;
+    account.textContent = `${session.name} · ${ROLE_LABEL[session.role] || "Watching"}`;
     account.classList.remove("primary");
   }
 
@@ -1060,7 +1063,9 @@ function renderChrome() {
     $("paint").value = "";
   }
   $("map-blocked").hidden = !store.access.blocked;
+  $("blocked-text").textContent = store.access.viewLocked ? "This plan is private to state 277." : "Sign in to open the plan.";
   renderClaim();
+  syncSignIn();
 
   // Only notices that never change while the page is open may sit in the page flow.
   const notices = [];
@@ -1224,21 +1229,64 @@ function showError(id, message) {
   $(id).hidden = !message;
 }
 
+const OTHER_ALLIANCE = "__other";
+const ROLE_LABEL = { admin: "Admin", editor: "Leader", viewer: "Viewer", guest: "Watching" };
+
+/** Nobody sees the plan before saying who they are, so the sign-in dialog cannot be put away. */
+const mustSignIn = () => !!store && store.features.login && (store.access.blocked || store.access.setupNeeded);
+
+function syncLoginOther() {
+  $("login-other-field").hidden = $("login-alliance").value !== OTHER_ALLIANCE;
+}
+
 function openLogin() {
   const setup = store.access.setupNeeded;
+  const gate = mustSignIn();
+  const s = store.session;
   $("login-title").textContent = setup ? "Set up this planner" : "Sign in";
   $("login-lead").textContent = setup
     ? "This planner is new. Choose the admin passcode now: whoever holds it controls the roster, the passcodes and the plan."
-    : store.access.blocked
-      ? "This plan is private. Enter the passcode from your state leadership."
-      : "Leaders sign in with the passcode shared by state leadership. Your name is shown next to your changes.";
-  $("login-alliance-field").hidden = setup;
+    : !gate
+      ? "Enter the passcode from your state leadership to change the plan. Your name is shown next to your changes."
+      : store.access.viewLocked
+        ? "This plan is private. Say who you are and enter the passcode from your state leadership."
+        : "Say who you are to open the plan. Leaders and admins add their passcode. Everyone else leaves it empty and watches.";
+  $("login-close").hidden = gate;
   $("login-code-label").textContent = setup ? "New admin passcode (8 or more characters)" : "Passcode";
+  $("login-code-hint").hidden = setup || !gate || !!store.access.viewLocked;
   $("login-code").autocomplete = setup ? "new-password" : "current-password";
   $("login-submit").textContent = setup ? "Create admin passcode" : "Sign in";
+  if (s.name) {
+    // Someone already watching keeps their name and alliance: only the passcode is new.
+    $("login-name").value = s.name;
+    const listed = [...$("login-alliance").options].some((o) => o.value === s.alliance && s.alliance);
+    $("login-alliance").value = listed ? s.alliance : OTHER_ALLIANCE;
+    if (!listed) $("login-other").value = s.team || "";
+  }
+  syncLoginOther();
   showError("login-error", "");
+  ui.signInOpen = gate;
   openDialog($("login-dialog"));
-  ($("login-name").value ? $("login-code") : $("login-name")).focus();
+  (!$("login-name").value ? $("login-name") : !$("login-alliance").value ? $("login-alliance") : $("login-code")).focus();
+}
+
+/** Opens the sign-in dialog whenever the plan is closed to this person, and puts it away once it is not. */
+function syncSignIn() {
+  const dialog = $("login-dialog");
+  if (mustSignIn()) {
+    if (dialog.open) return;
+    openLogin();
+    // The plan has just closed on this screen: put away whatever was open on it.
+    setTimeout(() => {
+      if (!mustSignIn()) return;
+      for (const other of document.querySelectorAll("dialog[open]")) if (other !== dialog) closeDialog(other);
+      if (ui.moveMode) setMoveMode(false);
+      if (ui.selected) select("");
+    }, 0);
+  } else if (ui.signInOpen) {
+    ui.signInOpen = false;
+    closeDialog(dialog);
+  }
 }
 
 function bindDialogs() {
@@ -1263,12 +1311,26 @@ function bindDialogs() {
   });
 
   $("account-button").addEventListener("click", () => {
-    if (store.session.role === "guest") return openLogin();
     const s2 = store.session;
-    const a = allianceOf(plan(), s2.alliance);
-    const role = { admin: "an admin", editor: "a leader who can edit", viewer: "a viewer" }[s2.role];
-    $("account-lead").textContent = `${s2.name}${a ? ` of ${a.tag}` : ""}, signed in as ${role}.`;
+    if (!s2.name) return openLogin();
+    const team = allianceOf(plan(), s2.alliance)?.tag || s2.team;
+    const role = { admin: "signed in as an admin", editor: "signed in as a leader who can edit", viewer: "signed in as a viewer" }[s2.role] || "watching the plan";
+    $("account-lead").textContent = `${s2.name}${team ? ` of ${team}` : ""}, ${role}.`;
+    $("account-code").hidden = !store.features.login || canEdit();
     openDialog($("account-dialog"));
+  });
+  $("account-code").addEventListener("click", () => {
+    closeDialog($("account-dialog"));
+    openLogin();
+  });
+  // The sign-in dialog stays until the person has signed in: Escape does not put it away.
+  $("login-dialog").addEventListener("cancel", (e) => {
+    if (mustSignIn()) e.preventDefault();
+  });
+  $("login-dialog").addEventListener("close", () => setTimeout(syncSignIn, 0));
+  $("login-alliance").addEventListener("change", () => {
+    syncLoginOther();
+    if ($("login-alliance").value === OTHER_ALLIANCE) $("login-other").focus();
   });
   $("sign-out").addEventListener("click", async () => {
     closeDialog($("account-dialog"));
@@ -1284,16 +1346,24 @@ function bindDialogs() {
     e.preventDefault();
     const name = $("login-name").value.trim();
     const code = $("login-code").value;
+    const pick = $("login-alliance").value;
+    const other = pick === OTHER_ALLIANCE ? $("login-other").value.trim() : "";
+    const setup = store.access.setupNeeded;
     if (!name) return showError("login-error", "Enter the name people know you by in game.");
-    if (!code) return showError("login-error", "Enter the passcode.");
+    if (!pick || (pick === OTHER_ALLIANCE && !other)) return showError("login-error", "Choose your alliance. If it is not listed, pick Other and type its name.");
+    // Watching needs no passcode. Setting up, a private plan and asking for more than watching do.
+    if (!code && (setup || store.access.viewLocked || !store.access.blocked)) return showError("login-error", "Enter the passcode.");
     $("login-submit").disabled = true;
     try {
-      if (store.access.setupNeeded) await store.setup({ name, code });
-      else await store.login({ name, alliance: $("login-alliance").value, code });
+      const who = { name, alliance: pick === OTHER_ALLIANCE ? "" : pick, other, code };
+      if (setup) await store.setup(who);
+      else await store.login(who);
       $("login-code").value = "";
+      showError("login-error", "");
+      ui.signInOpen = false;
       closeDialog($("login-dialog"));
-      const role = { admin: "admin", editor: "leader", viewer: "viewer" }[store.session.role] || "viewer";
-      toast(`Signed in as ${role}.`);
+      const role = { admin: "admin", editor: "leader", viewer: "viewer" }[store.session.role];
+      toast(role ? `Signed in as ${role}.` : "Signed in. You are watching the plan.");
     } catch (err) {
       showError("login-error", err.message);
     } finally {
@@ -1303,18 +1373,17 @@ function bindDialogs() {
 
   $("presence-button").addEventListener("click", () => {
     const presence = store.presence || { count: 0, people: [] };
-    const named = presence.people.length;
     const rows = presence.people.map((person) =>
       h(
         "li",
         {},
         h("i", { style: { "--c": safeColor(person.color) } }),
         h("span", { text: `${person.name}${person.alliance ? ` [${person.alliance}]` : ""}${person.focus ? `, looking at ${person.focus}` : ""}` }),
-        h("small", { text: { admin: "Admin", editor: "Leader", viewer: "Viewer" }[person.role] || "" }),
+        h("small", { text: ROLE_LABEL[person.role] || "" }),
       ),
     );
-    const anon = Math.max(0, presence.count - named);
-    if (anon) rows.push(h("li", {}, h("i", {}), h("span", { text: `${anon} viewing without signing in` })));
+    const more = Math.max(0, presence.count - presence.people.length);
+    if (more) rows.push(h("li", {}, h("i", {}), h("span", { text: `and ${more} more` })));
     if (!rows.length) rows.push(h("li", {}, h("span", { text: "Nobody else is here right now." })));
     $("presence-list").replaceChildren(...rows);
     openDialog($("presence-dialog"));
@@ -1438,6 +1507,7 @@ async function openAdmin() {
   $("admin-locked").checked = !!p.meta.locked;
   $("toggle-move").textContent = ui.moveMode ? "Stop moving cities and hubs" : "Move cities and hubs on the map";
   $("admin-codes").hidden = !store.features.passcodes;
+  $("admin-people").hidden = !store.features.signins;
   showError("admin-error", "");
   openDialog($("admin-dialog"));
   if (store.features.passcodes) {
@@ -1452,8 +1522,84 @@ async function openAdmin() {
   }
 }
 
+// ------------------------------------------------------------ sign-in log
+
+let signinRows = [];
+let signinTotal = 0;
+
+function signinWhat(e) {
+  if (e.kind === "refused") return "Wrong passcode";
+  if (e.kind === "setup") return "Set up the planner as admin";
+  if (e.kind === "visit") return `Came back (${(ROLE_LABEL[e.role] || "watching").toLowerCase()})`;
+  return { admin: "Signed in as admin", editor: "Signed in as leader", viewer: "Signed in to view" }[e.role] || "Signed in to watch";
+}
+
+const signinWhen = (at) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+function renderSignins() {
+  const visits = $("signins-visits").checked;
+  const rows = signinRows.filter((e) => visits || e.kind !== "visit");
+  const people = new Set(signinRows.filter((e) => e.kind !== "refused").map((e) => `${e.name.toLowerCase()}|${e.team.toLowerCase()}`)).size;
+  $("signins-lead").textContent = !signinRows.length
+    ? "Nobody has signed in yet."
+    : `${people} ${people === 1 ? "person has" : "people have"} signed in. Newest first${signinTotal > signinRows.length ? `, the latest ${signinRows.length} of ${signinTotal} entries` : ""}. Only admins can open this.`;
+  $("signins-list").replaceChildren(
+    ...rows.map((e) =>
+      h(
+        "li",
+        { class: e.kind === "refused" ? "refused" : e.kind === "visit" ? "visit" : "" },
+        h("span", { class: "who" }, h("strong", { text: e.name || "No name" }), e.team ? h("b", { text: e.team }) : null),
+        h("span", { class: "what", text: signinWhat(e) }),
+        h("small", { text: [signinWhen(e.at), e.device, e.country, e.net ? `network ${e.net}` : ""].filter(Boolean).join(" · ") }),
+      ),
+    ),
+  );
+  if (!rows.length && signinRows.length) $("signins-list").append(h("li", { class: "empty", text: "Only return visits so far. Tick the box to see them." }));
+  $("signins-save").disabled = !signinRows.length;
+}
+
+async function loadSignins() {
+  $("signins-refresh").disabled = true;
+  try {
+    const data = await store.signins();
+    signinRows = Array.isArray(data.entries) ? data.entries : [];
+    signinTotal = data.total || signinRows.length;
+    renderSignins();
+  } catch (err) {
+    signinRows = [];
+    $("signins-list").replaceChildren();
+    $("signins-lead").textContent = err.message;
+    $("signins-save").disabled = true;
+  } finally {
+    $("signins-refresh").disabled = false;
+  }
+}
+
+/** A spreadsheet runs a cell that starts with = + - or @ as a formula: names are typed by anyone, so defuse them. */
+const csvCell = (value) => {
+  const text = String(value ?? "");
+  return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+};
+
+function bindSignins() {
+  $("open-signins").addEventListener("click", () => {
+    $("signins-lead").textContent = "Loading";
+    openDialog($("signins-dialog"));
+    loadSignins();
+  });
+  $("signins-refresh").addEventListener("click", loadSignins);
+  $("signins-visits").addEventListener("change", renderSignins);
+  $("signins-save").addEventListener("click", () => {
+    const head = ["When", "Name", "Alliance", "What", "Device", "Country", "Network"];
+    const lines = signinRows.map((e) => [new Date(e.at).toISOString(), e.name, e.team, signinWhat(e), e.device, e.country, e.net]);
+    const text = [head, ...lines].map((row) => row.map(csvCell).join(",")).join("\r\n");
+    saveFile(`state-${STATE_NUMBER}-sign-ins-${new Date().toISOString().slice(0, 10)}.csv`, new Blob([text], { type: "text/csv" }), text);
+  });
+}
+
 function bindAdmin() {
   $("open-admin").addEventListener("click", openAdmin);
+  bindSignins();
 
   const saveCodes = async (patch, okMessage) => {
     try {
@@ -1775,14 +1921,14 @@ async function boot() {
   store.on("session", render);
   store.on("status", renderChrome);
   store.on("presence", renderChrome); // who is online lives in the header button, not on the map
-  store.on("signedout", () => toast("You have been signed out. Sign in again to keep editing.", true));
+  store.on("signedout", () => toast("You have been signed out. Sign in again to open the plan.", true));
   setInterval(() => {
     if (!document.hidden) renderStrip(true);
   }, 6000);
   render();
   await store.start();
   render();
-  if (store.access.blocked || (store.access.setupNeeded && store.features.login)) openLogin();
+  syncSignIn();
 
   // For the simulator and for debugging: a stable summary of what this page currently shows.
   window.__planner = {

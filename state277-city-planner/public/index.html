@@ -104,8 +104,8 @@
         <svg id="map" role="group" aria-label="State 277 map. Each territory is one city."></svg>
         <div class="map-mode" id="map-mode" hidden></div>
         <div class="map-blocked" id="map-blocked" hidden>
-          <p>This plan is private to state 277.</p>
-          <button type="button" class="button primary" id="blocked-signin">Enter passcode</button>
+          <p id="blocked-text">Sign in to open the plan.</p>
+          <button type="button" class="button primary" id="blocked-signin">Sign in</button>
         </div>
       </div>
       <div class="corner-row">
@@ -304,20 +304,25 @@
   <form id="login-form" novalidate>
     <div class="dialog-head">
       <h2 id="login-title">Sign in</h2>
-      <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
+      <button type="button" class="icon-button" id="login-close" data-close aria-label="Close">&times;</button>
     </div>
-    <p class="dialog-lead" id="login-lead">Leaders sign in with the passcode shared by state leadership. Your name is shown next to your changes.</p>
+    <p class="dialog-lead" id="login-lead">Say who you are to open the plan.</p>
     <div class="field">
       <label for="login-name">Your in-game name</label>
       <input type="text" id="login-name" maxlength="24" autocomplete="nickname" required>
     </div>
     <div class="field" id="login-alliance-field">
       <label for="login-alliance">Your alliance</label>
-      <select id="login-alliance"></select>
+      <select id="login-alliance" required></select>
+    </div>
+    <div class="field" id="login-other-field" hidden>
+      <label for="login-other">Alliance name or tag</label>
+      <input type="text" id="login-other" maxlength="24" autocomplete="off" autocapitalize="characters">
     </div>
     <div class="field">
       <label for="login-code" id="login-code-label">Passcode</label>
-      <input type="password" id="login-code" maxlength="64" autocomplete="current-password" required>
+      <input type="password" id="login-code" maxlength="64" autocomplete="current-password" aria-describedby="login-code-hint">
+      <p class="field-hint" id="login-code-hint">Leaders and admins only. Leave it empty to watch.</p>
     </div>
     <p class="form-error" id="login-error" role="alert" hidden></p>
     <div class="form-actions">
@@ -334,6 +339,7 @@
   </div>
   <p class="dialog-lead" id="account-lead"></p>
   <div class="form-actions">
+    <button type="button" class="button primary" id="account-code" hidden>Enter a passcode</button>
     <button type="button" class="button ghost" id="sign-out">Sign out</button>
   </div>
 </dialog>
@@ -345,6 +351,24 @@
     <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
   </div>
   <ul class="people" id="presence-list"></ul>
+</dialog>
+
+<!-- Who has signed in: admins only -->
+<dialog id="signins-dialog" class="wide-dialog" aria-labelledby="signins-title">
+  <div class="dialog-head">
+    <h2 id="signins-title">Sign-in log</h2>
+    <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
+  </div>
+  <p class="dialog-lead" id="signins-lead"></p>
+  <div class="signins-tools">
+    <label class="check">
+      <input type="checkbox" id="signins-visits" checked>
+      <span>Show return visits</span>
+    </label>
+    <button type="button" class="button ghost small" id="signins-refresh">Refresh</button>
+    <button type="button" class="button ghost small" id="signins-save">Save as a file</button>
+  </div>
+  <ul class="signins" id="signins-list"></ul>
 </dialog>
 
 <dialog id="status-dialog" aria-labelledby="status-title">
@@ -393,7 +417,7 @@
       </div>
     </div>
     <div class="field">
-      <label for="admin-view-code">Viewing passcode (leave empty so anyone with the link can view)</label>
+      <label for="admin-view-code">Viewing passcode (empty: anyone who signs in can watch)</label>
       <input type="text" id="admin-view-code" maxlength="64" autocomplete="off" spellcheck="false">
     </div>
     <div class="field">
@@ -405,6 +429,14 @@
       <button type="button" class="button primary small" id="save-codes">Save passcodes</button>
       <button type="button" class="button ghost small" id="new-edit-code">Generate a new leader passcode</button>
       <button type="button" class="button ghost small" id="sign-out-all">Sign everyone out</button>
+    </div>
+  </section>
+
+  <section class="admin-block" id="admin-people" hidden>
+    <h3>Who has signed in</h3>
+    <p class="dialog-lead">Everyone gives a name and an alliance before the plan opens. Each sign-in, each wrong passcode and each return visit is kept in a log that only admins can open.</p>
+    <div class="form-actions">
+      <button type="button" class="button ghost small" id="open-signins">Open the sign-in log</button>
     </div>
   </section>
 
@@ -429,7 +461,7 @@
 
   <section class="admin-block">
     <h3>Map</h3>
-    <p class="dialog-lead">The map starts with the three trade hubs seen in one in-game screenshot, at approximate positions. Choose Move, then Add hub for each hub the game shows, drag it into place and tap it to set its level. A city that sits in the wrong place for state 277 can be dragged the same way; territories redraw around it.</p>
+    <p class="dialog-lead">The map starts with the ten trade hubs read off in-game screenshots, so one can be a little out. Choose Move to drag a hub into place and tap it to set its level, or use Add hub for another. A city that sits in the wrong place for state 277 can be dragged the same way; territories redraw around it.</p>
     <div class="form-actions">
       <button type="button" class="button ghost small" id="toggle-move">Move cities and hubs on the map</button>
       <button type="button" class="button ghost small" id="reset-layout">Restore standard positions</button>
