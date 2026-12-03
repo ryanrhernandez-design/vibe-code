@@ -342,6 +342,8 @@ const KNOWN = [
   [/no longer on the roster|already gone/i, "refused: alliance was removed"],
   [/^Signed in as|^Signed out/, "session message"],
   [/^Nothing to save/, "nothing to save"],
+  [/already has \d+ of \d+ cities|more than its city cap|before lowering its cap/i, "refused: city cap"],
+  [/can now hold \d+ cities/, "city cap saved"],
 ];
 function classify(toast) {
   if (!toast) return null;
@@ -464,9 +466,7 @@ async function settle(p) {
   if (s.move) await press(p, "#move-done", { what: "Done (move mode)" });
   if (s.paint) {
     if (p.narrow && s.selected) await closeEditor(p);
-    await toolbar(p, true);
     await choose(p, "#paint", ""); // already off if a lock or a sign-out got there first
-    await toolbar(p, false);
   }
 }
 
@@ -664,64 +664,141 @@ async function editCity(p) {
   return outcome || "unexpected message";
 }
 
-async function quickAssign(p) {
+/** What the server logged after a moment, to tell "someone else got there first" from a wrong answer. */
+async function changesSince(p, at) {
+  const { log } = await serverState(server.url, await tokenOf(p)).catch(() => ({ log: [] }));
+  return (log || []).filter((e) => e.at > at).length;
+}
+
+async function chooseCities(p) {
   const s = await state(p);
   if (s.locked && p.kind !== "admin") return "skipped: plan locked";
   if (p.narrow && s.selected) await closeEditor(p);
   const plan = await planOf(p);
   const choice = p.r.chance(0.12) ? "__clear" : plan.alliances.some((a) => a.id === p.alliance) ? p.alliance : p.r.pick(plan.alliances).id;
-  await toolbar(p, true);
   const armed = await choose(p, "#paint", choice);
-  await toolbar(p, false);
-  if (!armed) return "quick assign not on offer";
-  let done = 0;
+  if (!armed) return "choosing cities not on offer";
+  let added = 0;
+  let removed = 0;
   let refused = 0;
   try {
-    const armedNow = await p.page.evaluate(() => ({ paint: window.__planner.ui.paint, chip: !document.getElementById("chip-assign").hidden }));
+    const armedNow = await p.page.evaluate(() => ({ paint: window.__planner.ui.paint, chip: !document.getElementById("chip-assign").hidden, done: !document.getElementById("claim-done").hidden }));
     if (!armedNow.paint) return "switched off by a lock";
-    if (!armedNow.chip) await anomaly(p, "quick assign", "nothing on screen says quick assign is on");
-    const taps = p.r.int(2, 4);
+    if (!armedNow.chip) await anomaly(p, "choose cities", "nothing on screen says choosing is on");
+    if (!armedNow.done) await anomaly(p, "choose cities", "there is no Done button while choosing");
+    const taps = p.r.int(2, 5);
+    let again = "";
     for (let i = 0; i < taps; i++) {
-      const id = await pickOnMap(p, "city");
+      // Now and then tap the city just chosen a second time: that takes it off again.
+      const id = again || (await pickOnMap(p, "city"));
       if (!id) break;
-      const before = await toastCount(p);
+      if (again) await sleep(750); // a second tap within 600 ms is read as a double tap and ignored
+      again = "";
+      const was = await p.page.evaluate((cid) => {
+        const c = window.__planner.store.plan.cities[cid] || {};
+        return { planned: c.planned || "", at: c.at || 0, n: Number(document.getElementById("toast").dataset.n) || 0 };
+      }, id);
+      const want = choice === "__clear" || was.planned === choice ? "" : choice;
+      if (choice === "__clear" && !was.planned) continue; // nothing to clear, and the app does nothing
       await press(p, markerOf(p, id), { what: `${id} on the map`, center: true, scroll: false });
       const result = await p.page
         .waitForFunction(
-          ([cid, want, n0]) => {
+          ([cid, at0, n0]) => {
             const { store, ui } = window.__planner;
             const c = store.plan.cities[cid] || {};
             const t = document.getElementById("toast");
-            if ((Number(t.dataset.n) || 0) > n0) return `said: ${t.textContent}`;
-            if (want === "__clear" ? !c.planned : c.planned === want) return "ok";
-            if (!ui.paint) return "switched off";
+            if ((Number(t.dataset.n) || 0) > n0) return { said: t.textContent };
+            if ((c.at || 0) !== at0) return { planned: c.planned || "", at: c.at || 0 };
+            if (!ui.paint) return { off: true };
             return false;
           },
-          [id, choice, before],
+          [id, was.at, was.n],
           { timeout: 6000 },
         )
         .then((h) => h.jsonValue())
-        .catch(() => "no answer");
-      if (result === "ok") done += 1;
-      else if (result === "switched off") break; // the plan was locked under them
-      else if (result.startsWith("said: ")) {
+        .catch(() => null);
+      if (!result) {
+        if ((await state(p)).status === "live") await anomaly(p, "choose cities", `${id}: tapped and nothing happened`);
+      } else if (result.off) {
+        break; // the plan was locked under them
+      } else if (result.said !== undefined) {
         refused += 1;
-        if (!classify({ text: result.slice(6) })) await anomaly(p, "quick assign", `${id}: unexpected message "${result.slice(6)}"`);
-      } else if ((await state(p)).status === "live") await anomaly(p, "quick assign", `${id}: tapped and nothing happened`);
-      await think(p, 250, 800);
+        if (!classify({ text: result.said })) await anomaly(p, "choose cities", `${id}: unexpected message "${result.said}"`);
+      } else {
+        if (result.planned !== want && (await changesSince(p, was.at)) < 2) {
+          await anomaly(p, "choose cities", `${id} was ${was.planned || "open"}, one tap for ${choice} left it ${result.planned || "open"}`);
+        }
+        if (result.planned === choice && choice !== "__clear") {
+          added += 1;
+          if (p.r.chance(0.25)) again = id;
+        } else removed += 1;
+      }
+      await think(p, 700, 1300);
     }
+    const bar = await p.page.evaluate(() => {
+      const n = document.getElementById("claim-count");
+      const { store, ui } = window.__planner;
+      const a = store.plan.alliances.find((x) => x.id === ui.paint);
+      if (!a) return null;
+      const have = Object.entries(store.plan.cities).filter(([cid, c]) => cid !== "Capital" && c.planned === a.id).length;
+      return { shown: `${n.dataset.have}/${n.dataset.cap}`, want: `${have}/${[6, 7, 8].includes(a.cap) ? a.cap : 6}` };
+    });
+    if (bar && bar.shown !== bar.want) await anomaly(p, "choose cities", `the bar counts ${bar.shown}, this screen's plan says ${bar.want}`);
   } finally {
     const after = await state(p);
     if (after.selected) await closeEditor(p).catch(() => {});
     if (after.paint) {
-      await toolbar(p, true);
-      // A lock or a passcode change can land right here: the app has then switched quick
-      // assign off itself and the list is disabled or gone, so there is nothing left to do.
-      await choose(p, "#paint", "");
-      await toolbar(p, false);
+      // A lock or a passcode change can land right here: the app has then switched choosing
+      // off itself and the button is gone, so there is nothing left to do.
+      const done = p.page.locator("#claim-done");
+      if (p.r.chance(0.5) && (await done.isVisible().catch(() => false))) await press(p, "#claim-done", { what: "Done" }).catch(() => {});
+      if ((await state(p)).paint) await choose(p, "#paint", "");
     }
   }
-  return `assigned ${done}${refused ? `, refused ${refused}` : ""}`;
+  return `added ${added}, took off ${removed}${refused ? `, refused ${refused}` : ""}`;
+}
+
+async function cityCap(p, retried = false) {
+  const s = await state(p);
+  if (s.locked && p.kind !== "admin") return "skipped: plan locked";
+  if (p.narrow && s.selected) await closeEditor(p);
+  const cap = p.r.pick([6, 7, 7, 8, 8]);
+  const target = await p.page.evaluate(() => {
+    const { store, ui } = window.__planner;
+    const id = ui.paint && ui.paint !== "__clear" ? ui.paint : store.session.alliance;
+    const a = store.plan.alliances.find((x) => x.id === id);
+    return a ? { id: a.id, tag: a.tag, cap: [6, 7, 8].includes(a.cap) ? a.cap : 6, label: document.getElementById("cap-label").textContent } : null;
+  });
+  if (!target) {
+    // An admin has no alliance of their own: they pick one in the list first.
+    const plan = await planOf(p);
+    if (retried || !plan.alliances.length || !(await choose(p, "#paint", p.r.pick(plan.alliances).id))) return "no alliance to set a cap for";
+    try {
+      return await cityCap(p, true);
+    } finally {
+      if ((await state(p)).paint) await choose(p, "#paint", "");
+    }
+  }
+  if (!target.label.includes(target.tag)) await anomaly(p, "city cap", `the cap is labelled "${target.label}", it is ${target.tag}'s`);
+  const button = `#cap-choice [data-cap="${cap}"]`;
+  if (await p.page.locator(button).isDisabled().catch(() => true)) return "city cap not on offer";
+  const before = await toastCount(p);
+  await press(p, button, { what: `city cap ${cap}` });
+  const toast = await nextToast(p, before);
+  const outcome = classify(toast);
+  if (!outcome) {
+    if ((await state(p)).status === "live") await anomaly(p, "city cap", `setting ${target.tag}'s cap to ${cap} said "${toast?.text || "nothing"}"`);
+    return "unexpected message";
+  }
+  if (outcome === "city cap saved") {
+    const pressed = await p.page
+      .waitForFunction((sel) => document.querySelector(sel)?.getAttribute("aria-pressed") === "true", button, { timeout: 4000 })
+      .then(() => true)
+      .catch(() => false);
+    // Someone else can set the same alliance's cap a moment later; only a lone change must show.
+    if (!pressed && (await changesSince(p, Date.now() - 6000)) < 2) await anomaly(p, "city cap", `${cap} was saved for ${target.tag} but the button is not lit`);
+  }
+  return `${target.tag} cap ${cap}: ${outcome}`;
 }
 
 async function editHub(p) {
@@ -1273,6 +1350,7 @@ async function draft(p) {
   await think(p, 400, 1200);
   await press(p, "#confirm-yes", { what: "Draft it" });
   const toast = await nextToast(p, before);
+  if (toast && classify(toast) === "refused: city cap") return "refused: someone filled an alliance meanwhile";
   if (!toast || !/^Drafted \d+ cities/.test(toast.text)) await anomaly(p, "draft", `drafting said "${toast?.text || "nothing"}"`);
   return "drafted a split";
 }
@@ -1406,7 +1484,8 @@ async function notice(p) {
 const MENU = {
   leader: (p) => [
     [34, ["edit city", editCity]],
-    [10, ["quick assign", quickAssign]],
+    [10, ["choose cities", chooseCities]],
+    [2.5, ["city cap", cityCap]],
     [8, ["edit hub", editHub]],
     [10, ["browse", browse]],
     [7, ["filters", filters]],
@@ -1419,7 +1498,8 @@ const MENU = {
   ],
   admin: () => [
     [18, ["edit city", editCity]],
-    [5, ["quick assign", quickAssign]],
+    [5, ["choose cities", chooseCities]],
+    [2, ["city cap", cityCap]],
     [4, ["edit hub", editHub]],
     [5, ["lock plan", lockPlan]],
     [10, ["roster", roster]],
@@ -1704,6 +1784,7 @@ function planProblems(plan) {
     if (!/^#[0-9a-f]{6}$/.test(a.color)) out.push(`alliance ${a.id} has colour ${a.color}`);
     if (!a.tag || !a.name) out.push(`alliance ${a.id} has no tag or name`);
     if (a.corner && !["tl", "tr", "bl", "br"].includes(a.corner)) out.push(`alliance ${a.id} has corner ${a.corner}`);
+    if (a.cap !== undefined && ![6, 7, 8].includes(a.cap)) out.push(`alliance ${a.id} has city cap ${JSON.stringify(a.cap)}`);
   }
   for (const key of Object.keys(plan)) if (!["meta", "alliances", "cities", "layout", "hubs"].includes(key)) out.push(`unexpected part "${key}" in the plan`);
   for (const [id, c] of Object.entries(plan.cities)) {
@@ -1787,7 +1868,7 @@ async function compareScreen(p, truth) {
   if (dom.unplaced !== sorted(hubs.filter((h) => !h.placed).map((h) => h.id))) out.push("the approximate trade hubs do not match the plan");
   const wantHubs = sorted(hubs.map((h) => `${h.id}:${h.level || "?"}`));
   if (dom.hubs !== wantHubs) out.push(`the map shows trade hubs ${dom.hubs || "none"}, the plan has ${wantHubs || "none"}`);
-  const wantRoster = [...plan.alliances.map((a) => `${a.id}:${stats.perAlliance[a.id].total}`), `__none:${stats.unassigned}`].join(",");
+  const wantRoster = [...plan.alliances.map((a) => `${a.id}:${stats.perAlliance[a.id].cities}/${stats.perAlliance[a.id].cap}`), `__none:${stats.openCities}`].join(",");
   if (dom.roster !== wantRoster) out.push(`the alliance table reads ${dom.roster}, the plan says ${wantRoster}`);
   if (dom.title !== plan.meta.title) out.push(`the title reads "${dom.title}", the plan says "${plan.meta.title}"`);
   if (truth.log[0] && !dom.activity.includes(truth.log[0].text)) out.push(`the latest change "${truth.log[0].text}" is not in Recent changes`);

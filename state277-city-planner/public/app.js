@@ -18,6 +18,9 @@ import {
   freeHubId,
   positionOf,
   allianceOf,
+  capOf,
+  CAP_MAX,
+  citiesOf,
   emptyCity,
   planStats,
   draftFromCorners,
@@ -92,6 +95,8 @@ const stage = $("map-stage");
 const layer = {};
 const cellEls = {};
 const markerEls = {};
+const labelParts = {}; // city id -> the pieces of its label
+let labelsCompact = null;
 const hubEls = {};
 let cellRings = {}; // city id -> the rings of its territory
 let geometryKey = "";
@@ -138,11 +143,15 @@ function buildMap() {
       label.textContent = "CAP";
       marker.append(label, s("circle", { class: "lock", cx: 13, cy: -13, r: 3.4 }));
     } else {
-      const w = 9 + city.id.length * 6.1;
-      marker.append(s("rect", { class: "pill", x: -w / 2, y: -8, width: w, height: 16, rx: 2 }), s("circle", { class: "dot", r: 4.2 }));
-      const label = s("text", { y: 0.5 });
-      label.textContent = city.id;
-      marker.append(label, s("circle", { class: "lock", cx: w / 2, cy: -8, r: 3.2 }));
+      // The level leads, because it is what people plan by; the id (A7, B4) follows where there is room.
+      const pill = s("rect", { class: "pill", y: -8, height: 16, rx: 2 });
+      const level = s("text", { class: "lv", y: 0.5 });
+      level.textContent = `L${city.level}`;
+      const name = s("text", { class: "id", y: 0.8 });
+      name.textContent = city.id;
+      const lock = s("circle", { class: "lock", cy: -8, r: 3.2 });
+      marker.append(pill, s("circle", { class: "dot", r: 4.2 }), level, name, lock);
+      labelParts[city.id] = { pill, level, name, lock };
     }
     markerEls[city.id] = marker;
     layer.markers.append(marker);
@@ -224,8 +233,30 @@ function markerScale() {
   return (base * zoom ** 0.32) / pxPerUnit();
 }
 
+const LEVEL_W = 12.4; // "L3" in the label's type
+const labelWidth = (id, compact) => 9 + LEVEL_W + (compact ? 0 : 3.5 + id.length * 4.75);
+
+/**
+ * With the whole map on a phone there is only room for the level; anywhere else the label
+ * reads "L3 C5", level first.
+ */
+function layoutLabels(compact) {
+  if (labelsCompact === compact) return;
+  labelsCompact = compact;
+  svg.classList.toggle("compact-labels", compact);
+  for (const [id, part] of Object.entries(labelParts)) {
+    const w = labelWidth(id, compact);
+    part.pill.setAttribute("x", (-w / 2).toFixed(2));
+    part.pill.setAttribute("width", w.toFixed(2));
+    part.level.setAttribute("x", compact ? "0" : (-w / 2 + 4.5 + LEVEL_W / 2).toFixed(2));
+    part.name.setAttribute("x", (-w / 2 + 4.5 + LEVEL_W + 3.5 + (id.length * 4.75) / 2).toFixed(2));
+    part.lock.setAttribute("cx", (w / 2).toFixed(2));
+  }
+}
+
 function placeMarkers() {
   if (!store) return;
+  layoutLabels(pxPerUnit() < 0.62);
   const k = markerScale().toFixed(4);
   for (const city of CITIES) {
     const p = cityPoint(city.id);
@@ -646,14 +677,23 @@ function activate(id, kind) {
   select(id);
 }
 
+const choosing = new Map(); // city id -> when it was last tapped while choosing
+
+/** Choosing cities: a tap adds the city to the chosen alliance, a second tap takes it off again. */
 async function paintCity(id) {
+  // A double tap, or a second tap before the first is saved, must not add a city and take it straight off.
+  const last = choosing.get(id);
+  if (last && (last === "saving" || Date.now() - last < 600)) return;
   const c = cityOf(plan(), id);
-  const patch =
-    ui.paint === "__clear"
-      ? { planned: "", status: "Unassigned" }
-      : { planned: ui.paint, ...(c.status === "Unassigned" ? { status: "Proposed" } : {}) };
+  const off = ui.paint === "__clear" || c.planned === ui.paint;
+  const patch = off ? { planned: "", status: "Unassigned" } : { planned: ui.paint, ...(c.status === "Unassigned" ? { status: "Proposed" } : {}) };
   if (patch.planned === c.planned && (!patch.status || patch.status === c.status)) return;
-  await send({ t: "city", id, patch }, null);
+  choosing.set(id, "saving");
+  try {
+    await send({ t: "city", id, patch }, null);
+  } finally {
+    choosing.set(id, Date.now());
+  }
 }
 
 function select(id) {
@@ -691,8 +731,8 @@ function renderOptions() {
   const list = p.alliances.map((a) => [a.id, `${a.tag} · ${a.name}`]);
   fillSelect($("filter-alliance"), [["", "All alliances"], ["__none", "No alliance yet"], ...list]);
   for (const id of ["city-planned", "city-owner", "city-backup", "hub-holder"]) fillSelect($(id), [["", "None"], ...list]);
-  // Always in the toolbar, so the toolbar is the same height for everyone; only leaders can use it.
-  fillSelect($("paint"), canEdit() ? [["", "Off"], ...p.alliances.map((a) => [a.id, `Tap to give to ${a.tag}`]), ["__clear", "Tap to clear"]] : [["", "Leaders only"]]);
+  // Picking an alliance here switches choosing on: every city tapped after that is added to it.
+  fillSelect($("paint"), canEdit() ? [["", "Off"], ...list, ["__clear", "Nobody: tap cities to clear them"]] : [["", "Leaders only"]]);
   fillSelect($("login-alliance"), [["", "Not listed"], ...list]);
   if (ui.filters.alliance && $("filter-alliance").value !== ui.filters.alliance) ui.filters.alliance = $("filter-alliance").value;
   if (ui.paint && $("paint").value !== ui.paint) ui.paint = $("paint").value;
@@ -863,7 +903,7 @@ function renderStats() {
   const levels = [1, 2, 3, 4, 5, 6, 7];
   const numCell = (n, extra = "") => h("td", { class: `num${n ? "" : " zero"}${extra}`, text: String(n || 0) });
   const rows = p.alliances.map((a) => {
-    const row = stats.perAlliance[a.id] || { total: 0, levels: {} };
+    const row = stats.perAlliance[a.id] || { total: 0, cities: 0, cap: capOf(a), levels: {} };
     return h(
       "tr",
       { class: ui.filters.alliance === a.id ? "active" : "", "data-alliance": a.id, tabindex: "0" },
@@ -883,7 +923,13 @@ function renderStats() {
           ),
         ),
       ),
-      numCell(row.total, " total"),
+      // Cities against the alliance's city cap; the Capital has its own column and no place in the cap.
+      h(
+        "td",
+        { class: `num total${row.cities > row.cap ? " over" : row.cities === row.cap ? " full" : ""}`, title: `${row.cities} of ${row.cap} cities` },
+        h("b", { text: String(row.cities) }),
+        h("small", { text: `/${row.cap}` }),
+      ),
       ...levels.map((lv) => numCell(row.levels[lv] || 0)),
     );
   });
@@ -894,7 +940,7 @@ function renderStats() {
       "tr",
       { class: ui.filters.alliance === "__none" ? "active" : "", "data-alliance": "__none", tabindex: "0" },
       h("td", {}, h("div", { class: "who" }, h("span", { class: "swatch", style: { "--c": "#2b3239" } }), h("div", {}, h("b", { text: "OPEN" }), h("small", { text: "No alliance yet" })))),
-      numCell(stats.unassigned, " total"),
+      numCell(stats.openCities, " total"),
       ...levels.map((lv) => numCell(open[lv] || 0)),
     ),
   );
@@ -962,7 +1008,10 @@ function renderStrip(advance = false) {
   const painting = !!ui.paint && canEdit();
   $("chip-locked").hidden = !p.meta.locked;
   $("chip-assign").hidden = !painting;
-  if (painting) $("chip-assign").textContent = ui.paint === "__clear" ? "Quick assign: clear" : `Quick assign: ${allianceOf(p, ui.paint)?.tag || "?"}`;
+  if (painting) {
+    const a = allianceOf(p, ui.paint);
+    $("chip-assign").textContent = ui.paint === "__clear" ? "Clearing cities" : `Choosing: ${a?.tag || "?"} ${a ? `${citiesOf(p, a.id)}/${capOf(a)}` : ""}`;
+  }
   $("map-frame").classList.toggle("painting", painting);
   const messages = stripMessages();
   const latest = messages.find((m) => m.key);
@@ -991,7 +1040,11 @@ function openStatus() {
   const rows = [];
   if (p.meta.locked) rows.push(["Locked", "The plan is locked. Only admins can change it right now."]);
   if (ui.paint && canEdit()) {
-    rows.push(["Quick assign", ui.paint === "__clear" ? "Every city you tap is cleared." : `Every city you tap goes to ${allianceOf(p, ui.paint)?.tag || "that alliance"}.`]);
+    const a = allianceOf(p, ui.paint);
+    rows.push([
+      "Choosing cities",
+      ui.paint === "__clear" || !a ? "Every city you tap is cleared." : `Every city you tap is added to ${a.tag}, or taken off if it already has it. ${citiesOf(p, a.id)} of ${capOf(a)} chosen.`,
+    ]);
   }
   if (p.meta.note) rows.push(["Notice", p.meta.note]);
   const e = store.log[0];
@@ -1045,6 +1098,7 @@ function renderChrome() {
     $("paint").value = "";
   }
   $("map-blocked").hidden = !store.access.blocked;
+  renderClaim();
 
   // Only notices that never change while the page is open may sit in the page flow.
   const notices = [];
@@ -1081,6 +1135,44 @@ function renderChrome() {
   const role = { admin: "You are an admin.", editor: "You can edit.", viewer: "You can view.", guest: "You are viewing." }[session.role];
   $("foot-mode").textContent = `${where} ${role}`;
   renderStrip();
+}
+
+/** The alliance the city cap buttons belong to: the one being chosen for, else the one this person signed in with. */
+function claimTarget() {
+  const p = plan();
+  if (ui.paint && ui.paint !== "__clear") return allianceOf(p, ui.paint);
+  return allianceOf(p, store.session.alliance);
+}
+
+/** The bar under the map: who cities are being chosen for, that alliance's city cap, and how many it has. */
+function renderClaim() {
+  const p = plan();
+  const may = canEdit() && !(p.meta.locked && !isAdmin());
+  const painting = !!ui.paint && canEdit();
+  const target = canEdit() ? claimTarget() : null;
+  const have = target ? citiesOf(p, target.id) : 0;
+  const cap = target ? capOf(target) : 0;
+  $("claim").classList.toggle("on", painting);
+  // While choosing, messages go to the top of the screen: at the bottom they would sit on the cap buttons.
+  document.body.classList.toggle("choosing", painting);
+  $("claim-done").hidden = !painting;
+  $("cap-label").textContent = target ? `${target.tag} city cap` : "City cap";
+  for (const button of $("cap-choice").children) {
+    button.setAttribute("aria-pressed", String(!!target && Number(button.dataset.cap) === cap));
+    button.disabled = !may || !target;
+  }
+  const count = $("claim-count");
+  count.dataset.alliance = target ? target.id : "";
+  count.dataset.have = target ? String(have) : "";
+  count.dataset.cap = target ? String(cap) : "";
+  count.classList.toggle("full", !!target && have >= cap);
+  if (!canEdit()) count.replaceChildren("Leaders sign in to choose cities for their alliance.");
+  else if (!may) count.replaceChildren("The plan is locked. Nothing can be chosen until an admin unlocks it.");
+  else if (ui.paint === "__clear") count.replaceChildren("Tap a city on the map to clear its plan.");
+  else if (painting && target && have >= cap) count.replaceChildren(h("b", { text: `${have} of ${cap}` }), ` cities chosen for ${target.tag}: that is its cap. Tap a chosen city to take it off${cap < CAP_MAX ? ", or raise the cap" : ""}.`);
+  else if (painting && target) count.replaceChildren(h("b", { text: `${have} of ${cap}` }), ` cities chosen for ${target.tag}. Tap a city to add it, tap it again to take it off.`);
+  else if (target) count.replaceChildren(h("b", { text: `${have} of ${cap}` }), ` cities planned for ${target.tag}. Pick it in the list, then tap every city it should take.`);
+  else count.replaceChildren("Pick an alliance, then tap every city it should take. Tap a city again to take it off.");
 }
 
 function render() {
@@ -1451,8 +1543,8 @@ function bindAdmin() {
   $("draft-corners").addEventListener("click", async () => {
     const patches = draftFromCorners(plan());
     const count = Object.keys(patches).length;
-    if (!count) return toast("Nothing to draft: every city already has a plan, or no alliance has a starting corner.", true);
-    if (await confirmAction("Draft a split?", `${count} cities without a plan will be marked Proposed for the alliance whose starting corner is closest. You can change any of them afterwards.`, "Draft it")) {
+    if (!count) return toast("Nothing to draft: every city already has a plan, no alliance has a starting corner, or the corner alliances are at their city cap.", true);
+    if (await confirmAction("Draft a split?", `${count} cities without a plan will be marked Proposed: each alliance with a starting corner gets the open cities nearest its corner, up to its city cap. You can change any of them afterwards.`, "Draft it")) {
       closeDialog($("admin-dialog"));
       send({ t: "cities", patches, label: "Drafted a split from starting corners" }, `Drafted ${count} cities.`);
     }
@@ -1649,7 +1741,21 @@ function bindForms() {
   });
   $("paint").addEventListener("change", (e) => {
     ui.paint = e.target.value;
+    if (ui.paint && ui.selected) select(""); // taps now choose cities: an open record would be in the way
+    else render();
+  });
+  $("claim-done").addEventListener("click", () => {
+    ui.paint = "";
+    $("paint").value = "";
     render();
+  });
+  $("cap-choice").addEventListener("click", (e) => {
+    const button = e.target.closest("button[data-cap]");
+    const target = claimTarget();
+    if (!button || !target || !canEdit()) return;
+    const cap = Number(button.dataset.cap);
+    if (cap === capOf(target)) return;
+    send({ t: "cap", id: target.id, cap }, `${target.tag} can now hold ${cap} cities.`);
   });
   const bindToggle = (id, key) =>
     $(id).addEventListener("click", (e) => {

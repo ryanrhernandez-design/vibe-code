@@ -12,8 +12,10 @@ Unofficial planning aid made by state 277 players. Not affiliated with Last Z or
 ## What it does
 
 - **Map of the state**: 86 cities (levels 1 to 6 and the Capital) drawn as territories,
-  coloured by the alliance that holds or plans to take them. The Capital is a hexagon, as
-  in the game. Pan, pinch and zoom on a phone.
+  coloured by the alliance that holds or plans to take them. Each label leads with the
+  city's level (L1 to L6); the city's number sits beside it in small type and drops away
+  when the whole map is on a phone screen. The Capital is a hexagon, as in the game. Pan,
+  pinch and zoom on a phone.
 - **Roster**: the eight alliances from the Alliance Power board, with power, colour and
   starting corner. STRY top right, SA01 bottom right, NMVM bottom left, EMBR top left.
 - **City planning**: owner, planned owner, backup, status, priority, date, coordinates
@@ -24,8 +26,14 @@ Unofficial planning aid made by state 277 players. Not affiliated with Last Z or
   six level 1), read off in-game screenshots. Leaders plan a holder for each, and an animated
   line joins the hubs one alliance plans to hold. The admin can move, re-level, add or
   remove hubs.
-- **Quick assign**: pick an alliance, then tap cities to paint them.
-- **Draft from corners**: fills an empty plan by giving each city to the nearest corner alliance.
+- **Choose cities**: under the map, pick an alliance, then tap every city it should take.
+  A second tap takes a city off again. **Done** switches choosing off.
+- **City cap**: an alliance holds 6 cities, and alliance tech raises that to 7 or 8. A
+  leader sets the cap for their alliance with the 6, 7 and 8 buttons beside the list; it is
+  saved with the plan. Nobody can plan more cities for an alliance than its cap, and the
+  roster shows each alliance's count against it, such as 5/6. The Capital does not count.
+- **Draft from corners**: gives each alliance with a starting corner the open cities nearest
+  its corner, up to its city cap. Every other city is left open.
 - **Finalized cities and plan lock**: the admin can freeze one city or the whole plan.
 - **Who is online**: names and the city each person has open.
 - **Activity log**: the last 200 changes with who made them.
@@ -38,7 +46,7 @@ Unofficial planning aid made by state 277 players. Not affiliated with Last Z or
 | --- | --- | --- |
 | Guest | Open the link | See the plan (unless the admin set a view passcode) |
 | Viewer | View passcode | See a plan that is private |
-| Leader | Leader passcode | Plan cities that are not finalized, and trade hubs |
+| Leader | Leader passcode | Plan cities that are not finalized, set an alliance's city cap, and plan trade hubs |
 | Admin | Admin passcode | Everything: roster, adding, moving and removing hubs, moving cities, lock, passcodes, import, wipe |
 
 The admin sees the leader passcode in **Admin** and can change it at any time. Changing any
@@ -62,6 +70,12 @@ Open the address it prints. The first visit asks you to choose the admin passcod
 It runs on a free Cloudflare account: one Worker serves the page and one Durable Object
 holds the plan. The Worker is called `vibe-code`, the `name` in `wrangler.jsonc`, and its
 public address is `https://vibe-code.<your-account>.workers.dev`. That is the link to share.
+
+The middle part of that link is the account's workers.dev subdomain, which Cloudflare
+makes from the account's name. To share a link without it, open **Workers & Pages** in the
+dashboard and select **Change** next to **Your subdomain**. The new subdomain applies to
+every Worker on the account, the old link stops working, and people sign in again on the
+new one. The plan itself is not touched.
 
 ### From the Cloudflare dashboard
 
@@ -132,8 +146,8 @@ npm test                                             # scenarios, then a 2-minut
 
 **Scenarios** (`test/scenarios.mjs`): four people share one plan, an admin and a leader on
 desktops, a leader and a viewer on phones. Each scenario checks one promise: sign-in,
-live updates, two leaders on one city, a form that changes under its editor, quick assign,
-finalized cities, plan lock, roster
+live updates, two leaders on one city, a form that changes under its editor, choosing
+cities up to a saved city cap, finalized cities, plan lock, roster
 changes, the Capital's hexagon, moving cities, planning hubs, adding and removing hubs,
 upgrading a plan saved with an older hub list, offline and back, reload,
 export and import, PNG export,
@@ -144,9 +158,9 @@ for every role and name length, a tablet, keyboard use, hostile text, malformed 
 **Simulator** (`test/simulate.mjs`): up to ten people with different devices and jobs use
 the planner at the same time at human pace. They move a pointer or a finger to a spot,
 check nothing is covering it, press, type letter by letter, pinch to zoom, lose signal,
-reload, mistype passcodes. The admin locks the plan, edits the roster, moves cities, adds,
-re-levels and removes trade hubs, imports a plan, wipes it and changes passcodes under
-everyone. Alongside:
+reload, mistype passcodes. Leaders choose cities and set city caps. The admin locks the
+plan, edits the roster, moves cities, adds, re-levels and removes trade hubs, imports a
+plan, wipes it and changes passcodes under everyone. Alongside:
 
 - a fuzzer sends broken, forged and oversized requests; any 5xx answer is a failure
 - silent WebSocket viewers check that every version arrives once and in order

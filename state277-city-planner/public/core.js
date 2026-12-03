@@ -71,6 +71,17 @@ export const DEFAULT_ALLIANCES = [
   { id: "sdk1", tag: "SDK1", name: "Simons Army", color: "#2fa7a0", power: 17827768746, corner: "" },
 ];
 
+// How many cities one alliance can hold. Every alliance starts at 6 and alliance tech raises
+// it, to 8 at most. The Capital is won separately and does not use up a place.
+export const CAP_MIN = 6;
+export const CAP_MAX = 8;
+export const CAPS = [6, 7, 8];
+
+export function capOf(alliance) {
+  const n = Math.round(Number(alliance?.cap));
+  return Number.isFinite(n) && n >= CAP_MIN && n <= CAP_MAX ? n : CAP_MIN;
+}
+
 // Trade hubs. No public map shows where a state's hubs are, so the plan keeps its own list:
 // it starts with the hubs read off the game, and an admin can add, move, re-level or remove
 // them. Ids come from a fixed pool so an id can always be checked.
@@ -208,6 +219,15 @@ export function allianceOf(plan, id) {
   return plan.alliances.find((a) => a.id === id) || null;
 }
 
+/** How many cities are planned for an alliance, the Capital aside. */
+export function citiesOf(plan, allianceId) {
+  let n = 0;
+  for (const city of CITIES) if (city.level !== 7 && plan.cities[city.id]?.planned === allianceId) n += 1;
+  return n;
+}
+
+const fullMessage = (a, have) => `${a.tag} already has ${have} of ${capOf(a)} cities. Take one off first, or raise its city cap.`;
+
 export function isEmptyCity(c) {
   const e = emptyCity();
   return Object.keys(e).every((k) => c[k] === e[k]);
@@ -271,7 +291,9 @@ function cleanAlliance(a, errors) {
   if (!isColor(a.color)) errors.push("Pick a map colour.");
   const power = Math.max(0, Math.min(1e15, Math.round(Number(a.power) || 0)));
   const corner = typeof a.corner === "string" && Object.hasOwn(CORNERS, a.corner) ? a.corner : "";
-  return { id: a.id, tag, name, color: String(a.color).toLowerCase(), power, corner };
+  const out = { id: a.id, tag, name, color: String(a.color).toLowerCase(), power, corner };
+  if (isNumber(a.cap)) out.cap = capOf(a); // left out when the caller is not changing it
+  return out;
 }
 
 /**
@@ -294,6 +316,11 @@ export function checkOp(op, plan, role) {
       const patch = cleanCityPatch(op.patch, plan, role, errors);
       if (errors.length) return { error: errors[0] };
       if (!Object.keys(patch).length) return { error: "Nothing to save." };
+      if (patch.planned && patch.planned !== cityOf(plan, op.id).planned && CITY_BY_ID[op.id].level !== 7) {
+        const a = allianceOf(plan, patch.planned);
+        const have = citiesOf(plan, a.id);
+        if (have >= capOf(a)) return { error: fullMessage(a, have) };
+      }
       return { op: { t: "city", id: op.id, patch } };
     }
     case "cities": {
@@ -306,6 +333,16 @@ export function checkOp(op, plan, role) {
       }
       if (errors.length) return { error: errors[0] };
       if (!Object.keys(patches).length) return { error: "Nothing to change." };
+      // No alliance may be taken past its city cap by the change as a whole.
+      for (const a of plan.alliances) {
+        let after = 0;
+        for (const city of CITIES) {
+          if (city.level === 7) continue;
+          const planned = patches[city.id] && "planned" in patches[city.id] ? patches[city.id].planned : plan.cities[city.id]?.planned;
+          if (planned === a.id) after += 1;
+        }
+        if (after > capOf(a) && after > citiesOf(plan, a.id)) return { error: `${a.tag} would have ${after} cities, more than its city cap of ${capOf(a)}.` };
+      }
       return { op: { t: "cities", patches, label: oneLine(op.label, 80) || "Updated several cities" } };
     }
     case "alliance": {
@@ -320,6 +357,17 @@ export function checkOp(op, plan, role) {
       if (!admin) return adminOnly();
       if (typeof op.id !== "string" || !allianceOf(plan, op.id)) return { error: "That alliance is already gone." };
       return { op: { t: "allianceRemove", id: op.id } };
+    }
+    case "cap": {
+      // A leader knows their own alliance's tech, so leaders set this, not only admins.
+      const a = typeof op.id === "string" ? allianceOf(plan, op.id) : null;
+      if (!a) return { error: "That alliance is no longer on the roster." };
+      if (plan.meta.locked && !admin) return { error: "The plan is locked. Ask an admin to unlock it." };
+      const cap = Math.round(Number(op.cap));
+      if (!isNumber(op.cap) || cap < CAP_MIN || cap > CAP_MAX) return { error: `A city cap is ${CAP_MIN} to ${CAP_MAX}.` };
+      const have = citiesOf(plan, a.id);
+      if (cap < have && cap < capOf(a)) return { error: `${a.tag} has ${have} cities planned. Take some off before lowering its cap to ${cap}.` };
+      return { op: { t: "cap", id: op.id, cap } };
     }
     case "move": {
       if (!admin) return adminOnly();
@@ -421,8 +469,15 @@ export function applyOp(plan, op, stamp = {}) {
       if (op.a.corner) {
         for (const other of plan.alliances) if (other.id !== op.a.id && other.corner === op.a.corner) other.corner = "";
       }
-      if (i >= 0) plan.alliances[i] = { ...op.a };
+      // Editing the roster row does not touch the city cap, which is set on its own.
+      const kept = i >= 0 && !("cap" in op.a) && "cap" in plan.alliances[i] ? { cap: plan.alliances[i].cap } : {};
+      if (i >= 0) plan.alliances[i] = { ...op.a, ...kept };
       else plan.alliances.push({ ...op.a });
+      break;
+    }
+    case "cap": {
+      const a = allianceOf(plan, op.id);
+      if (a) a.cap = op.cap;
       break;
     }
     case "allianceRemove":
@@ -512,6 +567,8 @@ export function describeOp(plan, op) {
       return allianceOf(plan, op.a.id) ? `Updated alliance ${op.a.tag}` : `Added alliance ${op.a.tag}`;
     case "allianceRemove":
       return `Removed alliance ${tag(op.id)}`;
+    case "cap":
+      return `${tag(op.id)}: city cap set to ${op.cap}`;
     case "move":
       return `Moved ${op.id} on the map`;
     case "moveReset":
@@ -642,7 +699,9 @@ export function planStats(plan) {
   let assigned = 0;
   let contested = 0;
   let finalized = 0;
-  const perAlliance = Object.fromEntries(plan.alliances.map((a) => [a.id, { total: 0, levels: {} }]));
+  // total counts the Capital; cities does not, and is what the city cap is measured against.
+  const perAlliance = Object.fromEntries(plan.alliances.map((a) => [a.id, { total: 0, cities: 0, cap: capOf(a), levels: {} }]));
+  let openCities = 0;
   for (const city of CITIES) {
     const c = cityOf(plan, city.id);
     if (c.planned) {
@@ -650,9 +709,10 @@ export function planStats(plan) {
       const row = perAlliance[c.planned];
       if (row) {
         row.total += 1;
+        if (city.level !== 7) row.cities += 1;
         row.levels[city.level] = (row.levels[city.level] || 0) + 1;
       }
-    }
+    } else if (city.level !== 7) openCities += 1;
     if (c.status === "Contested") contested += 1;
     if (c.locked) finalized += 1;
   }
@@ -662,6 +722,7 @@ export function planStats(plan) {
     alliances: plan.alliances.length,
     assigned,
     unassigned: CITIES.length - assigned,
+    openCities,
     contested,
     finalized,
     perAlliance,
@@ -669,14 +730,16 @@ export function planStats(plan) {
 }
 
 /**
- * Draft split: every city that has no planned alliance yet (and is not finalized)
- * goes to the alliance whose starting corner is nearest. The Capital is left alone.
+ * Draft split: each alliance with a starting corner gets the open cities nearest its corner,
+ * as many as its city cap still has room for. Cities that are planned or finalized, and the
+ * Capital, are left alone.
  */
 export function draftFromCorners(plan) {
   const cornerPoint = { tl: [0, 0], tr: [100, 0], bl: [0, 100], br: [100, 100] };
-  const homes = plan.alliances.filter((a) => a.corner).map((a) => ({ id: a.id, p: cornerPoint[a.corner] }));
+  const homes = plan.alliances.filter((a) => a.corner).map((a) => ({ id: a.id, p: cornerPoint[a.corner], room: capOf(a) - citiesOf(plan, a.id) }));
   const patches = {};
   if (!homes.length) return patches;
+  const wants = [];
   for (const city of CITIES) {
     if (city.level === 7) continue;
     const c = cityOf(plan, city.id);
@@ -688,9 +751,15 @@ export function draftFromCorners(plan) {
       const dx = ((pos.x - h.p[0]) / 100) * MAP_W;
       const dy = ((pos.y - h.p[1]) / 100) * MAP_H;
       const d = dx * dx + dy * dy;
-      if (!best || d < best.d) best = { id: h.id, d };
+      if (!best || d < best.d) best = { home: h, d };
     }
-    patches[city.id] = { planned: best.id, status: "Proposed" };
+    wants.push({ id: city.id, ...best });
+  }
+  wants.sort((a, b) => a.d - b.d);
+  for (const want of wants) {
+    if (want.home.room <= 0) continue;
+    want.home.room -= 1;
+    patches[want.id] = { planned: want.home.id, status: "Proposed" };
   }
   return patches;
 }
