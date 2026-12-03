@@ -1,0 +1,2011 @@
+// Multi-user soak test. Simulated people (an admin, alliance leaders, guests) use the
+// planner at the same time on phones and desktops, at human pace: they tap territories,
+// type notes, pinch to zoom, lose signal, sign in and out, while the admin locks the plan,
+// edits the roster, moves cities and changes passcodes under them. A fuzzer throws broken
+// requests at the server and a crowd of silent viewers listens for every change.
+//
+// Every so often everyone pauses and each screen is compared with the server.
+//
+//   npm run simulate -- --minutes=10 --users=8 --seed=1234
+//
+// Options: --minutes (run time), --users (2 to 10 browsers), --listeners (silent viewers),
+// --seed (replay a run), --speed (2 = people act twice as fast), --check (seconds between
+// comparisons), --headed (watch it happen).
+
+import { writeFileSync, appendFileSync, readFileSync, rmSync } from "node:fs";
+import path from "node:path";
+import { OUT, loadPlaywright, startServer, openPage, snapshot, serverState, waitConverged, api, sleep, pinch, tappable, rng, args } from "./lib.mjs";
+import { CITIES, HUB_IDS, STATUSES, PRIORITIES, CITY_BY_ID, HUB_BY_ID, planStats, cityOf, hubsOf } from "../public/core.js";
+
+const { chromium, devices } = loadPlaywright();
+const opt = args({ minutes: 3, users: 8, listeners: 12, seed: 0, speed: 1, check: 25, port: 8801, headed: false });
+const seed = opt.seed || Math.floor(Math.random() * 1e9);
+const master = rng(seed);
+
+// What state leadership has "posted in alliance chat": the simulated people read passcodes from here.
+const board = { adminCode: "soak-admin-277", editCode: "", viewCode: "", epoch: 0, lastCodeChange: 0, wrong: [] };
+
+const problems = []; // script errors, console errors, 5xx answers seen by any browser
+const anomalies = []; // anything that looks like a bug
+const tally = {}; // action -> outcome -> count
+const durations = {}; // action -> [ms]
+const checkpoints = [];
+const timelineFile = path.join(OUT, "simulate-timeline.jsonl");
+let server, browser, people, admin, deadline, started;
+let fuzzCount = 0;
+let listenerOps = 0;
+
+const elapsed = () => {
+  const s = Math.floor((Date.now() - started) / 1000);
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+};
+
+function note(who, action, outcome, ms) {
+  ((tally[action] ||= {})[outcome] ||= 0), (tally[action][outcome] += 1);
+  (durations[action] ||= []).push(ms);
+  appendFileSync(timelineFile, `${JSON.stringify({ t: elapsed(), who, action, outcome, ms })}\n`);
+}
+
+async function anomaly(p, action, message) {
+  const n = anomalies.length + 1;
+  const entry = { n, at: elapsed(), who: p?.name || "server", device: p?.device || "", action, message: String(message).split("\n")[0].slice(0, 400) };
+  anomalies.push(entry);
+  console.log(`  !! [${entry.at}] ${entry.who} (${action}): ${entry.message}`);
+  if (p?.page) {
+    entry.screenshot = `anomaly-${n}-${p.name}.png`;
+    await p.page.screenshot({ path: path.join(OUT, entry.screenshot) }).catch(() => {});
+  }
+}
+
+// ------------------------------------------------------------ pause gate
+
+const gate = {
+  paused: false,
+  idle: new Set(),
+  done: new Set(),
+  members: new Set(),
+  async pass(who) {
+    this.idle.add(who);
+    while (this.paused) await sleep(100);
+    this.idle.delete(who);
+  },
+  quiet() {
+    for (const m of this.members) if (!this.idle.has(m) && !this.done.has(m)) return false;
+    return true;
+  },
+};
+
+// ------------------------------------------------------------- the cast
+
+const CAST = [
+  { name: "Nemo", kind: "admin", device: "desktop", viewport: { width: 1440, height: 900 } },
+  { name: "Kira", kind: "leader", alliance: "embr", device: "phone", profile: "iPhone 13" },
+  { name: "Dax", kind: "leader", alliance: "stry", device: "desktop", viewport: { width: 1280, height: 800 } },
+  { name: "Juno", kind: "guest", device: "phone", profile: "iPhone SE" },
+  { name: "Mako", kind: "leader", alliance: "nmvm", device: "phone", profile: "Pixel 7" },
+  { name: "Vex", kind: "leader", alliance: "sa01", device: "desktop", viewport: { width: 1024, height: 768 } },
+  { name: "Bo", kind: "guest", device: "phone", profile: "Galaxy S9+" },
+  { name: "Ash", kind: "guest", device: "desktop", viewport: { width: 1366, height: 768 } },
+  { name: "Tess", kind: "leader", alliance: "st3m", device: "tablet", profile: "iPad Mini" },
+  { name: "Rook", kind: "leader", alliance: "pyr0", device: "phone", profile: "iPhone 13 Pro Max" },
+];
+
+const NOTES = [
+  "rally at reset",
+  "hold until SA01 arrives",
+  "swap with NMVM after week 2",
+  "need 3 more rallies",
+  "do not hit before 18:00 server time",
+  "scout first, shields up",
+  "trade for B7?",
+  "contested with ST3M, talk to R4",
+  "garrison 2 marches overnight",
+  "ok per leadership call",
+];
+
+async function join(spec, index) {
+  const profile = spec.profile ? devices[spec.profile] || devices["iPhone 13"] : null;
+  const ctx = await browser.newContext({ ...(profile || { viewport: spec.viewport }), acceptDownloads: true });
+  // Measures how long a change takes from the server accepting it to this screen showing it.
+  await ctx.addInitScript(() => {
+    window.__lat = [];
+    let backAt = 0;
+    window.addEventListener("online", () => (backAt = Date.now()));
+    // Watches for the page jumping under a finger: the map (or the Save button inside an open
+    // form) changing place when this person has not touched anything.
+    window.__jumps = [];
+    // When a record form last switched between editable and read-only (a lock landing or lifting).
+    window.__formFlip = -1e9;
+    addEventListener("DOMContentLoaded", () => {
+      const was = {};
+      const look = () => {
+        for (const id of ["city-fields", "hub-fields"]) {
+          const off = document.getElementById(id)?.disabled;
+          if (was[id] !== undefined && was[id] !== off) window.__formFlip = performance.now();
+          was[id] = off;
+        }
+      };
+      look();
+      const seen = new MutationObserver(look);
+      for (const id of ["city-fields", "hub-fields"]) {
+        const node = document.getElementById(id);
+        if (node) seen.observe(node, { attributes: true, attributeFilter: ["disabled"] });
+      }
+    });
+    let lastAct = 0;
+    let last = null;
+    for (const type of ["pointerdown", "pointerup", "keydown", "input", "change", "click", "touchend", "toggle", "scroll"]) addEventListener(type, () => (lastAct = performance.now()), true);
+    addEventListener("resize", () => (lastAct = performance.now()));
+    const watch = () => {
+      const frame = document.getElementById("map-frame");
+      if (frame && window.__planner) {
+        const form = document.getElementById("city-form");
+        const save = document.getElementById("save-city");
+        const { store, ui } = window.__planner;
+        // On phones and tablets the record is a sheet fixed to the bottom of the screen: its close
+        // button must stay where it is on the glass for as long as the same record is open.
+        const sheet = ui.selected && matchMedia("(max-width: 1020px)").matches;
+        const close = sheet ? document.getElementById(form.hidden ? "close-hub" : "close-editor") : null;
+        const now = {
+          map: Math.round(frame.getBoundingClientRect().top + scrollY),
+          save: !form.hidden && save.getClientRects().length ? Math.round(save.getBoundingClientRect().top - form.getBoundingClientRect().top) : null,
+          close: close && close.getClientRects().length ? Math.round(close.getBoundingClientRect().top) : null,
+          key: `${ui.selected}|${store.session.role}|${innerWidth}x${innerHeight}`,
+          // The map must stay put even when the role changes: being signed out by a passcode
+          // change is not something this person did.
+          mapKey: `${ui.selected}|${innerWidth}x${innerHeight}`,
+        };
+        if (last && performance.now() > 4000 && performance.now() - lastAct > 2500) {
+          const same = now.key === last.key;
+          if (now.mapKey === last.mapKey && now.map !== last.map) window.__jumps.push(`the map moved ${now.map - last.map}px${same ? "" : ` when this person went from ${last.key.split("|")[1]} to ${store.session.role}`}`);
+          else if (same && now.save !== null && last.save !== null && now.save !== last.save) window.__jumps.push(`the Save button moved ${now.save - last.save}px inside the form`);
+          else if (same && now.close !== null && last.close !== null && now.close !== last.close) window.__jumps.push(`the open sheet moved ${now.close - last.close}px on the screen (${ui.selected})`);
+        }
+        last = now;
+      }
+      requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
+    const timer = setInterval(() => {
+      const store = window.__planner?.store;
+      if (!store) return;
+      clearInterval(timer);
+      store.on("change", (d) => {
+        // Changes held back while this device had no signal are not a measure of the server.
+        if (d?.entry?.at && navigator.onLine && Date.now() - backAt > 4000) window.__lat.push(Date.now() - d.entry.at);
+      });
+    }, 20);
+  });
+  const p = { ...spec, ctx, r: rng(seed + 101 * (index + 1)), touch: !!profile, lastTouch: 0, lat: [], actions: 0, epochSeen: 0, temp: [], doing: "" };
+  p.page = await openPage(ctx, server.url, spec.name, problems);
+  p.page.setDefaultTimeout(8000);
+  p.narrow = await p.page.evaluate(() => matchMedia("(max-width: 1020px)").matches);
+  p.cdp = p.touch ? await ctx.newCDPSession(p.page) : null;
+  return p;
+}
+
+// --------------------------------------------------------- reading a page
+
+const state = (p) =>
+  p.page.evaluate(() => {
+    const { store, ui } = window.__planner;
+    return {
+      role: store.session.role,
+      status: store.status.state,
+      blocked: !!store.access.blocked,
+      locked: !!store.plan.meta.locked,
+      selected: ui.selected,
+      paint: ui.paint,
+      move: ui.moveMode,
+      viewW: ui.view.w,
+      dialogs: [...document.querySelectorAll("dialog[open]")].map((d) => d.id),
+    };
+  });
+const planOf = async (p) => JSON.parse((await snapshot(p.page)).plan);
+const tokenOf = async (p) => {
+  try {
+    p.token = await p.page.evaluate(() => window.__planner.store.token);
+  } catch {
+    /* that page is mid-reload: the token it had still stands */
+  }
+  return p.token || "";
+};
+const think = (p, lo = 400, hi = 1800) => sleep(p.r.int(lo, hi) / opt.speed);
+const collectLatency = async (p) => p.lat.push(...(await p.page.evaluate(() => window.__lat.splice(0)).catch(() => [])));
+
+// ----------------------------------------------------------- human input
+
+class Covered extends Error {}
+
+/** True if the open form went read-only, or came back from it, within the last `ms`. */
+const formFlipped = (p, ms) => p.page.evaluate((span) => performance.now() - window.__formFlip < span, ms).catch(() => false);
+
+/** Scrolls the way a person would: far enough that the thing is clear of the bottom sheet. */
+async function bringIntoView(loc) {
+  await loc.evaluate((node) => {
+    if (node.closest("dialog, #editor") || !matchMedia("(max-width: 1020px)").matches) {
+      node.scrollIntoView({ block: "nearest", inline: "nearest" });
+      return;
+    }
+    const rect = node.getBoundingClientRect();
+    const sheet = document.getElementById("editor").classList.contains("open");
+    const usable = innerHeight * (sheet ? 0.38 : 1);
+    if (rect.top < 8 || rect.bottom > usable - 8) window.scrollTo(0, scrollY + rect.top - Math.min(usable * 0.45, 160));
+  });
+}
+
+/** A real click or tap at a point inside the target, after checking nothing is lying on top of it. */
+async function press(p, target, { what, center = false, scroll = true } = {}) {
+  const loc = typeof target === "string" ? p.page.locator(target).first() : target;
+  const label = what || (typeof target === "string" ? target : "a control");
+  for (let attempt = 0; ; attempt++) {
+    if (scroll) await bringIntoView(loc);
+    await sleep(p.touch ? 140 : 40);
+    const box = await loc.boundingBox();
+    if (!box || !box.width) throw new Error(`${label} is not on screen`);
+    const fx = center ? 0.5 : 0.3 + p.r.next() * 0.4;
+    const fy = center ? 0.5 : 0.3 + p.r.next() * 0.4;
+    const x = box.x + box.width * fx;
+    const y = box.y + box.height * fy;
+    const blocker = await loc.evaluate(
+      (node, pt) => {
+        const top = document.elementFromPoint(pt[0], pt[1]);
+        if (!top) return "the edge of the screen";
+        if (node === top || node.contains(top)) return "";
+        const label = node.closest("label");
+        if (label && label.contains(top)) return "";
+        return top.id ? `#${top.id}` : `<${top.tagName.toLowerCase()} class="${top.getAttribute("class") || ""}">`;
+      },
+      [x, y],
+    );
+    if (blocker) {
+      if (attempt < 3) {
+        await sleep(350);
+        continue;
+      }
+      throw new Covered(`${label} is covered by ${blocker}`);
+    }
+    if (p.touch) {
+      // A finger needs time to travel: two taps closer than this read as a double tap.
+      const wait = 420 - (Date.now() - p.lastTouch);
+      if (wait > 0) await sleep(wait);
+      await p.page.touchscreen.tap(x, y);
+      p.lastTouch = Date.now();
+    } else {
+      await p.page.mouse.move(x, y, { steps: p.r.int(3, 9) });
+      await sleep(p.r.int(20, 80));
+      await p.page.mouse.down();
+      await sleep(p.r.int(30, 100));
+      await p.page.mouse.up();
+    }
+    return;
+  }
+}
+
+/**
+ * Types letter by letter and returns what the field holds afterwards. That can be less than
+ * was typed: a field that is switched off mid-word (the plan was locked) stops taking keys.
+ */
+async function typeInto(p, selector, text) {
+  const loc = p.page.locator(selector).first();
+  await press(p, loc, { what: selector });
+  await loc.fill("", { timeout: 2500 });
+  await loc.pressSequentially(text, { delay: Math.max(4, p.r.int(12, 45) / opt.speed) });
+  const got = await loc.inputValue();
+  if (got !== text && (await loc.isEnabled())) throw new Error(`typed "${text}" into ${selector} but it reads "${got}"`);
+  return got.trim();
+}
+
+/** Picks a dropdown value if that choice is really on offer right now. */
+async function choose(p, selector, value) {
+  const onOffer = () =>
+    p.page.evaluate(
+      ([sel, v]) => {
+        const el = document.querySelector(sel);
+        return !!el && !el.disabled && !el.closest("fieldset:disabled") && el.getClientRects().length > 0 && [...el.options].some((o) => o.value === v);
+      },
+      [selector, value],
+    );
+  if (!(await onOffer())) return false;
+  try {
+    await p.page.selectOption(selector, value, { timeout: 3000 });
+  } catch (err) {
+    // A lock, a sign-out or a roster change can take the list away between looking and choosing.
+    if (!(await onOffer())) return false;
+    throw err;
+  }
+  return true;
+}
+
+const toastCount = (p) => p.page.evaluate(() => Number(document.getElementById("toast").dataset.n) || 0);
+async function nextToast(p, before, timeout = 7000) {
+  try {
+    await p.page.waitForFunction((n) => (Number(document.getElementById("toast").dataset.n) || 0) > n, before, { timeout });
+  } catch {
+    return null;
+  }
+  return p.page.evaluate(() => {
+    const t = document.getElementById("toast");
+    return { text: t.textContent, bad: t.classList.contains("bad") };
+  });
+}
+
+// Messages a person can reasonably get when several people share one plan.
+const KNOWN = [
+  [/^Saved |^Cleared |^Saved trade hub/, "saved"],
+  [/^Nothing changed/, "nothing to save"],
+  [/plan is locked/i, "refused: plan locked"],
+  [/finalized/i, "refused: finalized"],
+  [/No connection/i, "refused: no signal"],
+  [/Sign in with a leader passcode|signed out|Only an admin/i, "refused: signed out meanwhile"],
+  [/was removed from the map|no longer on the map|hub is already gone/i, "the hub was taken off the map"],
+  [/no longer on the roster|already gone/i, "refused: alliance was removed"],
+  [/^Signed in as|^Signed out/, "session message"],
+  [/^Nothing to save/, "nothing to save"],
+  [/already has \d+ of \d+ cities|more than its city cap|before lowering its cap/i, "refused: city cap"],
+  [/can now hold \d+ cities/, "city cap saved"],
+];
+function classify(toast) {
+  if (!toast) return null;
+  for (const [re, label] of KNOWN) if (re.test(toast.text)) return label;
+  return null;
+}
+
+async function toolbar(p, open) {
+  if (!p.narrow) return;
+  const isOpen = await p.page.evaluate(() => document.getElementById("toolbar-wrap").open);
+  if (isOpen === open) return;
+  await press(p, "#toolbar-wrap > summary", { what: "the filters bar" });
+  await sleep(180);
+}
+
+async function closeEditor(p) {
+  const s = await state(p);
+  if (!s.selected) return;
+  const how = !p.touch && p.r.chance(0.5) && !s.dialogs.length ? "the Escape key" : "the close button";
+  if (how === "the Escape key") await p.page.keyboard.press("Escape");
+  else {
+    try {
+      await press(p, HUB_BY_ID[s.selected] ? "#close-hub" : "#close-editor", { what: "the close button" });
+    } catch (err) {
+      // An admin can take a hub off the map while its record is open: the sheet is then already shut.
+      if (!(HUB_BY_ID[s.selected] && (await hubGone(p, s.selected)))) throw err;
+    }
+  }
+  const closed = await p.page
+    .waitForFunction(() => window.__planner.ui.selected === "", null, { timeout: 4000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!closed) {
+    const focus = await p.page.evaluate(() => `${document.activeElement?.tagName}#${document.activeElement?.id || ""}`);
+    throw new Error(`${how} did not close ${s.selected} (focus was on ${focus}, dialogs: ${(await state(p)).dialogs.join(",") || "none"})`);
+  }
+  await sleep(p.narrow ? 260 : 60);
+}
+
+async function showMap(p) {
+  if (!p.narrow) {
+    await p.page.evaluate(() => window.scrollTo(0, 0));
+    return;
+  }
+  await p.page.evaluate(() => document.getElementById("map-frame").scrollIntoView({ block: "start" }));
+  await sleep(200);
+}
+
+async function pickOnMap(p, kind = "city") {
+  await showMap(p);
+  const ids = await tappable(p.page, kind);
+  return ids.length ? p.r.pick(ids) : "";
+}
+
+const markerOf = (p, id) => p.page.locator(HUB_BY_ID[id] ? `.hub[data-id="${id}"]` : `.marker[data-id="${id}"]`);
+
+/** True once a hub is off the map, or this page has just been told it was removed. */
+const hubGone = (p, id) =>
+  p.page.evaluate((hid) => !window.__planner.store.plan.hubs[hid] || document.getElementById("toast").textContent === `Trade hub ${hid} was removed from the map.`, id);
+
+async function openOnMap(p, id) {
+  try {
+    await press(p, markerOf(p, id), { what: `${id} on the map`, center: true, scroll: false });
+  } catch (err) {
+    if (HUB_BY_ID[id] && (await hubGone(p, id))) return false; // removed between looking and tapping
+    throw err;
+  }
+  const opened = await p.page
+    .waitForFunction((want) => window.__planner.ui.selected === want, id, { timeout: 4000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!opened) {
+    const s = await state(p);
+    if (HUB_BY_ID[id] && (await hubGone(p, id))) return false;
+    // Fine if the map itself changed under the finger (an admin moved the marker, the plan went private).
+    if (s.blocked || s.status !== "live") return false;
+    throw new Error(`tapped ${id} but ${s.selected || "nothing"} is open (quick assign: ${s.paint || "off"}, move mode: ${s.move}, dialogs: ${s.dialogs.join(",") || "none"})`);
+  }
+  await sleep(p.narrow ? 480 : 120); // the sheet slides up and the page scrolls
+  return true;
+}
+
+/** What the open city form shows, and whether it agrees with the plan this page holds. */
+const cityForm = (p) =>
+  p.page.evaluate(() => {
+    const { store, ui } = window.__planner;
+    const v = (id) => document.getElementById(id).value;
+    const record = { owner: "", planned: "", backup: "", status: "Unassigned", priority: "normal", date: "", notes: "", coords: "", locked: false, ...(store.plan.cities[ui.selected] || {}) };
+    const shown = { owner: v("city-owner"), planned: v("city-planned"), backup: v("city-backup"), status: v("city-status"), priority: v("city-priority"), date: v("city-date"), notes: v("city-notes"), coords: v("city-coords"), locked: document.getElementById("city-locked").checked };
+    // Fields this person has not edited always show the plan, even while they are editing others.
+    const differs = Object.keys(shown).filter((k) => !(ui.cityDirty && ui.cityTouched[k]) && shown[k] !== record[k]);
+    return {
+      id: ui.selected,
+      // Read in the same instant as the form, so a lock landing between two reads cannot look like a fault.
+      role: store.session.role,
+      planLocked: !!store.plan.meta.locked,
+      disabled: document.getElementById("city-fields").disabled,
+      hint: document.getElementById("form-hint").dataset.kind ? document.getElementById("form-hint").textContent : "",
+      actions: !document.getElementById("city-actions").hidden && !document.getElementById("save-city").disabled,
+      differs,
+      shown,
+    };
+  });
+
+// ------------------------------------------------- staying signed in
+
+async function settle(p) {
+  if (p.offline) {
+    await p.ctx.setOffline(false);
+    p.offline = false;
+  }
+  for (let i = 0; i < 4; i++) {
+    const s = await state(p);
+    if (!s.dialogs.length) break;
+    await p.page.keyboard.press("Escape");
+    await sleep(150);
+  }
+  const s = await state(p);
+  if (s.dialogs.length) throw new Error(`could not close ${s.dialogs.join(", ")}`);
+  if (s.move) await press(p, "#move-done", { what: "Done (move mode)" });
+  if (s.paint) {
+    if (p.narrow && s.selected) await closeEditor(p);
+    await choose(p, "#paint", ""); // already off if a lock or a sign-out got there first
+  }
+}
+
+async function signIn(p, code, want) {
+  p.epochSeen = board.epoch;
+  const s = await state(p);
+  if (!s.dialogs.includes("login-dialog")) {
+    if (p.narrow && s.selected) await closeEditor(p);
+    if (s.blocked) await press(p, "#blocked-signin", { what: "Enter passcode" });
+    else {
+      await p.page.evaluate(() => window.scrollTo(0, 0));
+      await press(p, "#account-button", { what: "the sign-in button" });
+    }
+    await p.page.waitForSelector("#login-dialog[open]", { timeout: 4000 });
+  }
+  await typeInto(p, "#login-name", p.name);
+  if (p.alliance) await choose(p, "#login-alliance", p.alliance);
+  await typeInto(p, "#login-code", code);
+  await press(p, "#login-submit", { what: "Sign in" });
+  const result = await p.page
+    .waitForFunction(
+      (w) => {
+        const err = document.getElementById("login-error");
+        if (window.__planner.store.session.role === w) return "ok";
+        return err.hidden ? false : `error: ${err.textContent}`;
+      },
+      want,
+      { timeout: 9000 },
+    )
+    .then((h) => h.jsonValue())
+    .catch(() => "no answer");
+  if (result === "ok") {
+    await p.page.waitForSelector("#login-dialog", { state: "hidden", timeout: 4000 });
+    return "signed in";
+  }
+  await p.page.keyboard.press("Escape");
+  if (/not right/.test(result)) {
+    board.wrong.push(Date.now());
+    // Fine if leadership changed the passcode while this person was typing the old one.
+    if (code !== (want === "viewer" ? board.viewCode : want === "admin" ? board.adminCode : board.editCode)) return "refused: passcode had just changed";
+  }
+  throw new Error(`could not sign in as ${want}: ${result}`);
+}
+
+/** Leaders and the admin sign back in when they find themselves signed out; guests deal with a locked plan. */
+async function identity(p) {
+  const s = await state(p);
+  if (p.kind === "guest") {
+    if (!s.blocked) return "";
+    if (board.viewCode && p.r.chance(0.6)) return signIn(p, board.viewCode, "viewer");
+    await think(p, 900, 2200);
+    return "waiting outside a private plan";
+  }
+  const want = p.kind === "admin" ? "admin" : "editor";
+  if (s.role === want) return "";
+  if (p.epochSeen === board.epoch && p.signedInOnce && !p.signedOutOnPurpose) {
+    await anomaly(p, "session", `was signed out although no passcode changed (role is now ${s.role})`);
+  }
+  p.signedOutOnPurpose = false;
+  const out = await signIn(p, p.kind === "admin" ? board.adminCode : board.editCode, want);
+  p.signedInOnce = true;
+  return out;
+}
+
+// ------------------------------------------------------------ actions
+
+async function browse(p) {
+  const id = await pickOnMap(p, p.r.chance(0.2) ? "hub" : "city");
+  if (!id) return "nothing to tap on screen";
+  if (!(await openOnMap(p, id))) return "the map changed under the finger";
+  if (CITY_BY_ID[id]) {
+    let form = await cityForm(p);
+    if (form.differs.length) await anomaly(p, "browse", `${id}: the form shows a different ${form.differs.join(", ")} than the plan`);
+    const mayEdit = (f) => f.role === "admin" || (f.role === "editor" && !f.planLocked && !f.shown.locked);
+    if (form.disabled === mayEdit(form)) {
+      // A lock or a sign-out may be landing this very frame: look again once it has been drawn.
+      await sleep(300);
+      form = await cityForm(p);
+    }
+    if (form.id === id && form.disabled === mayEdit(form)) await anomaly(p, "browse", `${id}: fields are ${form.disabled ? "off" : "on"} for a ${form.role} (plan locked: ${form.planLocked}, finalized: ${form.shown.locked})`);
+    if (form.disabled && form.actions) await anomaly(p, "browse", `${id}: Save is offered on a read-only form`);
+  }
+  await think(p, 500, 2200);
+  if (p.r.chance(0.75)) await closeEditor(p);
+  return "looked";
+}
+
+async function editCity(p) {
+  const id = await pickOnMap(p, "city");
+  if (!id) return "nothing to tap on screen";
+  if (!(await openOnMap(p, id))) return "the map changed under the finger";
+  const form = await cityForm(p);
+  if (form.disabled) {
+    if (!form.hint) await anomaly(p, "edit city", `${id} is read-only but the form does not say why`);
+    await think(p, 300, 900);
+    await closeEditor(p);
+    return /locked/.test(form.hint) ? "read-only: plan locked" : /Finalized/.test(form.hint) ? "read-only: finalized" : "read-only";
+  }
+  const plan = await planOf(p);
+  const ids = plan.alliances.map((a) => a.id);
+  const mine = ids.includes(p.alliance) ? p.alliance : p.r.pick(ids);
+  const fields = ["planned", "planned", "status", "status", "priority", "notes", "notes", "coords", "date", "owner", "backup"];
+  const count = p.r.int(1, 3);
+  const touched = {};
+  let interrupted = false;
+  try {
+   for (let i = 0; i < count; i++) {
+    const field = p.r.pick(fields);
+    if (field in touched) continue;
+    if (field === "planned") {
+      const value = p.r.chance(0.8) ? (p.kind === "admin" ? p.r.pick(ids) : mine) : p.r.chance(0.5) ? "" : p.r.pick(ids);
+      if (await choose(p, "#city-planned", value)) touched.planned = value;
+    } else if (field === "owner" || field === "backup") {
+      const value = p.r.chance(0.25) ? "" : p.r.pick(ids);
+      if (await choose(p, `#city-${field}`, value)) touched[field] = value;
+    } else if (field === "status") {
+      const value = p.r.pick(STATUSES);
+      if (await choose(p, "#city-status", value)) touched.status = value;
+    } else if (field === "priority") {
+      const value = p.r.pick(PRIORITIES);
+      if (await choose(p, "#city-priority", value)) touched.priority = value;
+    } else if (field === "notes") {
+      touched.notes = await typeInto(p, "#city-notes", `${p.name}: ${p.r.pick(NOTES)} #${p.r.int(1, 99)}`);
+    } else if (field === "coords") {
+      touched.coords = await typeInto(p, "#city-coords", `X:${p.r.int(1, 999)} Y:${p.r.int(1, 999)}`);
+    } else if (field === "date") {
+      touched.date = `2026-12-${String(p.r.int(4, 28)).padStart(2, "0")}`;
+      await p.page.fill("#city-date", touched.date, { timeout: 2500 });
+    }
+    await think(p, 150, 600);
+   }
+   if (p.kind === "admin" && p.r.chance(0.18)) {
+    await press(p, "#city-locked-row", { what: "the Finalized tick box" });
+    touched.locked = await p.page.isChecked("#city-locked");
+   }
+  } catch (err) {
+    // The plan can be locked, or this person signed out, in the middle of a keystroke.
+    const now = await cityForm(p);
+    if (!now.disabled) throw err;
+    interrupted = true;
+  }
+  // Choosing an alliance moves the status along, exactly as the form does it.
+  const ready = await cityForm(p);
+  if (ready.disabled) {
+    // The plan was locked, the city finalized or this person signed out while they were typing.
+    if (!ready.hint && (await state(p)).role !== "guest") await anomaly(p, "edit city", `${id} went read-only mid-edit without saying why`);
+    // Whatever reached the field before it was switched off must still be there to copy.
+    if (touched.notes && !interrupted && ready.shown.notes.trim() !== touched.notes) await anomaly(p, "edit city", `${id}: going read-only threw away the typed notes ("${touched.notes}" became "${ready.shown.notes}")`);
+    await closeEditor(p);
+    return "went read-only while typing";
+  }
+  // Fields this person never touched must show the plan, or Save would leave something the form did not show.
+  if (ready.differs.length) await anomaly(p, "edit city", `${id}: mid-edit the form shows a different ${ready.differs.join(", ")} than the plan, in fields this person did not touch`);
+  const sent = ready.shown;
+  const before = await toastCount(p);
+  // The plan can be locked in the moment between reading the form and reaching for Save.
+  const lockedOut = async () => {
+    const now = await cityForm(p);
+    if (!now.disabled) return false;
+    if (!now.hint && (await state(p)).role !== "guest") await anomaly(p, "edit city", `${id} went read-only mid-edit without saying why`);
+    await closeEditor(p);
+    return true;
+  };
+  const reached = Date.now();
+  try {
+    await press(p, "#save-city", { what: "Save city" });
+  } catch (err) {
+    if (await lockedOut()) return "went read-only while typing";
+    throw err;
+  }
+  const toast = await nextToast(p, before);
+  const outcome = classify(toast);
+  if (!toast) {
+    const s = await state(p);
+    if (s.status !== "live") return `no answer while ${s.status}`;
+    if (await lockedOut()) return "went read-only while typing";
+    // Save was switched off as the finger came down, and the lock has been lifted again since.
+    if (await formFlipped(p, Date.now() - reached + 2000)) {
+      await closeEditor(p);
+      return "went read-only while typing";
+    }
+    throw new Error(`${id}: pressed Save and nothing happened`);
+  }
+  if (!outcome) await anomaly(p, "edit city", `${id}: unexpected message "${toast.text}"`);
+  if (outcome === "saved") {
+    // The server must now hold what this person saved, unless someone else has changed the city since.
+    const now = (await serverState(server.url, await tokenOf(admin)))?.plan?.cities?.[id];
+    if (now && now.by === p.name) {
+      const lost = Object.keys(touched).filter((k) => now[k] !== sent[k]);
+      if (lost.length) await anomaly(p, "edit city", `${id}: saved, but the server has a different ${lost.join(", ")} (sent ${JSON.stringify(sent[lost[0]])}, has ${JSON.stringify(now[lost[0]])})`);
+    }
+  }
+  await think(p, 300, 1000);
+  if (p.r.chance(0.6)) await closeEditor(p);
+  return outcome || "unexpected message";
+}
+
+/** What the server logged after a moment, to tell "someone else got there first" from a wrong answer. */
+async function changesSince(p, at) {
+  const { log } = await serverState(server.url, await tokenOf(p)).catch(() => ({ log: [] }));
+  return (log || []).filter((e) => e.at > at).length;
+}
+
+async function chooseCities(p) {
+  const s = await state(p);
+  if (s.locked && p.kind !== "admin") return "skipped: plan locked";
+  if (p.narrow && s.selected) await closeEditor(p);
+  const plan = await planOf(p);
+  const choice = p.r.chance(0.12) ? "__clear" : plan.alliances.some((a) => a.id === p.alliance) ? p.alliance : p.r.pick(plan.alliances).id;
+  const armed = await choose(p, "#paint", choice);
+  if (!armed) return "choosing cities not on offer";
+  let added = 0;
+  let removed = 0;
+  let refused = 0;
+  try {
+    const armedNow = await p.page.evaluate(() => ({ paint: window.__planner.ui.paint, chip: !document.getElementById("chip-assign").hidden, done: !document.getElementById("claim-done").hidden }));
+    if (!armedNow.paint) return "switched off by a lock";
+    if (!armedNow.chip) await anomaly(p, "choose cities", "nothing on screen says choosing is on");
+    if (!armedNow.done) await anomaly(p, "choose cities", "there is no Done button while choosing");
+    const taps = p.r.int(2, 5);
+    let again = "";
+    for (let i = 0; i < taps; i++) {
+      // Now and then tap the city just chosen a second time: that takes it off again.
+      const id = again || (await pickOnMap(p, "city"));
+      if (!id) break;
+      if (again) await sleep(750); // a second tap within 600 ms is read as a double tap and ignored
+      again = "";
+      const was = await p.page.evaluate((cid) => {
+        const c = window.__planner.store.plan.cities[cid] || {};
+        return { planned: c.planned || "", at: c.at || 0, n: Number(document.getElementById("toast").dataset.n) || 0 };
+      }, id);
+      const want = choice === "__clear" || was.planned === choice ? "" : choice;
+      if (choice === "__clear" && !was.planned) continue; // nothing to clear, and the app does nothing
+      await press(p, markerOf(p, id), { what: `${id} on the map`, center: true, scroll: false });
+      const result = await p.page
+        .waitForFunction(
+          ([cid, at0, n0]) => {
+            const { store, ui } = window.__planner;
+            const c = store.plan.cities[cid] || {};
+            const t = document.getElementById("toast");
+            if ((Number(t.dataset.n) || 0) > n0) return { said: t.textContent };
+            if ((c.at || 0) !== at0) return { planned: c.planned || "", at: c.at || 0 };
+            if (!ui.paint) return { off: true };
+            return false;
+          },
+          [id, was.at, was.n],
+          { timeout: 6000 },
+        )
+        .then((h) => h.jsonValue())
+        .catch(() => null);
+      if (!result) {
+        if ((await state(p)).status === "live") await anomaly(p, "choose cities", `${id}: tapped and nothing happened`);
+      } else if (result.off) {
+        break; // the plan was locked under them
+      } else if (result.said !== undefined) {
+        refused += 1;
+        if (!classify({ text: result.said })) await anomaly(p, "choose cities", `${id}: unexpected message "${result.said}"`);
+      } else {
+        if (result.planned !== want && (await changesSince(p, was.at)) < 2) {
+          await anomaly(p, "choose cities", `${id} was ${was.planned || "open"}, one tap for ${choice} left it ${result.planned || "open"}`);
+        }
+        if (result.planned === choice && choice !== "__clear") {
+          added += 1;
+          if (p.r.chance(0.25)) again = id;
+        } else removed += 1;
+      }
+      await think(p, 700, 1300);
+    }
+    const bar = await p.page.evaluate(() => {
+      const n = document.getElementById("claim-count");
+      const { store, ui } = window.__planner;
+      const a = store.plan.alliances.find((x) => x.id === ui.paint);
+      if (!a) return null;
+      const have = Object.entries(store.plan.cities).filter(([cid, c]) => cid !== "Capital" && c.planned === a.id).length;
+      return { shown: `${n.dataset.have}/${n.dataset.cap}`, want: `${have}/${[6, 7, 8].includes(a.cap) ? a.cap : 6}` };
+    });
+    if (bar && bar.shown !== bar.want) await anomaly(p, "choose cities", `the bar counts ${bar.shown}, this screen's plan says ${bar.want}`);
+  } finally {
+    const after = await state(p);
+    if (after.selected) await closeEditor(p).catch(() => {});
+    if (after.paint) {
+      // A lock or a passcode change can land right here: the app has then switched choosing
+      // off itself and the button is gone, so there is nothing left to do.
+      const done = p.page.locator("#claim-done");
+      if (p.r.chance(0.5) && (await done.isVisible().catch(() => false))) await press(p, "#claim-done", { what: "Done" }).catch(() => {});
+      if ((await state(p)).paint) await choose(p, "#paint", "");
+    }
+  }
+  return `added ${added}, took off ${removed}${refused ? `, refused ${refused}` : ""}`;
+}
+
+async function cityCap(p, retried = false) {
+  const s = await state(p);
+  if (s.locked && p.kind !== "admin") return "skipped: plan locked";
+  if (p.narrow && s.selected) await closeEditor(p);
+  const cap = p.r.pick([6, 7, 7, 8, 8]);
+  const target = await p.page.evaluate(() => {
+    const { store, ui } = window.__planner;
+    const id = ui.paint && ui.paint !== "__clear" ? ui.paint : store.session.alliance;
+    const a = store.plan.alliances.find((x) => x.id === id);
+    return a ? { id: a.id, tag: a.tag, cap: [6, 7, 8].includes(a.cap) ? a.cap : 6, label: document.getElementById("cap-label").textContent } : null;
+  });
+  if (!target) {
+    // An admin has no alliance of their own: they pick one in the list first.
+    const plan = await planOf(p);
+    if (retried || !plan.alliances.length || !(await choose(p, "#paint", p.r.pick(plan.alliances).id))) return "no alliance to set a cap for";
+    try {
+      return await cityCap(p, true);
+    } finally {
+      if ((await state(p)).paint) await choose(p, "#paint", "");
+    }
+  }
+  if (!target.label.includes(target.tag)) await anomaly(p, "city cap", `the cap is labelled "${target.label}", it is ${target.tag}'s`);
+  const button = `#cap-choice [data-cap="${cap}"]`;
+  if (await p.page.locator(button).isDisabled().catch(() => true)) return "city cap not on offer";
+  const before = await toastCount(p);
+  await press(p, button, { what: `city cap ${cap}` });
+  const toast = await nextToast(p, before);
+  const outcome = classify(toast);
+  if (!outcome) {
+    if ((await state(p)).status === "live") await anomaly(p, "city cap", `setting ${target.tag}'s cap to ${cap} said "${toast?.text || "nothing"}"`);
+    return "unexpected message";
+  }
+  if (outcome === "city cap saved") {
+    const pressed = await p.page
+      .waitForFunction((sel) => document.querySelector(sel)?.getAttribute("aria-pressed") === "true", button, { timeout: 4000 })
+      .then(() => true)
+      .catch(() => false);
+    // Someone else can set the same alliance's cap a moment later; only a lone change must show.
+    if (!pressed && (await changesSince(p, Date.now() - 6000)) < 2) await anomaly(p, "city cap", `${cap} was saved for ${target.tag} but the button is not lit`);
+  }
+  return `${target.tag} cap ${cap}: ${outcome}`;
+}
+
+async function editHub(p) {
+  const id = await pickOnMap(p, "hub");
+  if (!id) return "no trade hub on screen";
+  if (!(await openOnMap(p, id))) return "the map changed under the finger";
+  const disabled = await p.page.evaluate(() => document.getElementById("hub-fields").disabled);
+  if (disabled) {
+    await think(p, 300, 900);
+    await closeEditor(p);
+    return "read-only";
+  }
+  const removed = "the hub was taken off the map meanwhile";
+  const plan = await planOf(p);
+  const ids = plan.alliances.map((a) => a.id);
+  const holder = p.r.chance(0.2) ? "" : ids.includes(p.alliance) ? p.alliance : p.r.pick(ids);
+  // The plan can be locked at any moment: mid-word, or between the last key and Save.
+  const lockedOut = async () => {
+    if (!(await p.page.evaluate(() => document.getElementById("hub-fields").disabled))) return false;
+    await closeEditor(p);
+    return true;
+  };
+  const before = await toastCount(p);
+  const reached = Date.now();
+  try {
+    await choose(p, "#hub-holder", holder);
+    if (p.r.chance(0.5)) await typeInto(p, "#hub-coords", `X:${p.r.int(1, 999)} Y:${p.r.int(1, 999)}`);
+    if (p.r.chance(0.4)) await typeInto(p, "#hub-notes", `${p.name}: ${p.r.pick(NOTES)}`);
+    if (await hubGone(p, id)) return removed;
+    if (await lockedOut()) return "went read-only while typing";
+    await press(p, "#save-hub", { what: "Save hub" });
+  } catch (err) {
+    if (await hubGone(p, id)) return removed;
+    if (await lockedOut()) return "went read-only while typing";
+    throw err;
+  }
+  const toast = await nextToast(p, before);
+  const outcome = classify(toast);
+  if (await hubGone(p, id)) return removed;
+  if (!toast) {
+    const s = await state(p);
+    if (s.status !== "live") return `no answer while ${s.status}`;
+    if (await lockedOut()) return "went read-only while typing";
+    if (await formFlipped(p, Date.now() - reached + 2000)) {
+      await closeEditor(p);
+      return "went read-only while typing";
+    }
+    throw new Error(`${id}: pressed Save hub and nothing happened`);
+  }
+  if (!outcome) await anomaly(p, "edit hub", `${id}: unexpected message "${toast.text}"`);
+  await think(p, 200, 800);
+  await closeEditor(p);
+  return outcome || "unexpected message";
+}
+
+async function filters(p) {
+  const s = await state(p);
+  if (p.narrow && s.selected) await closeEditor(p);
+  const plan = await planOf(p);
+  await toolbar(p, true);
+  const changed = [];
+  try {
+    const pickFilter = p.r.pick(["alliance", "level", "status", "color"]);
+    if (pickFilter === "alliance" && (await choose(p, "#filter-alliance", p.r.chance(0.2) ? "__none" : p.r.pick(plan.alliances).id))) changed.push("#filter-alliance");
+    if (pickFilter === "level" && (await choose(p, "#filter-level", String(p.r.int(1, 7))))) changed.push("#filter-level");
+    if (pickFilter === "status" && (await choose(p, "#filter-status", p.r.pick(STATUSES)))) changed.push("#filter-status");
+    if (pickFilter === "color" && (await choose(p, "#color-by", "owner"))) changed.push("#color-by");
+    // The map must dim exactly the cities the filter leaves out.
+    const seen = await p.page.evaluate(async () => {
+      const core = await import("/core.js");
+      const { store, ui } = window.__planner;
+      let want = 0;
+      for (const c of core.CITIES) {
+        const r = core.cityOf(store.plan, c.id);
+        const shown = ui.colorBy === "owner" ? r.owner : r.planned;
+        const f = ui.filters;
+        if (f.alliance === "__none" ? shown : f.alliance && shown !== f.alliance) continue;
+        if (f.level && String(c.level) !== f.level) continue;
+        if (f.status && r.status !== f.status) continue;
+        want += 1;
+      }
+      return { want, got: document.querySelectorAll(".marker:not(.dim)").length };
+    });
+    if (seen.want !== seen.got) await anomaly(p, "filters", `the filter should leave ${seen.want} cities lit, the map shows ${seen.got}`);
+    await think(p, 600, 2000);
+    for (const layer of ["labels", "hubs", "routes"]) {
+      if (!p.r.chance(0.35)) continue;
+      await press(p, `#toggle-${layer}`, { what: `the ${layer} switch` });
+      const off = await p.page.evaluate((name) => document.getElementById("map").classList.contains(`no-${name}`), layer);
+      if (!off) await anomaly(p, "filters", `switching ${layer} off did not hide them`);
+      await think(p, 300, 900);
+      await press(p, `#toggle-${layer}`, { what: `the ${layer} switch` });
+    }
+  } finally {
+    for (const sel of changed) await p.page.selectOption(sel, sel === "#color-by" ? "planned" : "").catch(() => {});
+    await toolbar(p, false).catch(() => {});
+  }
+  return "filtered";
+}
+
+async function zoom(p) {
+  const s = await state(p);
+  if (p.narrow && s.selected) await closeEditor(p);
+  await showMap(p);
+  const box = await p.page.locator("#map-stage").boundingBox();
+  const vp = p.page.viewportSize();
+  const top = Math.max(box.y, 0) + 20;
+  const bottom = Math.min(box.y + box.height, vp.height) - 20;
+  if (bottom - top < 80) return "map not on screen";
+  const center = { x: box.x + box.width * (0.35 + p.r.next() * 0.3), y: top + (bottom - top) * (0.35 + p.r.next() * 0.3) };
+  const openBefore = (await state(p)).selected;
+  if (p.touch) {
+    await sleep(Math.max(0, 420 - (Date.now() - p.lastTouch)));
+    await pinch(p.page, p.cdp, center, 70, p.r.int(170, 260));
+    p.lastTouch = Date.now();
+    const w = (await state(p)).viewW;
+    if (!(w < 990)) await anomaly(p, "zoom", `a two-finger pinch did not zoom the map (view width ${w})`);
+    await think(p, 400, 1000);
+    await p.cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: center.x, y: center.y, id: 1 }] });
+    for (let i = 1; i <= 6; i++) {
+      await p.cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: center.x - i * 9, y: center.y - i * 5, id: 1 }] });
+      await sleep(16);
+    }
+    await p.cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    p.lastTouch = Date.now();
+    if ((await state(p)).selected !== openBefore) await anomaly(p, "zoom", "dragging the map opened a city by accident");
+  } else {
+    const clicks = p.r.int(1, 3);
+    for (let i = 0; i < clicks; i++) await press(p, "#zoom-in", { what: "zoom in" });
+    const w = (await state(p)).viewW;
+    if (!(w < 990)) await anomaly(p, "zoom", `the + button did not zoom the map (view width ${w})`);
+    await p.page.mouse.move(center.x, center.y, { steps: 4 });
+    await p.page.mouse.down();
+    await p.page.mouse.move(center.x - 90, center.y - 50, { steps: 8 });
+    await p.page.mouse.up();
+    if ((await state(p)).selected !== openBefore) await anomaly(p, "zoom", "dragging the map opened a city by accident");
+    if (p.r.chance(0.5)) {
+      await p.page.keyboard.down("Control");
+      await p.page.mouse.wheel(0, -160);
+      await p.page.keyboard.up("Control");
+    }
+  }
+  await think(p, 500, 1500);
+  if (p.r.chance(0.4)) {
+    // People read a city while zoomed in.
+    const ids = await tappable(p.page, "city");
+    if (ids.length && (await openOnMap(p, p.r.pick(ids)))) {
+      await think(p, 400, 1200);
+      await closeEditor(p);
+      await showMap(p);
+    }
+  }
+  await press(p, "#zoom-reset", { what: "Fit" });
+  await sleep(120);
+  const w = (await state(p)).viewW;
+  if (w !== 1000) await anomaly(p, "zoom", `Fit did not show the whole map again (view width ${w})`);
+  return "zoomed";
+}
+
+async function whoIsOnline(p) {
+  const s = await state(p);
+  if (p.narrow && s.selected) await closeEditor(p);
+  await p.page.evaluate(() => window.scrollTo(0, 0));
+  if (await p.page.locator("#presence-button").isHidden()) return "no online counter yet";
+  await press(p, "#presence-button", { what: "the online counter" });
+  await p.page.waitForSelector("#presence-dialog[open]", { timeout: 4000 });
+  const rows = await p.page.locator("#presence-list li").count();
+  if (!rows) await anomaly(p, "who is online", "the list of people online is empty");
+  await think(p, 600, 1800);
+  await press(p, "#presence-dialog [data-close]", { what: "close" });
+  return "checked";
+}
+
+async function signOutAndIn(p) {
+  const s = await state(p);
+  if (p.narrow && s.selected) await closeEditor(p);
+  await p.page.evaluate(() => window.scrollTo(0, 0));
+  await press(p, "#account-button", { what: "the account button" });
+  await p.page.waitForSelector("#account-dialog[open]", { timeout: 4000 });
+  await think(p, 300, 800);
+  await press(p, "#sign-out", { what: "Sign out" });
+  await p.page.waitForFunction(() => window.__planner.store.session.role === "guest", null, { timeout: 6000 });
+  p.signedOutOnPurpose = true;
+  await think(p, 800, 2500);
+  return "signed out";
+}
+
+async function loseSignal(p) {
+  const canEdit = ["editor", "admin"].includes((await state(p)).role);
+  let typed = "";
+  let id = "";
+  p.offline = true;
+  await p.ctx.setOffline(true);
+  try {
+    await p.page.waitForFunction(() => window.__planner.store.status.state === "offline", null, { timeout: 12000 }).catch(async () => {
+      await anomaly(p, "lose signal", "the page never noticed it was offline");
+    });
+    if (canEdit && p.r.chance(0.7)) {
+      id = await pickOnMap(p, "city");
+      if (id && (await openOnMap(p, id))) {
+        if (!(await cityForm(p)).disabled) {
+          typed = `${p.name}: typed with no signal #${p.r.int(1, 999)}`;
+          await typeInto(p, "#city-notes", typed);
+          const before = await toastCount(p);
+          await press(p, "#save-city", { what: "Save city" });
+          const toast = await nextToast(p, before);
+          if (!toast || !/No connection/.test(toast.text)) await anomaly(p, "lose signal", `saving offline said "${toast?.text || "nothing"}" instead of explaining there is no connection`);
+          if ((await p.page.inputValue("#city-notes")) !== typed) await anomaly(p, "lose signal", "the failed save threw away what was typed");
+        } else typed = "";
+      }
+    }
+    await think(p, 1500, 4500);
+  } finally {
+    await p.ctx.setOffline(false);
+    p.offline = false;
+  }
+  const back = await p.page
+    .waitForFunction(() => ["live", "locked"].includes(window.__planner.store.status.state), null, { timeout: 25000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!back) await anomaly(p, "lose signal", `did not reconnect after the signal came back (status ${(await state(p)).status})`);
+  if (typed && back) {
+    const form = await cityForm(p);
+    if (form.id === id && !form.disabled) {
+      const before = await toastCount(p);
+      await press(p, "#save-city", { what: "Save city" });
+      const toast = await nextToast(p, before);
+      if (toast && !classify(toast)) await anomaly(p, "lose signal", `retrying the save said "${toast.text}"`);
+    }
+  }
+  if ((await state(p)).selected) await closeEditor(p);
+  return typed ? "lost signal while editing" : "lost signal";
+}
+
+async function reload(p) {
+  await collectLatency(p);
+  const before = await state(p);
+  const epoch = board.epoch;
+  await p.page.reload({ waitUntil: "load" });
+  await p.page.waitForFunction(() => window.__planner && window.__planner.store.status.state !== "loading", null, { timeout: 20000 });
+  const after = await state(p);
+  if (before.role !== "guest" && after.role !== before.role && epoch === board.epoch && board.epoch === p.epochSeen) {
+    await anomaly(p, "reload", `reloading the page lost the session (was ${before.role}, now ${after.role})`);
+  }
+  return "reloaded";
+}
+
+async function saveImage(p) {
+  const s = await state(p);
+  if (p.narrow && s.selected) await closeEditor(p);
+  await toolbar(p, true);
+  try {
+    const [download] = await Promise.all([p.page.waitForEvent("download", { timeout: 20000 }), press(p, "#export-png", { what: "Save image" })]);
+    const file = path.join(OUT, `sim-image-${p.name}.png`);
+    await download.saveAs(file);
+    const bytes = readFileSync(file);
+    if (bytes.subarray(1, 4).toString() !== "PNG" || bytes.length < 50000) await anomaly(p, "save image", `the saved image is not a usable PNG (${bytes.length} bytes)`);
+  } finally {
+    await toolbar(p, false).catch(() => {});
+  }
+  return "saved an image";
+}
+
+async function wrongPasscode(p) {
+  const s = await state(p);
+  if (s.role !== "guest" || s.blocked) return "skipped";
+  if (board.wrong.filter((t) => Date.now() - t < 600000).length >= 2) return "skipped";
+  board.wrong.push(Date.now());
+  if (p.narrow && s.selected) await closeEditor(p);
+  await p.page.evaluate(() => window.scrollTo(0, 0));
+  await press(p, "#account-button", { what: "the sign-in button" });
+  await p.page.waitForSelector("#login-dialog[open]", { timeout: 4000 });
+  await typeInto(p, "#login-name", p.name);
+  await typeInto(p, "#login-code", p.r.pick(["letmein", "277277", "password"]));
+  await press(p, "#login-submit", { what: "Sign in" });
+  await p.page.waitForSelector("#login-error:not([hidden])", { timeout: 6000 });
+  const text = await p.page.textContent("#login-error");
+  if (!/not right/.test(text)) await anomaly(p, "wrong passcode", `a wrong passcode answered "${text}"`);
+  if ((await state(p)).role !== "guest") await anomaly(p, "wrong passcode", "a wrong passcode signed someone in");
+  await think(p, 400, 1000);
+  await press(p, "#login-dialog [data-close]", { what: "close" });
+  return "refused as it should be";
+}
+
+// ------------------------------------------------------- admin actions
+
+async function openAdminPanel(p) {
+  if ((await state(p)).selected && p.narrow) await closeEditor(p);
+  await toolbar(p, true);
+  await press(p, "#open-admin", { what: "Admin" });
+  await p.page.waitForSelector("#admin-dialog[open]", { timeout: 4000 });
+  await p.page.waitForFunction(() => document.getElementById("admin-edit-code").value !== "", null, { timeout: 5000 });
+}
+const closeAdminPanel = async (p) => {
+  if ((await state(p)).dialogs.includes("admin-dialog")) await press(p, "#admin-dialog [data-close]", { what: "close" });
+};
+
+async function setPlanLock(p, on) {
+  await openAdminPanel(p);
+  if ((await p.page.isChecked("#admin-locked")) !== on) await press(p, "#admin-locked", { what: "the lock tick box" });
+  const before = await toastCount(p);
+  await press(p, "#save-meta", { what: "Save plan settings" });
+  const toast = await nextToast(p, before);
+  if (!toast || !/Plan settings saved/.test(toast.text)) await anomaly(p, "lock plan", `saving plan settings said "${toast?.text || "nothing"}"`);
+  await closeAdminPanel(p);
+}
+
+async function lockPlan(p) {
+  try {
+    await setPlanLock(p, true);
+    await think(p, 3500, 8000); // leaders run into the lock meanwhile
+    await setPlanLock(p, false);
+  } finally {
+    // Never leave the plan locked, whatever went wrong above.
+    const locked = (await serverState(server.url, await tokenOf(p)))?.plan?.meta?.locked;
+    if (locked) {
+      await api(server.url, "/api/op", { method: "POST", token: await tokenOf(p), body: { op: { t: "meta", patch: { locked: false } } } });
+      await anomaly(p, "lock plan", "the plan was still locked after the admin unlocked it");
+    }
+  }
+  return "locked, then unlocked";
+}
+
+async function roster(p) {
+  await press(p, "#manage-alliances", { what: "Manage alliances" });
+  await p.page.waitForSelector("#alliance-dialog[open]", { timeout: 4000 });
+  let did = "";
+  try {
+    const plan = await planOf(p);
+    const what = p.r.weighted([
+      [3, "colour"],
+      [3, "power"],
+      [2, "corner"],
+      [3, "add"],
+      [p.temp.length ? 4 : 0, "remove"],
+    ]);
+    const row = (id) => `.alliance-item[data-alliance="${id}"]`;
+    const waitFor = (fn, arg) => p.page.waitForFunction(fn, arg, { timeout: 6000 });
+    if (what === "colour") {
+      const a = p.r.pick(plan.alliances.filter((x) => x.id !== "stry")); // Starry stays royal navy blue
+      const hex = `#${[0, 0, 0].map(() => p.r.int(40, 230).toString(16).padStart(2, "0")).join("")}`;
+      await p.page.locator(`${row(a.id)} input[type="color"]`).fill(hex);
+      await waitFor(([id, c]) => window.__planner.store.plan.alliances.find((x) => x.id === id)?.color === c, [a.id, hex]);
+      did = "recoloured an alliance";
+    } else if (what === "power") {
+      const a = p.r.pick(plan.alliances);
+      const power = p.r.int(10_000, 40_000) * 1_000_000;
+      const input = p.page.locator(`${row(a.id)} .alliance-row2 input`);
+      await press(p, input, { what: "the power box" });
+      await input.fill("");
+      await input.pressSequentially(power.toLocaleString("en-US"), { delay: 12 });
+      await p.page.keyboard.press("Tab");
+      await waitFor(([id, n]) => window.__planner.store.plan.alliances.find((x) => x.id === id)?.power === n, [a.id, power]);
+      did = "updated power";
+    } else if (what === "corner") {
+      // Hand one starting corner to another alliance, then give it back.
+      const holder = p.r.pick(plan.alliances.filter((x) => x.corner));
+      const other = p.r.pick(plan.alliances.filter((x) => !x.corner));
+      if (holder && other) {
+        await p.page.selectOption(`${row(other.id)} select`, holder.corner);
+        await waitFor(([id, c]) => window.__planner.store.plan.alliances.find((x) => x.id === id)?.corner === c, [other.id, holder.corner]);
+        if ((await p.page.inputValue(`${row(holder.id)} select`)) !== "") await anomaly(p, "roster", `${holder.tag}'s row still shows the corner it just lost`);
+        await think(p, 1500, 4000);
+        await p.page.selectOption(`${row(holder.id)} select`, holder.corner);
+        await waitFor(([id, c]) => window.__planner.store.plan.alliances.find((x) => x.id === id)?.corner === c, [holder.id, holder.corner]);
+        did = "moved a starting corner and back";
+      } else did = "no corner to move";
+    } else if (what === "add") {
+      if (plan.alliances.length >= 12) did = "roster long enough";
+      else {
+        const tag = `T${p.r.int(100, 999)}`;
+        await typeInto(p, "#new-tag", tag);
+        await typeInto(p, "#new-name", `Temp squad ${tag}`);
+        await press(p, '#alliance-add button[type="submit"]', { what: "Add alliance" });
+        await waitFor((t) => window.__planner.store.plan.alliances.some((x) => x.tag === t), tag);
+        const id = await p.page.evaluate((t) => window.__planner.store.plan.alliances.find((x) => x.tag === t).id, tag);
+        if (!(await p.page.locator(row(id)).count())) await anomaly(p, "roster", `the new alliance ${tag} has no row in the dialog`);
+        p.temp.push(id);
+        did = "added an alliance";
+      }
+    } else if (what === "remove") {
+      const id = p.temp.shift();
+      if (await p.page.locator(row(id)).count()) {
+        await press(p, `${row(id)} button`, { what: "Remove" });
+        await p.page.waitForSelector("#confirm-dialog[open]", { timeout: 4000 });
+        await think(p, 300, 900);
+        await press(p, "#confirm-yes", { what: "Remove (confirm)" });
+        await waitFor((aid) => !window.__planner.store.plan.alliances.some((x) => x.id === aid), id);
+        await sleep(150);
+        if (await p.page.locator(row(id)).count()) await anomaly(p, "roster", "the removed alliance still has a row in the dialog");
+        const left = await p.page.evaluate((aid) => {
+          const plan = window.__planner.store.plan;
+          return Object.entries(plan.cities).filter(([, c]) => [c.owner, c.planned, c.backup].includes(aid)).length + Object.values(plan.hubs).filter((hub) => hub.holder === aid).length;
+        }, id);
+        if (left) await anomaly(p, "roster", `${left} records still point at the removed alliance`);
+        did = "removed an alliance";
+      } else did = "alliance already gone";
+    }
+    await think(p, 300, 1000);
+  } finally {
+    const s = await state(p);
+    if (s.dialogs.includes("confirm-dialog")) await p.page.keyboard.press("Escape");
+    if (s.dialogs.includes("alliance-dialog")) await press(p, "#alliance-dialog > .dialog-head [data-close]", { what: "close" }).catch(() => p.page.keyboard.press("Escape"));
+  }
+  return did;
+}
+
+async function drag(p, id, dx, dy) {
+  const box = await markerOf(p, id).boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await p.page.mouse.move(x, y, { steps: 4 });
+  await p.page.mouse.down();
+  await p.page.mouse.move(x + dx, y + dy, { steps: p.r.int(6, 14) });
+  await sleep(60);
+  await p.page.mouse.up();
+}
+
+async function moveThings(p) {
+  await openAdminPanel(p);
+  if (p.r.chance(0.12)) {
+    await press(p, "#reset-layout", { what: "Restore standard positions" });
+    await p.page.waitForSelector("#confirm-dialog[open]", { timeout: 4000 });
+    const before = await toastCount(p);
+    await press(p, "#confirm-yes", { what: "Restore (confirm)" });
+    await nextToast(p, before);
+    await closeAdminPanel(p);
+    const left = await p.page.evaluate(() => Object.keys(window.__planner.store.plan.layout).length);
+    if (left) await anomaly(p, "move", `${left} cities are still moved after restoring standard positions`);
+    return "restored standard positions";
+  }
+  await press(p, "#toggle-move", { what: "Move cities and hubs" });
+  await p.page.waitForSelector("#map-mode:not([hidden])", { timeout: 4000 });
+  let moved = 0;
+  try {
+    for (const kind of ["city", "hub"]) {
+      if (kind === "hub" && p.r.chance(0.4)) continue;
+      const id = await pickOnMap(p, kind);
+      if (!id) continue;
+      const read = () => p.page.evaluate((mid) => JSON.stringify(window.__planner.store.plan.layout[mid] || { x: window.__planner.store.plan.hubs[mid]?.x, y: window.__planner.store.plan.hubs[mid]?.y }), id);
+      const was = await read();
+      const openBefore = (await state(p)).selected;
+      await drag(p, id, p.r.pick([-1, 1]) * p.r.int(14, 34), p.r.pick([-1, 1]) * p.r.int(12, 28));
+      const changed = await p.page
+        .waitForFunction(([mid, old]) => JSON.stringify(window.__planner.store.plan.layout[mid] || { x: window.__planner.store.plan.hubs[mid]?.x, y: window.__planner.store.plan.hubs[mid]?.y }) !== old, [id, was], { timeout: 6000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!changed) await anomaly(p, "move", `dragging ${id} did not move it`);
+      else moved += 1;
+      if ((await state(p)).selected !== openBefore) await anomaly(p, "move", `dragging ${id} opened a record`);
+      await think(p, 400, 1200);
+    }
+  } finally {
+    if ((await state(p)).move) await press(p, "#move-done", { what: "Done" });
+  }
+  if ((await state(p)).move) await anomaly(p, "move", "Done did not leave move mode");
+  return `moved ${moved}`;
+}
+
+/** The admin keeps the list of hubs: adds one where the game shows it, sets its level, takes one off. */
+async function manageHubs(p) {
+  const hubs = hubsOf(await planOf(p));
+  const what = hubs.length < 3 ? "add" : hubs.length >= 9 ? p.r.pick(["level", "remove"]) : p.r.pick(["add", "add", "level", "level", "remove"]);
+  if (what === "add") {
+    await openAdminPanel(p);
+    await press(p, "#toggle-move", { what: "Move cities and hubs" });
+    await p.page.waitForSelector("#map-mode:not([hidden])", { timeout: 4000 });
+    try {
+      const before = await toastCount(p);
+      await press(p, "#add-hub", { what: "Add hub" });
+      const toast = await nextToast(p, before);
+      const id = toast?.text.match(/^Added trade hub (H\d+)\./)?.[1];
+      if (!id) {
+        await anomaly(p, "hubs", `adding a hub said "${toast?.text || "nothing"}"`);
+        return "could not add a hub";
+      }
+      if (hubs.some((hub) => hub.id === id)) await anomaly(p, "hubs", `the new hub took the name of ${id}, which is already on the map`);
+      const drawn = await p.page
+        .waitForSelector(`.hub[data-id="${id}"]`, { timeout: 3000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!drawn) await anomaly(p, "hubs", `${id} was added but is not drawn on the map`);
+      // Drag it to where the game shows it, when nothing is lying on top of it.
+      if (drawn && p.r.chance(0.75) && (await tappable(p.page, "hub")).includes(id)) {
+        await think(p, 300, 900);
+        const read = () => p.page.evaluate((hid) => JSON.stringify([window.__planner.store.plan.hubs[hid]?.x, window.__planner.store.plan.hubs[hid]?.y]), id);
+        const was = await read();
+        await drag(p, id, p.r.pick([-1, 1]) * p.r.int(20, 60), p.r.pick([-1, 1]) * p.r.int(16, 44));
+        const changed = await p.page
+          .waitForFunction(([hid, old]) => JSON.stringify([window.__planner.store.plan.hubs[hid]?.x, window.__planner.store.plan.hubs[hid]?.y]) !== old, [id, was], { timeout: 6000 })
+          .then(() => true)
+          .catch(() => false);
+        if (!changed) await anomaly(p, "hubs", `dragging the new hub ${id} did not move it`);
+      }
+      return `added ${id}`;
+    } finally {
+      if ((await state(p)).move) await press(p, "#move-done", { what: "Done" });
+    }
+  }
+  const id = await pickOnMap(p, "hub");
+  if (!id) return "no trade hub on screen";
+  if (!(await openOnMap(p, id))) return "the map changed under the finger";
+  if (what === "level") {
+    const level = String(p.r.int(0, 3));
+    if (!(await choose(p, "#hub-level-select", level))) {
+      await anomaly(p, "hubs", `${id}: the admin is not offered the level`);
+      await closeEditor(p);
+      return "no level field";
+    }
+    const before = await toastCount(p);
+    await press(p, "#save-hub", { what: "Save hub" });
+    const toast = await nextToast(p, before);
+    const outcome = classify(toast);
+    if (!outcome) await anomaly(p, "hubs", `${id}: setting the level said "${toast?.text || "nothing"}"`);
+    else if (outcome === "saved") {
+      const shown = await p.page.evaluate((hid) => document.querySelector(`.hub[data-id="${hid}"] text`)?.textContent, id);
+      if (shown !== (level === "0" ? "?" : level)) await anomaly(p, "hubs", `${id} was set to level ${level} but the map shows "${shown}"`);
+    }
+    await closeEditor(p);
+    return `set ${id} to level ${level}`;
+  }
+  await press(p, "#remove-hub", { what: "Remove hub" });
+  await p.page.waitForSelector("#confirm-dialog[open]", { timeout: 4000 });
+  await think(p, 300, 900);
+  const before = await toastCount(p);
+  await press(p, "#confirm-yes", { what: "Remove hub (confirm)" });
+  const toast = await nextToast(p, before);
+  if (!toast || !/^Removed trade hub/.test(toast.text)) await anomaly(p, "hubs", `removing ${id} said "${toast?.text || "nothing"}"`);
+  const left = await p.page.evaluate((hid) => ({ open: window.__planner.ui.selected, drawn: document.querySelectorAll(`.hub[data-id="${hid}"]`).length, kept: !!window.__planner.store.plan.hubs[hid] }), id);
+  if (left.open === id) await anomaly(p, "hubs", `the record of ${id} is still open after removing it`);
+  if (left.drawn || left.kept) await anomaly(p, "hubs", `${id} is still on the map after removing it`);
+  return `removed ${id}`;
+}
+
+async function draft(p) {
+  await openAdminPanel(p);
+  const before = await toastCount(p);
+  await press(p, "#draft-corners", { what: "Draft a split" });
+  const dialog = await p.page
+    .waitForSelector("#confirm-dialog[open]", { timeout: 1500 })
+    .then(() => true)
+    .catch(() => false);
+  if (!dialog) {
+    const toast = await nextToast(p, before, 3000);
+    await closeAdminPanel(p);
+    if (!toast || !/Nothing to draft/.test(toast.text)) await anomaly(p, "draft", `drafting neither asked for confirmation nor explained (${toast?.text || "no message"})`);
+    return "nothing left to draft";
+  }
+  await think(p, 400, 1200);
+  await press(p, "#confirm-yes", { what: "Draft it" });
+  const toast = await nextToast(p, before);
+  if (toast && classify(toast) === "refused: city cap") return "refused: someone filled an alliance meanwhile";
+  if (!toast || !/^Drafted \d+ cities/.test(toast.text)) await anomaly(p, "draft", `drafting said "${toast?.text || "nothing"}"`);
+  return "drafted a split";
+}
+
+async function exportImport(p) {
+  await toolbar(p, true);
+  const [download] = await Promise.all([p.page.waitForEvent("download", { timeout: 10000 }), press(p, "#export-json", { what: "Export plan" })]);
+  const file = path.join(OUT, "sim-export.json");
+  await download.saveAs(file);
+  const data = JSON.parse(readFileSync(file, "utf8"));
+  if (data.state !== 277 || !Array.isArray(data.alliances) || typeof data.cities !== "object") await anomaly(p, "export", "the exported file is not a state 277 plan");
+  if (!p.r.chance(0.5)) return "exported";
+  await think(p, 800, 2500);
+  await openAdminPanel(p);
+  await p.page.setInputFiles("#import-file", file);
+  await p.page.waitForSelector("#confirm-dialog[open]", { timeout: 4000 });
+  const before = await toastCount(p);
+  await press(p, "#confirm-yes", { what: "Replace plan" });
+  const toast = await nextToast(p, before);
+  if (!toast || !/Plan imported/.test(toast.text)) await anomaly(p, "import", `importing said "${toast?.text || "nothing"}"`);
+  // The file is what the plan must now be (the roster, every record, every position).
+  const now = await planOf(p);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  if (!same(now.alliances.map((a) => a.id), data.alliances.map((a) => a.id))) await anomaly(p, "import", "the roster after import differs from the file");
+  for (const [id, c] of Object.entries(data.cities)) {
+    const got = cityOf(now, id);
+    const bad = ["owner", "planned", "backup", "status", "priority", "date", "notes", "coords", "locked"].filter((k) => (c[k] ?? cityOf({ cities: {} }, id)[k]) !== got[k]);
+    if (bad.length && now.cities[id]?.by === undefined) {
+      await anomaly(p, "import", `${id} after import differs from the file in ${bad.join(", ")}`);
+      break;
+    }
+  }
+  return "exported and imported";
+}
+
+async function clearEverything(p) {
+  await openAdminPanel(p);
+  await press(p, "#reset-plan", { what: "Clear every assignment" });
+  await p.page.waitForSelector("#confirm-dialog[open]", { timeout: 4000 });
+  await think(p, 500, 1200);
+  const before = await toastCount(p);
+  await press(p, "#confirm-yes", { what: "Clear everything" });
+  const toast = await nextToast(p, before);
+  if (!toast || !/Every assignment cleared/.test(toast.text)) await anomaly(p, "clear", `clearing said "${toast?.text || "nothing"}"`);
+  return "cleared the plan";
+}
+
+const codeChangeAllowed = () => Date.now() - board.lastCodeChange > 150000 / opt.speed && board.wrong.filter((t) => Date.now() - t < 600000).length < 3;
+
+async function newLeaderPasscode(p) {
+  if (!codeChangeAllowed()) return "skipped: too soon";
+  await openAdminPanel(p);
+  const old = await p.page.inputValue("#admin-edit-code");
+  board.epoch += 1;
+  p.epochSeen = board.epoch;
+  board.lastCodeChange = Date.now();
+  await press(p, "#new-edit-code", { what: "Generate a new leader passcode" });
+  await p.page.waitForFunction((o) => document.getElementById("admin-edit-code").value !== o, old, { timeout: 6000 });
+  board.editCode = await p.page.inputValue("#admin-edit-code");
+  await sleep(400);
+  if ((await state(p)).role !== "admin") await anomaly(p, "passcode", "changing the leader passcode signed the admin out too");
+  const check = await api(server.url, "/api/login", { method: "POST", body: { name: "probe", code: old } });
+  if (check.status !== 403) await anomaly(p, "passcode", `the old leader passcode still answers ${check.status}`);
+  else board.wrong.push(Date.now());
+  await closeAdminPanel(p);
+  return "issued a new leader passcode";
+}
+
+async function privateForAWhile(p) {
+  if (!codeChangeAllowed()) return "skipped: too soon";
+  const setViewCode = async (code) => {
+    await openAdminPanel(p);
+    board.epoch += 1;
+    p.epochSeen = board.epoch;
+    board.lastCodeChange = Date.now();
+    if (code) await typeInto(p, "#admin-view-code", code);
+    else await p.page.fill("#admin-view-code", "");
+    const before = await toastCount(p);
+    await press(p, "#save-codes", { what: "Save passcodes" });
+    const toast = await nextToast(p, before);
+    if (!toast || !/Passcodes saved/.test(toast.text)) await anomaly(p, "private plan", `saving passcodes said "${toast?.text || "nothing"}" (${await p.page.textContent("#admin-error")})`);
+    board.viewCode = code;
+    await closeAdminPanel(p);
+  };
+  try {
+    await setViewCode(`view-${p.r.int(1000, 9999)}`);
+    const open = await api(server.url, "/api/state");
+    if (open.status !== 401) await anomaly(p, "private plan", `the plan is still served without a passcode (${open.status})`);
+    await think(p, 6000, 11000);
+    // Anyone without the passcode must be looking at the lock by now.
+    for (const other of people) {
+      if (other.kind !== "guest" || other.offline) continue;
+      const s = await state(other).catch(() => null);
+      if (s && s.role === "guest" && !s.blocked) await anomaly(other, "private plan", "a guest can still see a plan that needs a passcode");
+    }
+    await setViewCode("");
+  } finally {
+    if (board.viewCode) {
+      await api(server.url, "/api/admin", { method: "POST", token: await tokenOf(p), body: { viewCode: "" } });
+      board.viewCode = "";
+      await anomaly(p, "private plan", "the viewing passcode could not be removed through the page");
+    }
+  }
+  const open = await api(server.url, "/api/state");
+  if (open.status !== 200) await anomaly(p, "private plan", `the plan is not open again after removing the viewing passcode (${open.status})`);
+  return "made the plan private, then open again";
+}
+
+async function notice(p) {
+  await openAdminPanel(p);
+  const text = p.r.chance(0.3) ? "" : p.r.pick(["War starts Saturday 14:00 server time.", "Capital push is week 3: do not hit early.", "Trade hub rota in the pinned message."]);
+  if (text) await typeInto(p, "#admin-note", text);
+  else await p.page.fill("#admin-note", "");
+  const before = await toastCount(p);
+  await press(p, "#save-meta", { what: "Save plan settings" });
+  const toast = await nextToast(p, before);
+  if (!toast || !/Plan settings saved/.test(toast.text)) await anomaly(p, "notice", `saving the notice said "${toast?.text || "nothing"}"`);
+  await closeAdminPanel(p);
+  await p.page.evaluate(() => window.scrollTo(0, 0));
+  await press(p, "#ticker", { what: "the status strip" });
+  await p.page.waitForSelector("#status-dialog[open]", { timeout: 4000 });
+  const shown = await p.page.textContent("#status-list");
+  if (text ? !shown.includes(text) : shown.includes("Notice")) await anomaly(p, "notice", "the status strip does not show the notice as it was saved");
+  await think(p, 300, 800);
+  await press(p, "#status-dialog [data-close]", { what: "close" });
+  return "posted a notice";
+}
+
+// --------------------------------------------------------------- menus
+
+const MENU = {
+  leader: (p) => [
+    [34, ["edit city", editCity]],
+    [10, ["choose cities", chooseCities]],
+    [2.5, ["city cap", cityCap]],
+    [8, ["edit hub", editHub]],
+    [10, ["browse", browse]],
+    [7, ["filters", filters]],
+    [8, ["zoom", zoom]],
+    [3, ["who is online", whoIsOnline]],
+    [4, ["lose signal", loseSignal]],
+    [2, ["reload", reload]],
+    [2, ["sign out", signOutAndIn]],
+    [p.touch ? 0.5 : 1.5, ["save image", saveImage]],
+  ],
+  admin: () => [
+    [18, ["edit city", editCity]],
+    [5, ["choose cities", chooseCities]],
+    [2, ["city cap", cityCap]],
+    [4, ["edit hub", editHub]],
+    [5, ["lock plan", lockPlan]],
+    [10, ["roster", roster]],
+    [7, ["move", moveThings]],
+    [7, ["manage hubs", manageHubs]],
+    [3, ["draft", draft]],
+    [3, ["export and import", exportImport]],
+    [2.5, ["new leader passcode", newLeaderPasscode]],
+    [2.5, ["private plan", privateForAWhile]],
+    [4, ["notice", notice]],
+    [4, ["browse", browse]],
+    [3, ["filters", filters]],
+    [3, ["zoom", zoom]],
+    [2, ["who is online", whoIsOnline]],
+    [1, ["reload", reload]],
+    [1.5, ["save image", saveImage]],
+    [0.6, ["clear everything", clearEverything]],
+  ],
+  guest: () => [
+    [40, ["browse", browse]],
+    [15, ["zoom", zoom]],
+    [14, ["filters", filters]],
+    [8, ["who is online", whoIsOnline]],
+    [5, ["lose signal", loseSignal]],
+    [4, ["reload", reload]],
+    [2, ["wrong passcode", wrongPasscode]],
+    [2, ["save image", saveImage]],
+  ],
+};
+
+async function recover(p) {
+  try {
+    await settle(p);
+    if ((await state(p)).selected) await closeEditor(p);
+  } catch {
+    await p.page.reload({ waitUntil: "load" }).catch(() => {});
+    await p.page.waitForFunction(() => window.__planner && window.__planner.store.status.state !== "loading", null, { timeout: 20000 }).catch(() => {});
+  }
+}
+
+async function live(p) {
+  gate.members.add(p.name);
+  while (Date.now() < deadline) {
+    await gate.pass(p.name);
+    if (Date.now() >= deadline) break;
+    const [name, run] = p.r.weighted(MENU[p.kind](p));
+    const t0 = Date.now();
+    p.doing = name;
+    let outcome;
+    try {
+      await settle(p);
+      outcome = (await identity(p)) || (await run(p));
+    } catch (err) {
+      // The admin can make the plan private at any moment: the passcode screen then covers the
+      // map on purpose, whatever a guest was about to tap.
+      const shut = err instanceof Covered && (await state(p).then((now) => now.blocked).catch(() => false));
+      if (shut) outcome = "the plan went private under the finger";
+      else {
+        outcome = err instanceof Covered ? "blocked: something was in the way" : "went wrong";
+        await anomaly(p, name, err.message);
+        await recover(p);
+      }
+    }
+    p.actions += 1;
+    p.doing = "";
+    note(p.name, name, outcome, Date.now() - t0);
+    await think(p);
+  }
+  await recover(p).catch(() => {});
+  gate.done.add(p.name);
+}
+
+// ---------------------------------------------------------- the fuzzer
+
+async function fuzzer() {
+  const r = rng(seed + 7);
+  const name = "fuzzer";
+  gate.members.add(name);
+  const junk = [null, 0, -1, 1e308, "", "x", [], {}, [[]], "constructor", "__proto__", "toString", "A1 ", "a1", "<script>alert(1)</script>", "\u0000\u0001", "💥".repeat(40), "x".repeat(4000), true, { a: { b: { c: {} } } }, ["A1"], 277];
+  const raw = [
+    '{"op":{"t":"city","id":"__proto__","patch":{"notes":"x"}}}',
+    '{"op":{"t":"city","id":"constructor","patch":{"planned":"stry"}}}',
+    '{"op":{"t":"city","id":"A1","patch":{"__proto__":{"locked":true},"notes":"proto"}}}',
+    '{"op":{"t":"hub","id":"hasOwnProperty","patch":{"notes":"x"}}}',
+    '{"op":{"t":"hub","id":"H1","patch":"holder"}}',
+    '{"op":{"t":"meta","patch":"title"}}',
+    '{"op":{"t":"alliance","a":{"id":"x","tag":"X","name":"X","color":"#123456","corner":"constructor"}}}',
+    '{"__proto__":{"op":{"t":"reset"}}}',
+    "[1,2,3]",
+    '"just a string"',
+    "{",
+    "",
+    "null",
+  ];
+  const fields = ["owner", "planned", "backup", "status", "priority", "date", "notes", "coords", "locked", "by", "at", "id", "constructor"];
+  const shapes = () => [
+    { t: r.pick(junk) },
+    { t: "city", id: r.pick(junk), patch: { planned: "stry" } },
+    { t: "city", id: r.pick(CITIES).id, patch: r.pick(junk) },
+    { t: "city", id: r.pick(CITIES).id, patch: { [r.pick(fields)]: r.pick(junk), [r.pick(fields)]: r.pick(junk) } },
+    { t: "hub", id: r.pick(junk), patch: { notes: "x" } },
+    { t: "hub", id: r.pick(HUB_IDS), patch: r.pick(junk) },
+    { t: "hub", id: r.pick(HUB_IDS), patch: { holder: r.pick(junk), coords: r.pick(junk), notes: r.pick(junk), level: r.pick(junk) } },
+    { t: "hub", id: r.pick(HUB_IDS), patch: { level: 3 } },
+    { t: "hubAdd", id: r.pick(HUB_IDS), level: 1, x: 50, y: 50 },
+    { t: "hubAdd", id: r.pick(junk), level: r.pick(junk), x: r.pick(junk), y: r.pick(junk) },
+    { t: "hubRemove", id: r.pick(HUB_IDS) },
+    { t: "hubRemove", id: r.pick(junk) },
+    { t: "cities", patches: r.pick(junk) },
+    { t: "cities", patches: { [String(r.pick(junk))]: { notes: "x" } } },
+    { t: "alliance", a: r.pick(junk) },
+    { t: "alliance", a: { id: r.pick(junk), tag: r.pick(junk), name: r.pick(junk), color: r.pick(junk), power: r.pick(junk), corner: r.pick(junk) } },
+    { t: "allianceRemove", id: r.pick(junk) },
+    { t: "move", id: r.pick(CITIES).id, x: r.pick(junk), y: r.pick(junk) },
+    { t: "move", id: r.pick(junk), x: 5, y: 5 },
+    { t: "hubMove", id: r.pick(HUB_IDS), x: r.pick(junk), y: r.pick(junk) },
+    { t: "meta", patch: r.pick(junk) },
+    { t: "meta", patch: { title: r.pick(junk), note: r.pick(junk) } },
+    { t: "import", plan: r.pick(junk) },
+    { t: "import", plan: { cities: r.pick(junk) } },
+    r.pick(junk),
+  ];
+  let editor = "";
+  const hit = async (pathName, init, who) => {
+    const t0 = Date.now();
+    let res;
+    try {
+      res = await api(server.url, pathName, init);
+    } catch (err) {
+      await anomaly(null, "fuzz", `the server did not answer ${pathName} as ${who}: ${err.message}`);
+      return null;
+    }
+    fuzzCount += 1;
+    if (res.status >= 500) await anomaly(null, "fuzz", `${pathName} as ${who} answered ${res.status} to ${typeof init.body === "string" ? init.body.slice(0, 160) : JSON.stringify(init.body).slice(0, 160)}`);
+    if (Date.now() - t0 > 5000) await anomaly(null, "fuzz", `${pathName} took ${Date.now() - t0} ms`);
+    return res;
+  };
+  while (Date.now() < deadline) {
+    await gate.pass(name);
+    if (Date.now() >= deadline) break;
+    const kind = r.weighted([
+      [5, "editor"],
+      [3, "guest"],
+      [2, "admin"],
+      [2, "raw"],
+      [1, "forged"],
+      [1, "socket"],
+      [1, "routes"],
+    ]);
+    if (kind === "editor") {
+      if (!editor && board.editCode) {
+        const login = await hit("/api/login", { method: "POST", body: { name: "Fuzz", alliance: "sdk1", code: board.editCode } }, "editor");
+        editor = login?.data?.token || "";
+      }
+      const op = r.pick(shapes());
+      const res = await hit("/api/op", { method: "POST", token: editor, body: { op } }, "an editor");
+      if (res?.status === 403) editor = "";
+      // The list of hubs belongs to the admin: a leader may plan a hub, never add, move, remove or re-level one.
+      const adminOnly = op && typeof op === "object" && (["hubAdd", "hubRemove", "hubMove"].includes(op.t) || (op.t === "hub" && op.patch && typeof op.patch === "object" && "level" in op.patch));
+      if (adminOnly && res?.status === 200) await anomaly(null, "fuzz", `a leader's ${op.t} was accepted: ${JSON.stringify(op).slice(0, 120)}`);
+    } else if (kind === "guest") {
+      const res = await hit("/api/op", { method: "POST", body: { op: r.chance(0.5) ? r.pick(shapes()) : { t: "reset" } } }, "a guest");
+      if (res && res.status !== 403 && res.status !== 400) await anomaly(null, "fuzz", `a guest write answered ${res.status}`);
+    } else if (kind === "admin") {
+      // Broken admin requests only: nothing here is a valid reset or import.
+      const token = await tokenOf(admin).catch(() => "");
+      const op = r.pick([
+        { t: "alliance", a: { id: r.pick(junk), tag: r.pick(junk), name: r.pick(junk), color: r.pick(junk), power: r.pick(junk), corner: r.pick(junk) } },
+        { t: "move", id: r.pick(junk), x: r.pick(junk), y: r.pick(junk) },
+        { t: "hubMove", id: r.pick(junk), x: r.pick(junk), y: r.pick(junk) },
+        { t: "hubAdd", id: r.pick(junk), level: r.pick(junk), x: r.pick(junk), y: r.pick(junk) },
+        { t: "hubAdd", id: r.pick(HUB_IDS), level: r.pick(junk), x: r.pick(junk), y: r.pick(junk) },
+        { t: "hubRemove", id: r.pick(junk) },
+        { t: "cities", patches: { A1: { status: r.pick(junk) } } },
+        { t: "import", plan: r.pick(junk) },
+        { t: "meta", patch: r.pick([null, 0, "x", []]) },
+        { t: "allianceRemove", id: r.pick(junk) },
+      ]);
+      await hit("/api/op", { method: "POST", token, body: { op } }, "an admin");
+    } else if (kind === "raw") {
+      await hit("/api/op", { method: "POST", token: editor, body: r.pick(raw) || " " }, "an editor (raw body)");
+    } else if (kind === "forged") {
+      const forged = `${Buffer.from(JSON.stringify({ n: "x", a: "", r: r.pick(["admin", "constructor", "editor"]), k: r.int(1, 50), e: Date.now() + 1e9 })).toString("base64url")}.${r.pick(["AAAA", "", "x".repeat(43)])}`;
+      const res = await hit("/api/op", { method: "POST", token: forged, body: { op: { t: "reset" } } }, "a forged session");
+      if (res && res.status === 200) await anomaly(null, "fuzz", "a forged session was allowed to reset the plan");
+      const peek = await hit("/api/admin", { token: forged }, "a forged session");
+      if (peek && peek.status === 200) await anomaly(null, "fuzz", "a forged session could read the passcodes");
+    } else if (kind === "routes") {
+      const method = r.pick(["GET", "POST", "PUT", "DELETE"]);
+      await hit(r.pick(["/api/admin", "/api/nope", "/api/state/extra", "/api/op", "/api/login", "/api/setup"]), { method, token: editor, body: method !== "GET" && r.chance(0.5) ? { x: 1 } : undefined }, "an editor (odd route)");
+      const peek = await hit("/api/admin", { token: editor }, "an editor");
+      if (peek && peek.status === 200) await anomaly(null, "fuzz", "a leader could read the passcodes");
+    } else if (kind === "socket") {
+      await new Promise((resolve) => {
+        const ws = new WebSocket(`${server.url.replace("http", "ws")}/api/ws`);
+        const end = setTimeout(() => {
+          try {
+            ws.close();
+          } catch {
+            /* ignore */
+          }
+          resolve();
+        }, 600);
+        ws.onopen = () => {
+          for (const frame of ["not json", JSON.stringify({ type: "auth", token: r.pick(junk) }), JSON.stringify({ type: "focus", id: r.pick(junk) }), JSON.stringify({ type: r.pick(junk) }), "x".repeat(9000), JSON.stringify([1, 2]), "null"]) {
+            try {
+              ws.send(frame);
+            } catch {
+              /* closed */
+            }
+          }
+          fuzzCount += 1;
+        };
+        ws.onerror = () => {
+          clearTimeout(end);
+          resolve();
+        };
+      });
+    }
+    await sleep(r.int(250, 1400) / opt.speed);
+  }
+  gate.done.add(name);
+}
+
+// ----------------------------------------------------- silent listeners
+
+/** People who only keep the page open. Each must hear every change exactly once, in order. */
+function listener(index) {
+  const who = `listener ${index + 1}`;
+  let stopped = false;
+  let reported = false;
+  const connect = () => {
+    if (stopped) return;
+    let last;
+    const ws = new WebSocket(`${server.url.replace("http", "ws")}/api/ws`);
+    ws.onopen = () => ws.send(JSON.stringify({ type: "auth", token: "" }));
+    ws.onmessage = (event) => {
+      if (event.data === "pong") return;
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (msg.type === "hello") last = last === undefined ? msg.version : Math.max(last, msg.version);
+      else if (msg.type === "op") {
+        listenerOps += 1;
+        if (last !== undefined && msg.version !== last + 1 && !reported) {
+          reported = true;
+          anomaly(null, who, `heard change ${msg.version} straight after ${last}: a change was skipped or repeated`);
+        }
+        last = msg.version;
+      }
+    };
+    ws.onclose = () => setTimeout(connect, 400);
+    ws.onerror = () => {};
+    listener.sockets[index] = ws;
+  };
+  connect();
+  return () => {
+    stopped = true;
+    try {
+      listener.sockets[index]?.close();
+    } catch {
+      /* ignore */
+    }
+  };
+}
+listener.sockets = [];
+
+// ------------------------------------------------------- comparisons
+
+const rgb = (hex) => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`;
+
+function planProblems(plan) {
+  const out = [];
+  const ids = new Set(plan.alliances.map((a) => a.id));
+  if (ids.size !== plan.alliances.length) out.push("two alliances share an id");
+  const corners = plan.alliances.map((a) => a.corner).filter(Boolean);
+  if (new Set(corners).size !== corners.length) out.push("two alliances share a starting corner");
+  for (const a of plan.alliances) {
+    if (!/^#[0-9a-f]{6}$/.test(a.color)) out.push(`alliance ${a.id} has colour ${a.color}`);
+    if (!a.tag || !a.name) out.push(`alliance ${a.id} has no tag or name`);
+    if (a.corner && !["tl", "tr", "bl", "br"].includes(a.corner)) out.push(`alliance ${a.id} has corner ${a.corner}`);
+    if (a.cap !== undefined && ![6, 7, 8].includes(a.cap)) out.push(`alliance ${a.id} has city cap ${JSON.stringify(a.cap)}`);
+  }
+  for (const key of Object.keys(plan)) if (!["meta", "alliances", "cities", "layout", "hubs"].includes(key)) out.push(`unexpected part "${key}" in the plan`);
+  for (const [id, c] of Object.entries(plan.cities)) {
+    if (!CITY_BY_ID[id]) out.push(`unknown city "${id}" stored`);
+    for (const k of ["owner", "planned", "backup"]) if (c[k] && !ids.has(c[k])) out.push(`${id}.${k} points at missing alliance ${c[k]}`);
+    if (c.status !== undefined && !STATUSES.includes(c.status)) out.push(`${id} has status ${c.status}`);
+    if (c.priority !== undefined && !PRIORITIES.includes(c.priority)) out.push(`${id} has priority ${c.priority}`);
+    if (String(c.notes || "").length > 600) out.push(`${id} notes are too long`);
+    if (typeof (c.notes ?? "") !== "string" || typeof (c.coords ?? "") !== "string") out.push(`${id} has a non-text note or coordinates`);
+    if (c.date && !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) out.push(`${id} has date ${c.date}`);
+  }
+  for (const [id, pos] of Object.entries(plan.layout)) {
+    if (!CITY_BY_ID[id]) out.push(`unknown city "${id}" in the layout`);
+    if (!(pos.x >= 1 && pos.x <= 99 && pos.y >= 1 && pos.y <= 99)) out.push(`${id} is placed off the map`);
+  }
+  for (const [id, h] of Object.entries(plan.hubs)) {
+    if (!HUB_BY_ID[id]) out.push(`unknown trade hub "${id}" stored`);
+    if (h.holder && !ids.has(h.holder)) out.push(`hub ${id} points at missing alliance ${h.holder}`);
+    if (!(h.x >= 1 && h.x <= 99 && h.y >= 1 && h.y <= 99)) out.push(`hub ${id} has no place on the map (${h.x}, ${h.y})`);
+    if (![0, 1, 2, 3].includes(h.level)) out.push(`hub ${id} has level ${JSON.stringify(h.level)}`);
+  }
+  if (typeof plan.meta?.title !== "string" || !plan.meta.title) out.push("the plan has no title");
+  return out;
+}
+
+async function compareScreen(p, truth) {
+  const live = await p.page
+    .waitForFunction(() => window.__planner.store.status.state === "live", null, { timeout: 20000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!live) return [`is not live (status ${(await state(p)).status})`];
+  await collectLatency(p);
+  const dom = await p.page.evaluate(() => {
+    const text = (id) => document.getElementById(id).textContent;
+    const ids = (sel) =>
+      [...document.querySelectorAll(sel)]
+        .map((n) => n.dataset.id)
+        .sort()
+        .join(",");
+    return {
+      stats: [text("stat-assigned"), text("stat-unassigned"), text("stat-contested"), text("stat-finalized"), text("stat-alliances"), text("stat-hubs")].join("|"),
+      colorBy: window.__planner.ui.colorBy,
+      fills: Object.fromEntries([...document.querySelectorAll(".cell[data-id]")].map((c) => [c.dataset.id, c.style.fill])),
+      finalized: ids(".marker.locked"),
+      contested: ids(".marker.contested"),
+      held: ids(".hub.held"),
+      unplaced: ids(".hub.unplaced"),
+      hubs: [...document.querySelectorAll(".hub[data-id]")]
+        .map((n) => `${n.dataset.id}:${n.querySelector("text").textContent}`)
+        .sort()
+        .join(","),
+      roster: [...document.querySelectorAll("#roster-body tr[data-alliance]")].map((r) => `${r.dataset.alliance}:${r.querySelector("td.total")?.textContent}`).join(","),
+      title: text("plan-title"),
+      activity: text("activity"),
+      blocked: !document.getElementById("map-blocked").hidden,
+      lockNotice: !document.getElementById("chip-locked").hidden,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      jumps: window.__jumps.splice(0),
+    };
+  });
+  const plan = truth.plan;
+  const stats = planStats(plan);
+  const out = [];
+  const hubs = hubsOf(plan);
+  const hubsHeld = hubs.filter((h) => h.holder && plan.alliances.some((a) => a.id === h.holder));
+  const wantStats = [stats.assigned, stats.unassigned, stats.contested, stats.finalized, stats.alliances, `${hubs.filter((h) => h.holder).length} / ${hubs.length}`].join("|");
+  if (dom.stats !== wantStats) out.push(`the counters read ${dom.stats}, the plan says ${wantStats}`);
+  for (const city of CITIES) {
+    const c = cityOf(plan, city.id);
+    const a = plan.alliances.find((x) => x.id === (dom.colorBy === "owner" ? c.owner : c.planned));
+    const want = a ? rgb(a.color) : "";
+    if ((dom.fills[city.id] || "") !== want) {
+      out.push(`${city.id} is painted ${dom.fills[city.id] || "blank"}, it should be ${want || "blank"}`);
+      break;
+    }
+  }
+  const sorted = (list) => list.sort().join(",");
+  if (dom.finalized !== sorted(CITIES.filter((c) => cityOf(plan, c.id).locked).map((c) => c.id))) out.push("the finalized markers do not match the plan");
+  if (dom.contested !== sorted(CITIES.filter((c) => cityOf(plan, c.id).status === "Contested").map((c) => c.id))) out.push("the contested markers do not match the plan");
+  if (dom.held !== sorted(hubsHeld.map((h) => h.id))) out.push("the held trade hubs do not match the plan");
+  if (dom.unplaced !== sorted(hubs.filter((h) => !h.placed).map((h) => h.id))) out.push("the approximate trade hubs do not match the plan");
+  const wantHubs = sorted(hubs.map((h) => `${h.id}:${h.level || "?"}`));
+  if (dom.hubs !== wantHubs) out.push(`the map shows trade hubs ${dom.hubs || "none"}, the plan has ${wantHubs || "none"}`);
+  const wantRoster = [...plan.alliances.map((a) => `${a.id}:${stats.perAlliance[a.id].cities}/${stats.perAlliance[a.id].cap}`), `__none:${stats.openCities}`].join(",");
+  if (dom.roster !== wantRoster) out.push(`the alliance table reads ${dom.roster}, the plan says ${wantRoster}`);
+  if (dom.title !== plan.meta.title) out.push(`the title reads "${dom.title}", the plan says "${plan.meta.title}"`);
+  if (truth.log[0] && !dom.activity.includes(truth.log[0].text)) out.push(`the latest change "${truth.log[0].text}" is not in Recent changes`);
+  if (dom.blocked) out.push("shows the passcode screen although the plan is open");
+  if (dom.lockNotice !== !!plan.meta.locked) out.push("the locked notice does not match the plan");
+  if (dom.overflow > 0) out.push(`the page is ${dom.overflow}px wider than the screen`);
+  if (dom.jumps.length) out.push(`the page jumped while this person was not touching it: ${[...new Set(dom.jumps)].slice(0, 3).join("; ")}`);
+  return out;
+}
+
+async function checkpoint(label) {
+  gate.paused = true;
+  const waitStart = Date.now();
+  while (!gate.quiet()) {
+    if (Date.now() - waitStart > 150000) {
+      const busy = people.filter((p) => !gate.idle.has(p.name) && !gate.done.has(p.name)).map((p) => `${p.name} (${p.doing || "between actions"})`);
+      await anomaly(null, "checkpoint", `people did not finish what they were doing: ${busy.join(", ")}`);
+      break;
+    }
+    await sleep(100);
+  }
+  const entry = { at: elapsed(), label };
+  try {
+    const token = await tokenOf(admin);
+    let ms = -1;
+    try {
+      ms = await waitConverged(
+        server.url,
+        people.map((p) => [p.name, p.page]),
+        { timeout: 25000, token },
+      );
+    } catch (err) {
+      await anomaly(null, "checkpoint", err.message);
+    }
+    const truth = await serverState(server.url, token);
+    for (const text of planProblems(truth.plan)) await anomaly(null, "checkpoint", `the stored plan is damaged: ${text}`);
+    let bad = 0;
+    for (const p of people) {
+      for (const text of await compareScreen(p, truth)) {
+        bad += 1;
+        await anomaly(p, "checkpoint", `screen differs from the server: ${text}`);
+      }
+    }
+    Object.assign(entry, { version: truth.version, ms, screens: people.length, differences: bad });
+    console.log(`  [${entry.at}] ${label}: ${people.length} screens ${bad || ms < 0 ? "DIFFER from" : "match"} the server at change ${truth.version}${ms >= 0 ? ` (settled in ${ms} ms)` : ""} · ${Object.values(tally).reduce((n, o) => n + Object.values(o).reduce((a, b) => a + b, 0), 0)} actions · ${anomalies.length} anomalies`);
+  } finally {
+    checkpoints.push(entry);
+    gate.paused = false;
+  }
+}
+
+// ----------------------------------------------------------------- run
+
+const pct = (list, q) => (list.length ? list.slice().sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * q))] : 0);
+
+async function main() {
+  rmSync(timelineFile, { force: true });
+  console.log(`State 277 planner soak · seed ${seed} · ${opt.minutes} min · ${opt.users} browsers · ${opt.listeners} silent viewers`);
+  server = await startServer({ port: opt.port });
+  browser = await chromium.launch({ headless: !opt.headed });
+  started = Date.now();
+
+  // The admin opens the fresh planner first and chooses the admin passcode.
+  const cast = CAST.slice(0, Math.max(2, Math.min(CAST.length, opt.users)));
+  admin = await join(cast[0], 0);
+  await admin.page.waitForSelector("#login-dialog[open]");
+  await typeInto(admin, "#login-name", admin.name);
+  await typeInto(admin, "#login-code", board.adminCode);
+  await press(admin, "#login-submit", { what: "Create admin passcode" });
+  await admin.page.waitForFunction(() => window.__planner.store.session.role === "admin", null, { timeout: 10000 });
+  admin.signedInOnce = true;
+  board.editCode = (await api(server.url, "/api/admin", { token: await tokenOf(admin) })).data.editCode;
+  people = [admin];
+  for (let i = 1; i < cast.length; i++) people.push(await join(cast[i], i));
+  console.log(`  cast: ${people.map((p) => `${p.name} (${p.kind}, ${p.profile || `${p.viewport.width}x${p.viewport.height}`})`).join(", ")}`);
+
+  const stopListeners = Array.from({ length: opt.listeners }, (_, i) => listener(i));
+  deadline = Date.now() + opt.minutes * 60000;
+  const lives = people.map((p) => live(p));
+  lives.push(fuzzer());
+  const checker = (async () => {
+    let n = 0;
+    while (Date.now() < deadline - opt.check * 500) {
+      await sleep(opt.check * 1000);
+      if (Date.now() >= deadline) break;
+      await checkpoint(`check ${++n}`);
+    }
+  })();
+  await Promise.all([...lives, checker]);
+  await checkpoint("final check");
+  stopListeners.forEach((stop) => stop());
+
+  for (const p of people) await collectLatency(p);
+  const lat = people.flatMap((p) => p.lat).filter((n) => n >= 0 && n < 60000);
+  const truth = await serverState(server.url, await tokenOf(admin));
+  const totalActions = Object.values(tally).reduce((n, o) => n + Object.values(o).reduce((a, b) => a + b, 0), 0);
+  await admin.page.evaluate(() => window.scrollTo(0, 0));
+  await admin.page.screenshot({ path: path.join(OUT, "simulate-final-desktop.png") }).catch(() => {});
+  const phone = people.find((p) => p.device === "phone");
+  if (phone) await phone.page.screenshot({ path: path.join(OUT, "simulate-final-phone.png") }).catch(() => {});
+
+  const report = {
+    verdict: anomalies.length || problems.length ? "FAIL" : "PASS",
+    seed,
+    minutes: opt.minutes,
+    speed: opt.speed,
+    people: people.map((p) => ({ name: p.name, kind: p.kind, device: p.profile || `${p.viewport.width}x${p.viewport.height}`, actions: p.actions })),
+    silentViewers: opt.listeners,
+    actions: totalActions,
+    changesApplied: truth.version,
+    changesHeardBySilentViewers: listenerOps,
+    hostileRequests: fuzzCount,
+    checkpoints,
+    latencyMs: { samples: lat.length, median: pct(lat, 0.5), p95: pct(lat, 0.95), max: lat.length ? Math.max(...lat) : 0 },
+    tally,
+    slowestActionsMs: Object.fromEntries(Object.entries(durations).map(([k, v]) => [k, { median: pct(v, 0.5), max: Math.max(...v) }])),
+    anomalies,
+    problems,
+  };
+  writeFileSync(path.join(OUT, "simulate-report.json"), JSON.stringify(report, null, 2));
+
+  console.log(`\n${report.verdict} · ${totalActions} actions by ${people.length} people · ${truth.version} changes applied · ${fuzzCount} hostile requests · ${checkpoints.length} comparisons`);
+  console.log(`change reaches other screens in ${report.latencyMs.median} ms (median), ${report.latencyMs.p95} ms (95th), ${report.latencyMs.max} ms (worst) over ${lat.length} samples`);
+  for (const [action, outcomes] of Object.entries(tally).sort()) console.log(`  ${action.padEnd(22)} ${Object.entries(outcomes).map(([k, v]) => `${k} ×${v}`).join(" · ")}`);
+  if (anomalies.length) console.log(`\n${anomalies.length} anomalies:\n${anomalies.map((a) => `  ${a.n}. [${a.at}] ${a.who} · ${a.action}: ${a.message}`).join("\n")}`);
+  if (problems.length) console.log(`\n${problems.length} browser problems:\n${problems.slice(0, 20).map((x) => `  ${x.who} · ${x.kind}: ${x.text}`).join("\n")}`);
+  console.log(`\nReport: test/out/simulate-report.json · replay with --seed=${seed}`);
+
+  await browser.close();
+  await server.stop();
+  server.cleanup();
+  process.exit(report.verdict === "PASS" ? 0 : 1);
+}
+
+main().catch(async (err) => {
+  console.error(err);
+  await browser?.close().catch(() => {});
+  await server?.stop().catch(() => {});
+  process.exit(2);
+});
