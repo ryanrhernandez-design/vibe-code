@@ -68,6 +68,7 @@ const ui = {
   routes: true,
   paint: "",
   moveMode: false,
+  savingCity: false,
   view: { x: 0, y: 0, w: MAP_W, h: MAP_H },
   booted: false,
   cityDirty: false,
@@ -432,6 +433,9 @@ function bindMapGestures() {
 
   svg.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    // A first finger (or the mouse) going down means no other is still down: forget any pointer
+    // whose release never reached us, or every later tap would be read as half of a pinch.
+    if (e.isPrimary) pointers.clear();
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try {
       svg.setPointerCapture(e.pointerId);
@@ -708,6 +712,9 @@ function renderEditor() {
     if (!canEdit()) hint = store.features.login ? "View only. Leaders sign in to change this." : "View only.";
     else if (lockedPlan) hint = "The plan is locked. Only an admin can change it.";
     else if (record.locked && !isAdmin()) hint = "Finalized. Only an admin can change this city.";
+    // Same length either way, so finalizing a city someone has open moves nothing.
+    $("city-eyebrow").textContent = record.locked ? "Finalized territory" : "Selected territory";
+    $("city-eyebrow").classList.toggle("final", !!record.locked);
     if (base !== ui.cityBase) {
       if (!ui.cityDirty || !ui.cityBase) {
         $("city-planned").value = fields.planned;
@@ -722,17 +729,21 @@ function renderEditor() {
         ui.cityBase = base;
         ui.cityDirty = false;
       } else if (editable) {
-        hint = "Someone else just changed this city. Saving only sends the fields you edited.";
+        hint = "Someone else just changed this city. Your edits are kept.";
       }
     }
-    // Always present, so a hint that arrives mid-edit never pushes the fields down.
+    // Nothing below may change the height of the form because of what someone else did: on a
+    // tablet the record is a sheet resting on the bottom of the screen, so one row more or less
+    // moves every control under the finger. Rows come and go with this person's role only.
     const kind = !editable ? "readonly" : hint ? "conflict" : "";
     $("form-hint").textContent = hint || "Saving sends only the fields you changed.";
     $("form-hint").dataset.kind = kind;
     $("city-fields").disabled = !editable;
     $("city-locked").disabled = !isAdmin();
-    $("city-locked-row").hidden = !isAdmin() && !record.locked;
-    $("city-actions").hidden = !editable;
+    $("city-locked-row").hidden = !isAdmin();
+    $("city-actions").hidden = !canEdit();
+    $("save-city").disabled = !editable || ui.savingCity;
+    $("clear-city").disabled = !editable;
     $("editor-signin").hidden = !(guest && store.features.login);
   }
 
@@ -744,9 +755,11 @@ function renderEditor() {
     $("hub-name").textContent = hubId;
     $("hub-level").textContent = `Lv.${record.level}`;
     $("hub-stamp").textContent = whoStamp(record);
-    let hint = record.placed ? "" : "Map position not confirmed yet. An admin can drag this hub to where the in-game hub list puts it.";
-    if (!canEdit()) hint = `${hint ? `${hint} ` : ""}${store.features.login ? "View only. Leaders sign in to change this." : "View only."}`;
+    // One short line each: the hint keeps its two-line box whatever it says.
+    let hint = "";
+    if (!canEdit()) hint = record.placed ? (store.features.login ? "View only. Leaders sign in to change this." : "View only.") : "View only. Map position not confirmed yet.";
     else if (lockedPlan) hint = "The plan is locked. Only an admin can change it.";
+    else if (!record.placed) hint = isAdmin() ? "Map position not confirmed. Use Move in Admin to drag it into place." : "Map position not confirmed yet. An admin can drag it into place.";
     if (base !== ui.hubBase && (!ui.hubDirty || !ui.hubBase)) {
       $("hub-holder").value = fields.holder;
       $("hub-coords").value = fields.coords;
@@ -757,7 +770,8 @@ function renderEditor() {
     $("hub-hint").textContent = hint || "Plan which alliance holds this hub.";
     $("hub-hint").dataset.kind = !editable ? "readonly" : record.placed ? "" : "conflict";
     $("hub-fields").disabled = !editable;
-    $("hub-actions").hidden = !editable;
+    $("hub-actions").hidden = !canEdit();
+    $("save-hub").disabled = !editable;
     $("hub-signin").hidden = !(guest && store.features.login);
   }
 }
@@ -1436,14 +1450,15 @@ function bindForms() {
     for (const [key, value] of Object.entries(now)) if (value !== base[key]) patch[key] = value;
     if (!isAdmin()) delete patch.locked;
     if (!Object.keys(patch).length) return toast("Nothing changed.");
+    ui.savingCity = true;
     $("save-city").disabled = true;
     const ok = await send({ t: "city", id, patch }, `Saved ${id}.`);
-    $("save-city").disabled = false;
-    if (ok) {
+    ui.savingCity = false;
+    if (ok && ui.selected === id) {
       ui.cityDirty = false;
       ui.cityBase = "";
-      render();
     }
+    render();
   });
   $("clear-city").addEventListener("click", async () => {
     const id = ui.selected;

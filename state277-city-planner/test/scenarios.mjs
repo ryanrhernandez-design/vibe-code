@@ -287,6 +287,76 @@ async function main() {
     await closeEditor(leaderB);
   });
 
+  await scenario("tablets: an open record stays put when the plan is locked, the city finalized or changed by others", async () => {
+    // On a tablet the sheet is only as tall as the form, so any row that came or went would move it.
+    const tablet = await browser.newContext({ ...devices["iPad Mini"] });
+    const page = await openPage(tablet, server.url, "tablet leader", problems);
+    await signIn(page, { name: "Tess", alliance: "st3m", code: editCode });
+    await page.waitForFunction(() => window.__planner.store.session.role === "editor", null, { timeout: 5000 });
+    await sleep(400);
+    const send = (op) => api(server.url, "/api/op", { method: "POST", token: tokens.admin, body: { op } });
+    const where = () =>
+      page.evaluate(() => {
+        const top = (name) => {
+          const node = document.getElementById(name);
+          return node.getClientRects().length ? Math.round(node.getBoundingClientRect().top) : null;
+        };
+        const names = window.__planner.ui.selected.startsWith("H") ? ["close-hub", "hub-holder", "hub-notes", "save-hub"] : ["close-editor", "city-planned", "city-notes", "save-city"];
+        return JSON.stringify(Object.fromEntries(names.map((n) => [n, top(n)])));
+      });
+    const settle = async () => {
+      await waitConverged(server.url, [...pages(), ["tablet", page]], { token: tokens.admin });
+      await sleep(250);
+    };
+
+    await page.locator('.marker[data-id="A20"]').tap();
+    await page.waitForFunction(() => window.__planner.ui.selected === "A20", null, { timeout: 4000 });
+    await sleep(900);
+    const city = await where();
+    assert(!city.includes("null"), `close, fields and Save are all on the sheet (${city})`);
+    const citySteps = [
+      ["the plan is locked", { t: "meta", patch: { locked: true } }, true],
+      ["the plan is unlocked", { t: "meta", patch: { locked: false } }, false],
+      ["another leader changes the city", { t: "city", id: "A20", patch: { notes: "Scouted, two garrisons" } }, false],
+      ["the admin finalizes the city", { t: "city", id: "A20", patch: { locked: true } }, true],
+      ["the admin reopens the city", { t: "city", id: "A20", patch: { locked: false, notes: "" } }, false],
+    ];
+    for (const [what, op, readOnly] of citySteps) {
+      await send(op);
+      await settle();
+      equal(await where(), city, `positions on the glass after ${what}`);
+      equal(await page.locator("#save-city").isDisabled(), readOnly, `Save is ${readOnly ? "off" : "on"} after ${what}`);
+      equal(await fieldsOff(page, "city-fields"), readOnly, `fields are ${readOnly ? "off" : "on"} after ${what}`);
+    }
+    await page.locator("#close-editor").tap();
+    await page.waitForFunction(() => window.__planner.ui.selected === "", null, { timeout: 4000 });
+
+    await sleep(450);
+    await page.locator('.hub[data-id="H7"]').tap();
+    await page.waitForFunction(() => window.__planner.ui.selected === "H7", null, { timeout: 4000 });
+    await sleep(900);
+    const hub = await where();
+    assert(!hub.includes("null"), `close, fields and Save are all on the hub sheet (${hub})`);
+    const spot = (await serverState(server.url, tokens.admin)).plan.hubs?.H7 || {};
+    const hubSteps = [
+      ["the plan is locked", { t: "meta", patch: { locked: true } }],
+      ["the plan is unlocked", { t: "meta", patch: { locked: false } }],
+      ["the admin confirms where the hub is", { t: "hubMove", id: "H7", x: 84, y: 21 }],
+      ["another leader plans the hub", { t: "hub", id: "H7", patch: { notes: "Hold with two rallies" } }],
+    ];
+    for (const [what, op] of hubSteps) {
+      const res = await send(op);
+      equal(res.status, 200, `${what}: the server took the change`);
+      await settle();
+      equal(await where(), hub, `hub sheet positions on the glass after ${what}`);
+    }
+    await send({ t: "hub", id: "H7", patch: { notes: spot.notes || "" } });
+    await page.locator("#close-hub").tap();
+    await page.waitForFunction(() => window.__planner.ui.selected === "", null, { timeout: 4000 });
+    await converge();
+    await tablet.close();
+  });
+
   await scenario("removing an alliance clears it from every city", async () => {
     await admin.click("#manage-alliances");
     await admin.fill("#new-tag", "TEST");
