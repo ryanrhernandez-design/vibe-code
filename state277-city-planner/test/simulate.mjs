@@ -114,6 +114,24 @@ async function join(spec, index) {
     // Watches for the page jumping under a finger: the map (or the Save button inside an open
     // form) changing place when this person has not touched anything.
     window.__jumps = [];
+    // When a record form last switched between editable and read-only (a lock landing or lifting).
+    window.__formFlip = -1e9;
+    addEventListener("DOMContentLoaded", () => {
+      const was = {};
+      const look = () => {
+        for (const id of ["city-fields", "hub-fields"]) {
+          const off = document.getElementById(id)?.disabled;
+          if (was[id] !== undefined && was[id] !== off) window.__formFlip = performance.now();
+          was[id] = off;
+        }
+      };
+      look();
+      const seen = new MutationObserver(look);
+      for (const id of ["city-fields", "hub-fields"]) {
+        const node = document.getElementById(id);
+        if (node) seen.observe(node, { attributes: true, attributeFilter: ["disabled"] });
+      }
+    });
     let lastAct = 0;
     let last = null;
     for (const type of ["pointerdown", "pointerup", "keydown", "input", "change", "click", "touchend", "toggle", "scroll"]) addEventListener(type, () => (lastAct = performance.now()), true);
@@ -195,6 +213,9 @@ const collectLatency = async (p) => p.lat.push(...(await p.page.evaluate(() => w
 
 class Covered extends Error {}
 
+/** True if the open form went read-only, or came back from it, within the last `ms`. */
+const formFlipped = (p, ms) => p.page.evaluate((span) => performance.now() - window.__formFlip < span, ms).catch(() => false);
+
 /** Scrolls the way a person would: far enough that the thing is clear of the bottom sheet. */
 async function bringIntoView(loc) {
   await loc.evaluate((node) => {
@@ -257,11 +278,18 @@ async function press(p, target, { what, center = false, scroll = true } = {}) {
   }
 }
 
+/**
+ * Types letter by letter and returns what the field holds afterwards. That can be less than
+ * was typed: a field that is switched off mid-word (the plan was locked) stops taking keys.
+ */
 async function typeInto(p, selector, text) {
   const loc = p.page.locator(selector).first();
   await press(p, loc, { what: selector });
   await loc.fill("", { timeout: 2500 });
   await loc.pressSequentially(text, { delay: Math.max(4, p.r.int(12, 45) / opt.speed) });
+  const got = await loc.inputValue();
+  if (got !== text && (await loc.isEnabled())) throw new Error(`typed "${text}" into ${selector} but it reads "${got}"`);
+  return got.trim();
 }
 
 /** Picks a dropdown value if that choice is really on offer right now. */
@@ -524,11 +552,9 @@ async function editCity(p) {
       const value = p.r.pick(PRIORITIES);
       if (await choose(p, "#city-priority", value)) touched.priority = value;
     } else if (field === "notes") {
-      touched.notes = `${p.name}: ${p.r.pick(NOTES)} #${p.r.int(1, 99)}`;
-      await typeInto(p, "#city-notes", touched.notes);
+      touched.notes = await typeInto(p, "#city-notes", `${p.name}: ${p.r.pick(NOTES)} #${p.r.int(1, 99)}`);
     } else if (field === "coords") {
-      touched.coords = `X:${p.r.int(1, 999)} Y:${p.r.int(1, 999)}`;
-      await typeInto(p, "#city-coords", touched.coords);
+      touched.coords = await typeInto(p, "#city-coords", `X:${p.r.int(1, 999)} Y:${p.r.int(1, 999)}`);
     } else if (field === "date") {
       touched.date = `2026-12-${String(p.r.int(4, 28)).padStart(2, "0")}`;
       await p.page.fill("#city-date", touched.date, { timeout: 2500 });
@@ -550,8 +576,8 @@ async function editCity(p) {
   if (ready.disabled) {
     // The plan was locked, the city finalized or this person signed out while they were typing.
     if (!ready.hint && (await state(p)).role !== "guest") await anomaly(p, "edit city", `${id} went read-only mid-edit without saying why`);
-    // What they finished typing must still be there to copy; a field cut off mid-word is not checked.
-    if (touched.notes && !interrupted && ready.shown.notes !== touched.notes) await anomaly(p, "edit city", `${id}: going read-only threw away the typed notes`);
+    // Whatever reached the field before it was switched off must still be there to copy.
+    if (touched.notes && !interrupted && ready.shown.notes !== touched.notes) await anomaly(p, "edit city", `${id}: going read-only threw away the typed notes ("${touched.notes}" became "${ready.shown.notes}")`);
     await closeEditor(p);
     return "went read-only while typing";
   }
@@ -565,6 +591,7 @@ async function editCity(p) {
     await closeEditor(p);
     return true;
   };
+  const reached = Date.now();
   try {
     await press(p, "#save-city", { what: "Save city" });
   } catch (err) {
@@ -577,6 +604,11 @@ async function editCity(p) {
     const s = await state(p);
     if (s.status !== "live") return `no answer while ${s.status}`;
     if (await lockedOut()) return "went read-only while typing";
+    // Save was switched off as the finger came down, and the lock has been lifted again since.
+    if (await formFlipped(p, Date.now() - reached + 2000)) {
+      await closeEditor(p);
+      return "went read-only while typing";
+    }
     throw new Error(`${id}: pressed Save and nothing happened`);
   }
   if (!outcome) await anomaly(p, "edit city", `${id}: unexpected message "${toast.text}"`);
@@ -671,6 +703,7 @@ async function editHub(p) {
     return true;
   };
   const before = await toastCount(p);
+  const reached = Date.now();
   try {
     await choose(p, "#hub-holder", holder);
     if (p.r.chance(0.5)) await typeInto(p, "#hub-coords", `X:${p.r.int(1, 999)} Y:${p.r.int(1, 999)}`);
@@ -687,6 +720,10 @@ async function editHub(p) {
     const s = await state(p);
     if (s.status !== "live") return `no answer while ${s.status}`;
     if (await lockedOut()) return "went read-only while typing";
+    if (await formFlipped(p, Date.now() - reached + 2000)) {
+      await closeEditor(p);
+      return "went read-only while typing";
+    }
     throw new Error(`${id}: pressed Save hub and nothing happened`);
   }
   if (!outcome) await anomaly(p, "edit hub", `${id}: unexpected message "${toast.text}"`);
