@@ -1,0 +1,151 @@
+# State 277 City Planner
+
+A shared city allocation board for Last Z: Survival Shooter, state 277. Everyone with the
+link sees the same map. Alliance leaders sign in with a passcode and plan who takes which
+city and trade hub; every change shows up on every screen within a fraction of a second.
+
+It is modelled on the city planner at lastz.guide, which keeps its plan in one browser.
+This one keeps the plan on a server so the whole state works on a single copy.
+
+Unofficial planning aid made by state 277 players. Not affiliated with Last Z or its publisher.
+
+## What it does
+
+- **Map of the state**: 86 cities (levels 1 to 6 and the Capital) drawn as territories,
+  coloured by the alliance that holds or plans to take them. Pan, pinch and zoom on a phone.
+- **Roster**: the eight alliances from the Alliance Power board, with power, colour and
+  starting corner. STRY top right, SA01 bottom right, NMVM bottom left, EMBR top left.
+- **City planning**: owner, planned owner, backup, status, priority, date, coordinates
+  and notes for each city. A city two alliances want is flagged as contested.
+- **Advance routes**: an animated path from each corner alliance towards the Capital
+  through the cities it holds or plans to take.
+- **Trade hubs**: ten hubs (one level 3, three level 2, six level 1) with a planned holder
+  each, and animated trade routes between the hubs an alliance holds.
+- **Quick assign**: pick an alliance, then tap cities to paint them.
+- **Draft from corners**: fills an empty plan by giving each city to the nearest corner alliance.
+- **Finalized cities and plan lock**: the admin can freeze one city or the whole plan.
+- **Who is online**: names and the city each person has open.
+- **Activity log**: the last 200 changes with who made them.
+- **Export and import**: plan as a JSON file, map as a PNG image. Plans exported from the
+  lastz.guide planner can be imported.
+
+## Who can do what
+
+| Role | How you get it | Can |
+| --- | --- | --- |
+| Guest | Open the link | See the plan (unless the admin set a view passcode) |
+| Viewer | View passcode | See a plan that is private |
+| Leader | Leader passcode | Edit cities and hubs that are not finalized |
+| Admin | Admin passcode | Everything: roster, moving cities and hubs, lock, passcodes, import, wipe |
+
+The admin sees the leader passcode in **Admin** and can change it at any time. Changing a
+passcode signs out everyone who used the old one. Eight wrong passcodes from one address
+block that address for ten minutes.
+
+Passcodes belong in alliance chat, not in this repository.
+
+## Run it on your computer
+
+```sh
+npm install
+npm run dev
+```
+
+Open the address it prints. The first visit asks you to choose the admin passcode.
+
+## Put it on the internet (Cloudflare)
+
+It runs on a free Cloudflare account: one Worker serves the page and one Durable Object
+holds the plan.
+
+```sh
+npx wrangler login                  # opens a browser to sign in to Cloudflare
+npx wrangler secret put ADMIN_CODE  # type the admin passcode when asked
+npm run deploy
+```
+
+The last command prints the public address, such as
+`https://state277-city-planner.<your-account>.workers.dev`. That is the link to share.
+
+Set `ADMIN_CODE` before you share the link. Without it, the first person to open the page
+is asked to choose the admin passcode.
+
+To deploy from a machine with no browser, set `CLOUDFLARE_API_TOKEN` (a token made from
+the "Edit Cloudflare Workers" template) in place of `wrangler login`.
+
+## How it is built
+
+```
+public/           the page, served as static files
+  index.html      markup
+  styles.css      look
+  core.js         cities, hubs, roster and the rules for every change (shared with the server)
+  stores.js       where the plan lives: this server, a Claude artifact, or the browser
+  app.js          drawing and input
+  voronoi.js      territory shapes
+  export-image.js PNG export
+src/worker.js     the Worker and the Durable Object
+test/             scenario tests and the multi-user simulator
+```
+
+Every edit is a small operation, such as "set the planned owner of C5 to STRY". The
+browser sends it to the server. The server checks it with the same `checkOp` the browser
+used, applies it, gives it the next version number, stores it and sends it to everyone
+connected over WebSocket. Two people editing different fields of the same city both keep
+their change. A browser that misses a version reloads the whole plan.
+
+## Tests
+
+Both suites start their own local server with an empty database and drive real browsers.
+They need Playwright with Chromium (`npm i --no-save playwright && npx playwright install chromium`).
+
+```sh
+npm run test:scenarios                               # 31 scripted scenarios, about 2 minutes
+npm run simulate -- --minutes=10 --users=10 --seed=7117
+npm test                                             # scenarios, then a 2-minute simulation
+```
+
+**Scenarios** (`test/scenarios.mjs`): four people share one plan, an admin and a leader on
+desktops, a leader and a viewer on phones. Each scenario checks one promise: sign-in,
+live updates, two leaders on one city, quick assign, finalized cities, plan lock, roster
+changes, moving cities, hubs, offline and back, reload, export and import, PNG export,
+pinch and pan, a 320 px phone, a tablet, keyboard use, hostile text, malformed requests,
+50 changes at once, passcode changes, server restart, the wrong-passcode block.
+
+**Simulator** (`test/simulate.mjs`): up to ten people with different devices and jobs use
+the planner at the same time at human pace. They move a pointer or a finger to a spot,
+check nothing is covering it, press, type letter by letter, pinch to zoom, lose signal,
+reload, mistype passcodes. The admin locks the plan, edits the roster, moves cities,
+imports a plan, wipes it and changes passcodes under everyone. Alongside:
+
+- a fuzzer sends broken, forged and oversized requests; any 5xx answer is a failure
+- silent WebSocket viewers check that every version arrives once and in order
+- at each checkpoint everyone pauses and every screen is compared with the server:
+  counters, the colour of each territory, finalized and contested marks, hubs, roster,
+  title, latest change and lock state
+- each page records how long changes take to arrive and whether the map, the Save button
+  or the open record moved while the person was not touching anything
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `--minutes` | how long to run | 3 |
+| `--users` | browsers, 2 to 10 | 8 |
+| `--listeners` | silent viewers | 12 |
+| `--seed` | replay a run | random |
+| `--speed` | 2 means people act twice as fast | 1 |
+| `--check` | seconds between comparisons | 25 |
+| `--headed` | show the browsers | off |
+
+The report is written to `test/out/simulate-report.json`, the action-by-action timeline to
+`test/out/simulate-timeline.jsonl`, and a screenshot for each anomaly next to them. The
+exit code is 0 only when there were no anomalies and no browser errors.
+
+## Known limits
+
+- **Trade hub positions are placeholders.** No public map gives hub positions, so the ten
+  hubs start evenly spread and are drawn as "position not confirmed". In **Admin**, choose
+  **Move cities and hubs on the map** and drag each hub to where the in-game list puts it.
+- **City positions follow the lastz.guide layout**, which is the standard state map. If
+  state 277 differs anywhere, the admin can drag cities the same way.
+- **One plan per deployment.** A second state needs a second deployment.
+- Alliance power is typed in by the admin; nothing is read from the game.

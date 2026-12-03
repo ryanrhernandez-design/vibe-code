@@ -239,18 +239,31 @@ export async function pinch(page, cdp, center, fromGap, toGap, steps = 8) {
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 
-/** Map items (cities, hubs) a person could actually tap right now: on screen and not covered. */
+/** Map items (cities, hubs) a person would actually tap right now: wholly in view, nothing lying over any part. */
 export function tappable(page, kind = "city") {
   return page.evaluate((k) => {
     const out = [];
     const selector = k === "hub" ? ".hub" : ".marker";
+    const stage = document.getElementById("map-stage").getBoundingClientRect();
     for (const node of document.querySelectorAll(selector)) {
       const box = node.getBoundingClientRect();
-      const x = box.left + box.width / 2;
-      const y = box.top + box.height / 2;
-      if (x < 4 || y < 4 || x > innerWidth - 4 || y > innerHeight - 4 || box.width === 0) continue;
-      const top = document.elementFromPoint(x, y);
-      if (top && top.closest("[data-id]") === node) out.push(node.dataset.id);
+      if (box.width === 0) continue;
+      // People do not aim at a label that is cut off by the edge of the map or half under the sheet.
+      if (box.left < stage.left + 2 || box.right > stage.right - 2 || box.top < Math.max(stage.top, 0) + 2 || box.bottom > Math.min(stage.bottom, innerHeight) - 2) continue;
+      const points = [
+        [box.left + box.width / 2, box.top + box.height / 2],
+        [box.left + 2, box.top + 2],
+        [box.right - 2, box.top + 2],
+        [box.left + 2, box.bottom - 2],
+        [box.right - 2, box.bottom - 2],
+      ];
+      const clear = points.every(([x, y], i) => {
+        const top = document.elementFromPoint(x, y);
+        if (!top) return false;
+        // The middle must be the item itself; the corners only need to be map, not a sheet, toast or dialog.
+        return i === 0 ? top.closest("[data-id]") === node : !!top.closest("#map-stage");
+      });
+      if (clear) out.push(node.dataset.id);
     }
     return out;
   }, kind);

@@ -116,7 +116,7 @@ async function join(spec, index) {
     window.__jumps = [];
     let lastAct = 0;
     let last = null;
-    for (const type of ["pointerdown", "pointerup", "keydown", "input", "change", "click", "touchend", "toggle"]) addEventListener(type, () => (lastAct = performance.now()), true);
+    for (const type of ["pointerdown", "pointerup", "keydown", "input", "change", "click", "touchend", "toggle", "scroll"]) addEventListener(type, () => (lastAct = performance.now()), true);
     addEventListener("resize", () => (lastAct = performance.now()));
     const watch = () => {
       const frame = document.getElementById("map-frame");
@@ -124,14 +124,20 @@ async function join(spec, index) {
         const form = document.getElementById("city-form");
         const save = document.getElementById("save-city");
         const { store, ui } = window.__planner;
+        // On phones and tablets the record is a sheet fixed to the bottom of the screen: its close
+        // button must stay where it is on the glass for as long as the same record is open.
+        const sheet = ui.selected && matchMedia("(max-width: 1020px)").matches;
+        const close = sheet ? document.getElementById(form.hidden ? "close-hub" : "close-editor") : null;
         const now = {
           map: Math.round(frame.getBoundingClientRect().top + scrollY),
           save: !form.hidden && save.getClientRects().length ? Math.round(save.getBoundingClientRect().top - form.getBoundingClientRect().top) : null,
-          key: `${ui.selected}|${store.session.role}|${innerWidth}`,
+          close: close && close.getClientRects().length ? Math.round(close.getBoundingClientRect().top) : null,
+          key: `${ui.selected}|${store.session.role}|${innerWidth}x${innerHeight}`,
         };
         if (last && now.key === last.key && performance.now() > 4000 && performance.now() - lastAct > 2500) {
           if (now.map !== last.map) window.__jumps.push(`the map moved ${now.map - last.map}px`);
           else if (now.save !== null && last.save !== null && now.save !== last.save) window.__jumps.push(`the Save button moved ${now.save - last.save}px inside the form`);
+          else if (now.close !== null && last.close !== null && now.close !== last.close) window.__jumps.push(`the open sheet moved ${now.close - last.close}px on the screen (${ui.selected})`);
         }
         last = now;
       }
@@ -174,7 +180,14 @@ const state = (p) =>
     };
   });
 const planOf = async (p) => JSON.parse((await snapshot(p.page)).plan);
-const tokenOf = (p) => p.page.evaluate(() => window.__planner.store.token);
+const tokenOf = async (p) => {
+  try {
+    p.token = await p.page.evaluate(() => window.__planner.store.token);
+  } catch {
+    /* that page is mid-reload: the token it had still stands */
+  }
+  return p.token || "";
+};
 const think = (p, lo = 400, hi = 1800) => sleep(p.r.int(lo, hi) / opt.speed);
 const collectLatency = async (p) => p.lat.push(...(await p.page.evaluate(() => window.__lat.splice(0)).catch(() => [])));
 
@@ -366,7 +379,7 @@ const cityForm = (p) =>
       id: ui.selected,
       disabled: document.getElementById("city-fields").disabled,
       hint: document.getElementById("form-hint").dataset.kind ? document.getElementById("form-hint").textContent : "",
-      actions: !document.getElementById("city-actions").hidden,
+      actions: !document.getElementById("city-actions").hidden && !document.getElementById("save-city").disabled,
       differs,
       shown,
     };
@@ -493,6 +506,7 @@ async function editCity(p) {
   const fields = ["planned", "planned", "status", "status", "priority", "notes", "notes", "coords", "date", "owner", "backup"];
   const count = p.r.int(1, 3);
   const touched = {};
+  let interrupted = false;
   try {
    for (let i = 0; i < count; i++) {
     const field = p.r.pick(fields);
@@ -529,24 +543,40 @@ async function editCity(p) {
     // The plan can be locked, or this person signed out, in the middle of a keystroke.
     const now = await cityForm(p);
     if (!now.disabled) throw err;
+    interrupted = true;
   }
   // Choosing an alliance moves the status along, exactly as the form does it.
   const ready = await cityForm(p);
   if (ready.disabled) {
     // The plan was locked, the city finalized or this person signed out while they were typing.
     if (!ready.hint && (await state(p)).role !== "guest") await anomaly(p, "edit city", `${id} went read-only mid-edit without saying why`);
-    if (touched.notes && ready.shown.notes !== touched.notes) await anomaly(p, "edit city", `${id}: going read-only threw away the typed notes`);
+    // What they finished typing must still be there to copy; a field cut off mid-word is not checked.
+    if (touched.notes && !interrupted && ready.shown.notes !== touched.notes) await anomaly(p, "edit city", `${id}: going read-only threw away the typed notes`);
     await closeEditor(p);
     return "went read-only while typing";
   }
   const sent = ready.shown;
   const before = await toastCount(p);
-  await press(p, "#save-city", { what: "Save city" });
+  // The plan can be locked in the moment between reading the form and reaching for Save.
+  const lockedOut = async () => {
+    const now = await cityForm(p);
+    if (!now.disabled) return false;
+    if (!now.hint && (await state(p)).role !== "guest") await anomaly(p, "edit city", `${id} went read-only mid-edit without saying why`);
+    await closeEditor(p);
+    return true;
+  };
+  try {
+    await press(p, "#save-city", { what: "Save city" });
+  } catch (err) {
+    if (await lockedOut()) return "went read-only while typing";
+    throw err;
+  }
   const toast = await nextToast(p, before);
   const outcome = classify(toast);
   if (!toast) {
     const s = await state(p);
     if (s.status !== "live") return `no answer while ${s.status}`;
+    if (await lockedOut()) return "went read-only while typing";
     throw new Error(`${id}: pressed Save and nothing happened`);
   }
   if (!outcome) await anomaly(p, "edit city", `${id}: unexpected message "${toast.text}"`);
@@ -634,20 +664,29 @@ async function editHub(p) {
   const plan = await planOf(p);
   const ids = plan.alliances.map((a) => a.id);
   const holder = p.r.chance(0.2) ? "" : ids.includes(p.alliance) ? p.alliance : p.r.pick(ids);
-  await choose(p, "#hub-holder", holder);
-  if (p.r.chance(0.5)) await typeInto(p, "#hub-coords", `X:${p.r.int(1, 999)} Y:${p.r.int(1, 999)}`);
-  if (p.r.chance(0.4)) await typeInto(p, "#hub-notes", `${p.name}: ${p.r.pick(NOTES)}`);
-  if (await p.page.evaluate(() => document.getElementById("hub-fields").disabled)) {
+  // The plan can be locked at any moment: mid-word, or between the last key and Save.
+  const lockedOut = async () => {
+    if (!(await p.page.evaluate(() => document.getElementById("hub-fields").disabled))) return false;
     await closeEditor(p);
-    return "went read-only while typing";
-  }
+    return true;
+  };
   const before = await toastCount(p);
-  await press(p, "#save-hub", { what: "Save hub" });
+  try {
+    await choose(p, "#hub-holder", holder);
+    if (p.r.chance(0.5)) await typeInto(p, "#hub-coords", `X:${p.r.int(1, 999)} Y:${p.r.int(1, 999)}`);
+    if (p.r.chance(0.4)) await typeInto(p, "#hub-notes", `${p.name}: ${p.r.pick(NOTES)}`);
+    if (await lockedOut()) return "went read-only while typing";
+    await press(p, "#save-hub", { what: "Save hub" });
+  } catch (err) {
+    if (await lockedOut()) return "went read-only while typing";
+    throw err;
+  }
   const toast = await nextToast(p, before);
   const outcome = classify(toast);
   if (!toast) {
     const s = await state(p);
     if (s.status !== "live") return `no answer while ${s.status}`;
+    if (await lockedOut()) return "went read-only while typing";
     throw new Error(`${id}: pressed Save hub and nothing happened`);
   }
   if (!outcome) await anomaly(p, "edit hub", `${id}: unexpected message "${toast.text}"`);
