@@ -199,6 +199,33 @@ async function main() {
     await closeEditor(leaderB);
   });
 
+  await scenario("a form being edited shows what Save will leave: untouched fields follow the plan, edited ones stay", async () => {
+    const op = (patch) => api(server.url, "/api/op", { method: "POST", token: tokens.admin, body: { op: { t: "city", id: "B6", patch } } });
+    equal((await op({ planned: "embr", status: "Proposed", priority: "normal", notes: "" })).status, 200, "the city starts as EMBR's");
+    await converge();
+    await openCity(leaderA, "B6");
+    // The leader picks the alliance the city already has, then writes a note.
+    await leaderA.selectOption("#city-planned", "embr");
+    await leaderA.fill("#city-notes", "Kira: ours since day one");
+    // Meanwhile someone else gives the city to STRY and raises its priority.
+    equal((await op({ planned: "stry", priority: "high" })).status, 200, "someone else changes the same city");
+    await leaderA.waitForFunction(() => document.getElementById("city-priority").value === "high", null, { timeout: 5000 });
+    equal(await leaderA.inputValue("#city-priority"), "high", "a field the leader did not touch follows the plan");
+    equal(await leaderA.inputValue("#city-planned"), "embr", "the field they chose stays as they chose it");
+    equal(await leaderA.inputValue("#city-notes"), "Kira: ours since day one", "and so does what they typed");
+    assert((await leaderA.textContent("#form-hint")).includes("Someone else"), "they are told the city changed under them");
+    await leaderA.click("#save-city");
+    await converge();
+    const record = await city(admin, "B6");
+    equal(record.planned, "embr", "Save leaves what the form showed, not the value it replaced without saying");
+    equal(record.notes, "Kira: ours since day one", "with the note");
+    equal(record.priority, "high", "and the other person's untouched change survives");
+    equal(await leaderA.inputValue("#city-planned"), "embr", "the form agrees with the plan after saving");
+    await closeEditor(leaderA);
+    await op({ planned: "", status: "Unassigned", priority: "normal", notes: "" });
+    await converge();
+  });
+
   await scenario("quick assign gives a city away with one tap", async () => {
     await leaderB.click("#toolbar-wrap > summary");
     await leaderB.selectOption("#paint", "nmvm");

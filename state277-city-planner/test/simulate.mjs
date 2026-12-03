@@ -294,15 +294,22 @@ async function typeInto(p, selector, text) {
 
 /** Picks a dropdown value if that choice is really on offer right now. */
 async function choose(p, selector, value) {
-  const ok = await p.page.evaluate(
-    ([sel, v]) => {
-      const el = document.querySelector(sel);
-      return !!el && !el.disabled && !el.closest("fieldset:disabled") && el.getClientRects().length > 0 && [...el.options].some((o) => o.value === v);
-    },
-    [selector, value],
-  );
-  if (!ok) return false;
-  await p.page.selectOption(selector, value, { timeout: 3000 });
+  const onOffer = () =>
+    p.page.evaluate(
+      ([sel, v]) => {
+        const el = document.querySelector(sel);
+        return !!el && !el.disabled && !el.closest("fieldset:disabled") && el.getClientRects().length > 0 && [...el.options].some((o) => o.value === v);
+      },
+      [selector, value],
+    );
+  if (!(await onOffer())) return false;
+  try {
+    await p.page.selectOption(selector, value, { timeout: 3000 });
+  } catch (err) {
+    // A lock, a sign-out or a roster change can take the list away between looking and choosing.
+    if (!(await onOffer())) return false;
+    throw err;
+  }
   return true;
 }
 
@@ -420,7 +427,8 @@ const cityForm = (p) =>
     const v = (id) => document.getElementById(id).value;
     const record = { owner: "", planned: "", backup: "", status: "Unassigned", priority: "normal", date: "", notes: "", coords: "", locked: false, ...(store.plan.cities[ui.selected] || {}) };
     const shown = { owner: v("city-owner"), planned: v("city-planned"), backup: v("city-backup"), status: v("city-status"), priority: v("city-priority"), date: v("city-date"), notes: v("city-notes"), coords: v("city-coords"), locked: document.getElementById("city-locked").checked };
-    const differs = ui.cityDirty ? [] : Object.keys(shown).filter((k) => shown[k] !== record[k]);
+    // Fields this person has not edited always show the plan, even while they are editing others.
+    const differs = Object.keys(shown).filter((k) => !(ui.cityDirty && ui.cityTouched[k]) && shown[k] !== record[k]);
     return {
       id: ui.selected,
       disabled: document.getElementById("city-fields").disabled,
@@ -599,6 +607,8 @@ async function editCity(p) {
     await closeEditor(p);
     return "went read-only while typing";
   }
+  // Fields this person never touched must show the plan, or Save would leave something the form did not show.
+  if (ready.differs.length) await anomaly(p, "edit city", `${id}: mid-edit the form shows a different ${ready.differs.join(", ")} than the plan, in fields this person did not touch`);
   const sent = ready.shown;
   const before = await toastCount(p);
   // The plan can be locked in the moment between reading the form and reaching for Save.

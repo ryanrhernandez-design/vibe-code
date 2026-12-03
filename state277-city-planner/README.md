@@ -39,9 +39,10 @@ Unofficial planning aid made by state 277 players. Not affiliated with Last Z or
 | Leader | Leader passcode | Plan cities that are not finalized, and trade hubs |
 | Admin | Admin passcode | Everything: roster, adding, moving and removing hubs, moving cities, lock, passcodes, import, wipe |
 
-The admin sees the leader passcode in **Admin** and can change it at any time. Changing a
-passcode signs out everyone who used the old one. Eight wrong passcodes from one address
-block that address for ten minutes.
+The admin sees the leader passcode in **Admin** and can change it at any time. Changing any
+passcode, or turning the viewing passcode on or off, signs out everyone except the admin
+who made the change; they sign in again with the current passcode. Eight wrong passcodes
+from one address block that address for ten minutes.
 
 Passcodes belong in alliance chat, not in this repository.
 
@@ -93,7 +94,9 @@ Every edit is a small operation, such as "set the planned owner of C5 to STRY". 
 browser sends it to the server. The server checks it with the same `checkOp` the browser
 used, applies it, gives it the next version number, stores it and sends it to everyone
 connected over WebSocket. Two people editing different fields of the same city both keep
-their change. A browser that misses a version reloads the whole plan.
+their change: an open form keeps the fields you edited and follows the plan in all the
+others, so it always shows what Save will leave on the server. A browser that misses a
+version reloads the whole plan.
 
 ## Tests
 
@@ -101,14 +104,15 @@ Both suites start their own local server with an empty database and drive real b
 They need Playwright with Chromium (`npm i --no-save playwright && npx playwright install chromium`).
 
 ```sh
-npm run test:scenarios                               # 32 scripted scenarios, about 2 minutes
+npm run test:scenarios                               # 33 scripted scenarios, about 2 minutes
 npm run simulate -- --minutes=10 --users=10 --seed=7117
 npm test                                             # scenarios, then a 2-minute simulation
 ```
 
 **Scenarios** (`test/scenarios.mjs`): four people share one plan, an admin and a leader on
 desktops, a leader and a viewer on phones. Each scenario checks one promise: sign-in,
-live updates, two leaders on one city, quick assign, finalized cities, plan lock, roster
+live updates, two leaders on one city, a form that changes under its editor, quick assign,
+finalized cities, plan lock, roster
 changes, moving cities, planning hubs, adding and removing hubs, offline and back, reload,
 export and import, PNG export,
 pinch and pan, a 320 px phone, a tablet, keyboard use, hostile text, malformed requests,
