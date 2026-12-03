@@ -7,7 +7,9 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node test/e2e.mjs"
+    "test": "node test/scenarios.mjs && node test/simulate.mjs --minutes=2",
+    "test:scenarios": "node test/scenarios.mjs",
+    "simulate": "node test/simulate.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

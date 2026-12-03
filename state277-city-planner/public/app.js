@@ -1048,9 +1048,14 @@ function bindDialogs() {
 
 // --------------------------------------------------------------- alliances
 
+const allianceRows = new Map(); // alliance id -> the inputs of its row in the Manage dialog
+let allianceRowsKey = "";
+
 function renderAllianceDialog() {
   const p = plan();
   const cornerOptions = [["", "No starting corner"], ...Object.entries(CORNERS).map(([k, v]) => [k, `Starts ${v.toLowerCase()}`])];
+  allianceRows.clear();
+  allianceRowsKey = p.alliances.map((a) => a.id).join("|");
   $("alliance-list").replaceChildren(
     ...p.alliances.map((a) => {
       const color = h("input", { type: "color", value: safeColor(a.color), "aria-label": `${a.tag} map colour` });
@@ -1059,19 +1064,28 @@ function renderAllianceDialog() {
       const power = h("input", { type: "text", inputmode: "numeric", value: a.power ? String(a.power) : "", placeholder: "Power", "aria-label": `${a.tag} power`, autocomplete: "off" });
       const corner = h("select", { "aria-label": `${a.tag} starting corner` }, ...cornerOptions.map(([v, label]) => h("option", { value: v, text: label })));
       corner.value = a.corner || "";
-      const save = () =>
-        send(
+      const save = async () => {
+        if (!tag.value.trim() || !name.value.trim()) {
+          showError("alliance-error", "An alliance needs both a tag and a name.");
+          syncAllianceDialog(true);
+          return;
+        }
+        showError("alliance-error", "");
+        const ok = await send(
           {
             t: "alliance",
             a: { id: a.id, tag: tag.value, name: name.value, color: color.value, power: Number(String(power.value).replace(/[^\d]/g, "")) || 0, corner: corner.value },
           },
           null,
         );
+        if (!ok) syncAllianceDialog(true);
+      };
       for (const input of [color, tag, name, power, corner]) input.addEventListener("change", save);
       const remove = h("button", {
         type: "button",
         class: "button danger small",
         text: "Remove",
+        "aria-label": `Remove ${a.tag}`,
         onclick: async () => {
           const used = CITIES.some((c) => {
             const r = cityOf(plan(), c.id);
@@ -1081,9 +1095,25 @@ function renderAllianceDialog() {
           if (ok) await send({ t: "allianceRemove", id: a.id }, `Removed ${a.tag}.`);
         },
       });
-      return h("div", { class: "alliance-item" }, h("div", { class: "alliance-row" }, color, tag, name, remove), h("div", { class: "alliance-row2" }, power, corner));
+      allianceRows.set(a.id, { color, tag, name, power, corner });
+      return h("div", { class: "alliance-item", "data-alliance": a.id }, h("div", { class: "alliance-row" }, color, tag, name, remove), h("div", { class: "alliance-row2" }, power, corner));
     }),
   );
+}
+
+// Keeps the open Manage dialog in step with the plan without wiping what the admin is typing.
+function syncAllianceDialog(force = false) {
+  const p = plan();
+  if (p.alliances.map((a) => a.id).join("|") !== allianceRowsKey) return renderAllianceDialog();
+  for (const a of p.alliances) {
+    const row = allianceRows.get(a.id);
+    if (!row) continue;
+    const want = { color: safeColor(a.color), tag: a.tag, name: a.name, power: a.power ? String(a.power) : "", corner: a.corner || "" };
+    for (const [key, input] of Object.entries(row)) {
+      if (!force && input === document.activeElement) continue;
+      if (input.value !== want[key]) input.value = want[key];
+    }
+  }
 }
 
 function bindAlliances() {
@@ -1394,7 +1424,7 @@ function bindForms() {
 function onChange(detail) {
   // A record that was open may have gone (alliance removed and so on): keep the form honest.
   render();
-  if ($("alliance-dialog").open && !$("alliance-dialog").contains(document.activeElement?.closest?.(".alliance-item") || null)) renderAllianceDialog();
+  if ($("alliance-dialog").open) syncAllianceDialog();
   const op = detail?.op;
   if (!op) return;
   const colorFor = (id) => allianceOf(plan(), cityOf(plan(), id).planned)?.color;
