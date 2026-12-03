@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#15181b">
+<title>State 277 City Planner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&amp;family=Barlow+Semi+Condensed:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">277</span>
+    <div class="brand-text">
+      <p class="brand-kicker">Last Z &middot; State 277 &middot; Territory board</p>
+      <h1 id="plan-title">State 277 City Plan</h1>
+    </div>
+  </div>
+  <div class="session">
+    <span class="sync" id="sync" data-state="loading"><i aria-hidden="true"></i><span id="sync-text">Loading</span></span>
+    <button type="button" class="chip-button" id="presence-button" hidden></button>
+    <button type="button" class="button" id="account-button" hidden>Sign in to edit</button>
+  </div>
+</header>
+
+<div class="ticker" id="ticker" aria-hidden="true"><span class="ticker-tag">Latest</span><span class="ticker-text" id="ticker-text">Waiting for the first change</span></div>
+
+<div class="notices" id="notices"></div>
+
+<section class="stats" aria-label="Plan summary">
+  <div class="stat"><span>Assigned</span><b id="stat-assigned">0</b><em id="stat-assigned-bar"><i></i></em></div>
+  <div class="stat"><span>Unassigned</span><b id="stat-unassigned">87</b></div>
+  <div class="stat stat-warn"><span>Contested</span><b id="stat-contested">0</b></div>
+  <div class="stat"><span>Finalized</span><b id="stat-finalized">0</b></div>
+  <div class="stat stat-quiet"><span>Cities + Capital</span><b id="stat-cities">86 + 1</b></div>
+  <div class="stat stat-quiet"><span>Trade hubs held</span><b id="stat-hubs">0 / 10</b></div>
+  <div class="stat stat-quiet"><span>Alliances</span><b id="stat-alliances">0</b></div>
+</section>
+
+<details class="toolbar-wrap" id="toolbar-wrap" open>
+<summary>Filters, layers and export</summary>
+<section class="toolbar" aria-label="Map controls">
+  <div class="field">
+    <label for="filter-alliance">Alliance</label>
+    <select id="filter-alliance"></select>
+  </div>
+  <div class="field">
+    <label for="filter-level">City level</label>
+    <select id="filter-level">
+      <option value="">All levels</option>
+      <option value="1">Level 1</option>
+      <option value="2">Level 2</option>
+      <option value="3">Level 3</option>
+      <option value="4">Level 4</option>
+      <option value="5">Level 5</option>
+      <option value="6">Level 6</option>
+      <option value="7">Capital</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="filter-status">Status</label>
+    <select id="filter-status"></select>
+  </div>
+  <div class="field">
+    <label for="color-by">Colour by</label>
+    <select id="color-by">
+      <option value="planned">Planned alliance</option>
+      <option value="owner">Current owner</option>
+    </select>
+  </div>
+  <div class="field" id="paint-field" hidden>
+    <label for="paint">Quick assign</label>
+    <select id="paint"></select>
+  </div>
+  <div class="layers" role="group" aria-label="Map layers">
+    <button type="button" class="toggle" id="toggle-labels" aria-pressed="true">Labels</button>
+    <button type="button" class="toggle" id="toggle-hubs" aria-pressed="true">Trade hubs</button>
+    <button type="button" class="toggle" id="toggle-routes" aria-pressed="true">Routes</button>
+  </div>
+  <div class="toolbar-actions">
+    <button type="button" class="button ghost" id="export-png">Save image</button>
+    <button type="button" class="button ghost" id="export-json">Export plan</button>
+    <button type="button" class="button ghost" id="open-admin" hidden>Admin</button>
+  </div>
+</section>
+</details>
+
+<main class="workspace">
+  <section class="map-column">
+    <div class="map-frame" id="map-frame">
+      <div class="corner-row">
+        <span class="corner" id="corner-tl"></span>
+        <span class="compass">North</span>
+        <span class="corner right" id="corner-tr"></span>
+      </div>
+      <div class="map-stage" id="map-stage">
+        <svg id="map" role="group" aria-label="State 277 map. Each territory is one city."></svg>
+        <div class="map-mode" id="map-mode" hidden></div>
+        <div class="map-blocked" id="map-blocked" hidden>
+          <p>This plan is private to state 277.</p>
+          <button type="button" class="button primary" id="blocked-signin">Enter passcode</button>
+        </div>
+      </div>
+      <div class="corner-row">
+        <span class="corner" id="corner-bl"></span>
+        <div class="zoom" role="group" aria-label="Zoom">
+          <button type="button" id="zoom-out" aria-label="Zoom out">&minus;</button>
+          <button type="button" id="zoom-reset" aria-label="Show the whole map" class="zoom-fit">Fit</button>
+          <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+        </div>
+        <span class="corner right" id="corner-br"></span>
+      </div>
+    </div>
+    <ul class="map-key" id="map-key">
+      <li><i class="key key-proposed"></i>Proposed</li>
+      <li><i class="key key-confirmed"></i>Confirmed</li>
+      <li><i class="key key-priority"></i>High priority</li>
+      <li><i class="key key-contested"></i>Contested</li>
+      <li><i class="key key-final"></i>Finalized</li>
+      <li><i class="key key-hub"></i>Trade hub</li>
+      <li><i class="key key-route"></i>Advance route</li>
+    </ul>
+    <p class="map-help" id="map-help">Tap a territory to open its record. Pinch, or use the &minus; and + buttons under the map, to zoom.</p>
+    <section class="panel activity-panel">
+      <div class="panel-head">
+        <h2>Recent changes</h2>
+      </div>
+      <ol class="activity" id="activity"></ol>
+    </section>
+  </section>
+
+  <aside class="side">
+    <section class="panel editor" id="editor" aria-live="polite">
+      <div class="editor-empty" id="editor-empty">
+        <h2>Pick a city</h2>
+        <p>Choose any territory on the map to see who it is planned for, its status and notes.</p>
+      </div>
+      <form id="city-form" hidden novalidate>
+        <div class="editor-head">
+          <div>
+            <p class="eyebrow">Selected territory</p>
+            <h2><span id="city-name">A1</span> <span class="level-badge" id="city-level">Level 1</span></h2>
+            <p class="stamp" id="city-stamp"></p>
+          </div>
+          <button type="button" class="icon-button" id="close-editor" aria-label="Close">&times;</button>
+        </div>
+        <p class="form-hint" id="form-hint" hidden></p>
+        <fieldset id="city-fields">
+          <div class="field">
+            <label for="city-planned">Planned alliance</label>
+            <select id="city-planned"></select>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="city-status">Status</label>
+              <select id="city-status"></select>
+            </div>
+            <div class="field">
+              <label for="city-priority">Priority</label>
+              <select id="city-priority">
+                <option value="normal">Normal</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="city-owner">Current owner</label>
+              <select id="city-owner"></select>
+            </div>
+            <div class="field">
+              <label for="city-backup">Backup alliance</label>
+              <select id="city-backup"></select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="city-date">Capture or transfer date</label>
+              <input type="date" id="city-date">
+            </div>
+            <div class="field">
+              <label for="city-coords">In-game coordinates</label>
+              <input type="text" id="city-coords" maxlength="24" placeholder="X:512 Y:388" autocomplete="off">
+            </div>
+          </div>
+          <div class="field">
+            <label for="city-notes">Notes</label>
+            <textarea id="city-notes" rows="3" maxlength="600"></textarea>
+          </div>
+          <label class="check" id="city-locked-row">
+            <input type="checkbox" id="city-locked">
+            <span>Finalized: only an admin can change it</span>
+          </label>
+        </fieldset>
+        <div class="form-actions" id="city-actions">
+          <button type="submit" class="button primary" id="save-city">Save city</button>
+          <button type="button" class="button ghost" id="clear-city">Clear assignment</button>
+        </div>
+        <button type="button" class="button primary wide" id="editor-signin" hidden>Sign in to edit</button>
+      </form>
+      <form id="hub-form" hidden novalidate>
+        <div class="editor-head">
+          <div>
+            <p class="eyebrow">Trade hub</p>
+            <h2><span id="hub-name">H1</span> <span class="level-badge" id="hub-level">Lv.3</span></h2>
+            <p class="stamp" id="hub-stamp"></p>
+          </div>
+          <button type="button" class="icon-button" id="close-hub" aria-label="Close">&times;</button>
+        </div>
+        <p class="form-hint" id="hub-hint" hidden></p>
+        <fieldset id="hub-fields">
+          <div class="field">
+            <label for="hub-holder">Planned holder</label>
+            <select id="hub-holder"></select>
+          </div>
+          <div class="field">
+            <label for="hub-coords">In-game coordinates</label>
+            <input type="text" id="hub-coords" maxlength="24" placeholder="X:512 Y:388" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="hub-notes">Notes</label>
+            <textarea id="hub-notes" rows="3" maxlength="300"></textarea>
+          </div>
+        </fieldset>
+        <div class="form-actions" id="hub-actions">
+          <button type="submit" class="button primary" id="save-hub">Save hub</button>
+        </div>
+        <button type="button" class="button primary wide" id="hub-signin" hidden>Sign in to edit</button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Alliances</h2>
+        <button type="button" class="button ghost small" id="manage-alliances" hidden>Manage</button>
+      </div>
+      <div class="table-scroll">
+        <table class="roster" id="roster">
+          <thead>
+            <tr>
+              <th scope="col">Alliance</th>
+              <th scope="col" class="num">Cities</th>
+              <th scope="col" class="num" title="Level 1">L1</th>
+              <th scope="col" class="num" title="Level 2">L2</th>
+              <th scope="col" class="num" title="Level 3">L3</th>
+              <th scope="col" class="num" title="Level 4">L4</th>
+              <th scope="col" class="num" title="Level 5">L5</th>
+              <th scope="col" class="num" title="Level 6">L6</th>
+              <th scope="col" class="num" title="Capital">Cap</th>
+            </tr>
+          </thead>
+          <tbody id="roster-body"></tbody>
+        </table>
+      </div>
+      <p class="panel-note">Counts are planned cities. Tap a row to show only that alliance on the map.</p>
+    </section>
+
+  </aside>
+</main>
+
+<footer class="foot">
+  <p id="foot-mode"></p>
+  <p>Unofficial planning aid made by state 277 players. Not affiliated with Last Z or its publisher.</p>
+</footer>
+
+<!-- Sign in -->
+<dialog id="login-dialog" aria-labelledby="login-title">
+  <form id="login-form" novalidate>
+    <div class="dialog-head">
+      <h2 id="login-title">Sign in</h2>
+      <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
+    </div>
+    <p class="dialog-lead" id="login-lead">Leaders sign in with the passcode shared by state leadership. Your name is shown next to your changes.</p>
+    <div class="field">
+      <label for="login-name">Your in-game name</label>
+      <input type="text" id="login-name" maxlength="24" autocomplete="nickname" required>
+    </div>
+    <div class="field" id="login-alliance-field">
+      <label for="login-alliance">Your alliance</label>
+      <select id="login-alliance"></select>
+    </div>
+    <div class="field">
+      <label for="login-code" id="login-code-label">Passcode</label>
+      <input type="password" id="login-code" maxlength="64" autocomplete="current-password" required>
+    </div>
+    <p class="form-error" id="login-error" role="alert" hidden></p>
+    <div class="form-actions">
+      <button type="submit" class="button primary" id="login-submit">Sign in</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Account -->
+<dialog id="account-dialog" aria-labelledby="account-title">
+  <div class="dialog-head">
+    <h2 id="account-title">Signed in</h2>
+    <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
+  </div>
+  <p class="dialog-lead" id="account-lead"></p>
+  <div class="form-actions">
+    <button type="button" class="button ghost" id="sign-out">Sign out</button>
+  </div>
+</dialog>
+
+<!-- Who is online -->
+<dialog id="presence-dialog" aria-labelledby="presence-title">
+  <div class="dialog-head">
+    <h2 id="presence-title">Online now</h2>
+    <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
+  </div>
+  <ul class="people" id="presence-list"></ul>
+</dialog>
+
+<!-- Alliances -->
+<dialog id="alliance-dialog" class="wide-dialog" aria-labelledby="alliance-title">
+  <div class="dialog-head">
+    <h2 id="alliance-title">Manage alliances</h2>
+    <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
+  </div>
+  <p class="dialog-lead">Changes save as you make them and show up for everyone. One alliance per starting corner.</p>
+  <div class="alliance-list" id="alliance-list"></div>
+  <form id="alliance-add" class="alliance-add" novalidate>
+    <h3>Add an alliance</h3>
+    <div class="alliance-row">
+      <input type="color" id="new-color" value="#5fa8d3" aria-label="Map colour">
+      <input type="text" id="new-tag" maxlength="8" placeholder="Tag" aria-label="Alliance tag" autocomplete="off">
+      <input type="text" id="new-name" maxlength="40" placeholder="Alliance name" aria-label="Alliance name" autocomplete="off">
+      <button type="submit" class="button primary small">Add</button>
+    </div>
+    <p class="form-error" id="alliance-error" role="alert" hidden></p>
+  </form>
+</dialog>
+
+<!-- Admin -->
+<dialog id="admin-dialog" class="wide-dialog" aria-labelledby="admin-title">
+  <div class="dialog-head">
+    <h2 id="admin-title">Admin</h2>
+    <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
+  </div>
+
+  <section class="admin-block" id="admin-codes" hidden>
+    <h3>Passcodes</h3>
+    <p class="dialog-lead">Share the leader passcode only with people who may change the plan. Changing any passcode signs everyone out.</p>
+    <div class="field">
+      <label for="admin-edit-code">Leader passcode (can edit)</label>
+      <div class="input-row">
+        <input type="text" id="admin-edit-code" maxlength="64" autocomplete="off" spellcheck="false">
+        <button type="button" class="button ghost small" id="copy-edit-code">Copy</button>
+      </div>
+    </div>
+    <div class="field">
+      <label for="admin-view-code">Viewing passcode (leave empty so anyone with the link can view)</label>
+      <input type="text" id="admin-view-code" maxlength="64" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="admin-admin-code">New admin passcode (leave empty to keep the current one)</label>
+      <input type="password" id="admin-admin-code" maxlength="64" autocomplete="new-password">
+    </div>
+    <p class="form-error" id="admin-error" role="alert" hidden></p>
+    <div class="form-actions">
+      <button type="button" class="button primary small" id="save-codes">Save passcodes</button>
+      <button type="button" class="button ghost small" id="new-edit-code">Generate a new leader passcode</button>
+      <button type="button" class="button ghost small" id="sign-out-all">Sign everyone out</button>
+    </div>
+  </section>
+
+  <section class="admin-block">
+    <h3>Plan</h3>
+    <div class="field">
+      <label for="admin-title-input">Title</label>
+      <input type="text" id="admin-title-input" maxlength="60" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="admin-note">Notice shown to everyone (optional)</label>
+      <textarea id="admin-note" rows="2" maxlength="300"></textarea>
+    </div>
+    <label class="check">
+      <input type="checkbox" id="admin-locked">
+      <span>Lock the plan: leaders can view but only admins can change it</span>
+    </label>
+    <div class="form-actions">
+      <button type="button" class="button primary small" id="save-meta">Save plan settings</button>
+    </div>
+  </section>
+
+  <section class="admin-block">
+    <h3>Map</h3>
+    <p class="dialog-lead">Trade hubs start at placeholder positions. Drag each hub to where the in-game hub list puts it, and drag any city that sits in the wrong place for state 277. Territories redraw around it.</p>
+    <div class="form-actions">
+      <button type="button" class="button ghost small" id="toggle-move">Move cities and hubs on the map</button>
+      <button type="button" class="button ghost small" id="reset-layout">Restore standard positions</button>
+    </div>
+  </section>
+
+  <section class="admin-block">
+    <h3>Whole-plan actions</h3>
+    <div class="form-actions">
+      <button type="button" class="button ghost small" id="draft-corners">Draft a split from starting corners</button>
+      <label class="button ghost small file-button">Import a plan file<input type="file" id="import-file" accept=".json,application/json"></label>
+      <button type="button" class="button danger small" id="reset-plan">Clear every assignment</button>
+    </div>
+    <p class="panel-note">The draft gives each city without a plan to the alliance whose starting corner is closest, marked Proposed. The Capital and finalized cities are left alone.</p>
+  </section>
+</dialog>
+
+<!-- Confirm -->
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
+  <div class="dialog-head">
+    <h2 id="confirm-title">Are you sure?</h2>
+  </div>
+  <p class="dialog-lead" id="confirm-text"></p>
+  <div class="form-actions">
+    <button type="button" class="button danger" id="confirm-yes">Yes</button>
+    <button type="button" class="button ghost" id="confirm-no">Cancel</button>
+  </div>
+</dialog>
+
+<!-- Copy fallback when a file cannot be saved -->
+<dialog id="copy-dialog" class="wide-dialog" aria-labelledby="copy-title">
+  <div class="dialog-head">
+    <h2 id="copy-title">Plan export</h2>
+    <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
+  </div>
+  <p class="dialog-lead">Copy this text and keep it somewhere safe. It can be imported again from Admin.</p>
+  <textarea id="copy-text" rows="10" readonly></textarea>
+  <div class="form-actions">
+    <button type="button" class="button primary small" id="copy-copy">Copy</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
