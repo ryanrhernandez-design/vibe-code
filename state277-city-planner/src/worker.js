@@ -5,7 +5,7 @@
 // change in order and pushes it to everyone connected over WebSocket.
 
 import { DurableObject } from "cloudflare:workers";
-import { defaultPlan, checkOp, applyOp, describeOp, allianceOf, CITY_BY_ID, HUB_BY_ID } from "../public/core.js";
+import { defaultPlan, checkOp, applyOp, describeOp, allianceOf, upgradeHubs, HUB_SEED, CITY_BY_ID, HUB_BY_ID } from "../public/core.js";
 
 const ROOM_NAME = "state-277";
 const SESSION_DAYS = 30;
@@ -114,7 +114,8 @@ export class PlannerRoom extends DurableObject {
 
   async load() {
     const stored = await this.ctx.storage.get(["plan", "version", "log", "config"]);
-    this.plan = { ...defaultPlan(), ...(stored.get("plan") || {}) };
+    const saved = stored.get("plan");
+    this.plan = { ...defaultPlan(), ...(saved || {}) };
     this.version = stored.get("version") || 0;
     this.log = stored.get("log") || [];
     this.config = stored.get("config");
@@ -126,8 +127,17 @@ export class PlannerRoom extends DurableObject {
         viewCode: "",
         adminHash: "",
         adminSalt: "",
+        hubSeed: HUB_SEED,
       };
       await this.ctx.storage.put("config", this.config);
+    }
+    if ((this.config.hubSeed || 1) < HUB_SEED) {
+      // The hub list grew. A plan saved with the first list is brought up to date, once. Either
+      // way the version moves on, so a screen that is open reloads the plan when it reconnects.
+      if (saved) upgradeHubs(this.plan);
+      this.version += 1;
+      this.config.hubSeed = HUB_SEED;
+      await this.ctx.storage.put({ plan: this.plan, version: this.version, config: this.config });
     }
   }
 
