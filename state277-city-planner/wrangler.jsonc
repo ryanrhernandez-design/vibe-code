@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "state277-city-planner",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-10-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "PLANNER", "class_name": "PlannerRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PlannerRoom"] }],
+  "observability": { "enabled": true }
+}

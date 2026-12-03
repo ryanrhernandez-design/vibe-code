@@ -1,0 +1,1454 @@
+// State 277 City Planner: the page. Draws the map, edits records, and keeps
+// everything in step with whichever store (server, Claude, local) is in use.
+
+import {
+  STATE_NUMBER,
+  MAP_W,
+  MAP_H,
+  STATUSES,
+  CORNERS,
+  LEVEL_LABELS,
+  CITIES,
+  CITY_BY_ID,
+  HUBS,
+  HUB_BY_ID,
+  cityOf,
+  hubOf,
+  positionOf,
+  allianceOf,
+  emptyCity,
+  planStats,
+  draftFromCorners,
+  advanceRoutes,
+  tradeRoutes,
+  exportPlan,
+  formatPower,
+} from "./core.js";
+import { voronoiCells, polygonPath } from "./voronoi.js";
+import { createStore } from "./stores.js";
+import { renderPlanImage } from "./export-image.js";
+
+const SVG = "http://www.w3.org/2000/svg";
+const $ = (id) => document.getElementById(id);
+const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
+function h(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === false || v === null || v === undefined) continue;
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else if (k === "style") for (const [p, val] of Object.entries(v)) node.style.setProperty(p, val);
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "value") node.value = v;
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) node.append(c);
+  return node;
+}
+
+function s(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined && v !== false) node.setAttribute(k, v);
+  for (const c of children) if (c) node.append(c);
+  return node;
+}
+
+const safeColor = (c) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : "#888888");
+const CORNER_GLYPH = { tl: "\u25E4", tr: "\u25E5", bl: "\u25E3", br: "\u25E2" };
+
+// ---------------------------------------------------------------- ui state
+
+const ui = {
+  selected: "",
+  filters: { alliance: "", level: "", status: "" },
+  colorBy: "planned",
+  labels: true,
+  hubs: true,
+  routes: true,
+  paint: "",
+  moveMode: false,
+  view: { x: 0, y: 0, w: MAP_W, h: MAP_H },
+  booted: false,
+  cityDirty: false,
+  cityBase: "",
+  hubDirty: false,
+  hubBase: "",
+  tempPos: null, // { id, x, y } while an admin drags a marker
+};
+
+let store;
+const svg = $("map");
+const stage = $("map-stage");
+const layer = {};
+const cellEls = {};
+const markerEls = {};
+const hubEls = {};
+let cellPolys = {};
+let geometryKey = "";
+let routesKey = "";
+let tradeKey = "";
+let optionsKey = "";
+
+const plan = () => store.plan;
+const canEdit = () => store.canEdit;
+const isAdmin = () => store.isAdmin;
+
+// ------------------------------------------------------------- map: build
+
+function buildMap() {
+  svg.setAttribute("viewBox", `0 0 ${MAP_W} ${MAP_H}`);
+  svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+  const grid = s("g", { class: "grid" });
+  for (let x = 50; x < MAP_W; x += 50) grid.append(s("line", { x1: x, y1: 0, x2: x, y2: MAP_H }));
+  for (let y = 50; y < MAP_H; y += 50) grid.append(s("line", { x1: 0, y1: y, x2: MAP_W, y2: y }));
+  layer.cells = s("g", { id: "cells" });
+  layer.routes = s("g", { id: "routes" });
+  layer.trades = s("g", { id: "trades" });
+  layer.selection = s("path", { class: "selection", d: "" });
+  layer.pings = s("g", { id: "pings" });
+  layer.hubs = s("g", { id: "hubs" });
+  layer.markers = s("g", { id: "markers" });
+  layer.viewers = s("g", { id: "viewers" });
+  layer.scan = s("rect", { class: "scan", x: 0, y: 0, width: 5, height: MAP_H });
+  svg.append(grid, layer.cells, layer.routes, layer.trades, layer.selection, layer.pings, layer.hubs, layer.markers, layer.viewers, layer.scan);
+
+  for (const city of CITIES) {
+    const cell = s("path", { class: `cell${city.level === 7 ? " capital-cell" : ""}`, "data-id": city.id, "data-kind": "city" });
+    cellEls[city.id] = cell;
+    layer.cells.append(cell);
+
+    const marker = s("g", { class: `marker${city.level === 7 ? " capital" : ""}`, "data-id": city.id, "data-kind": "city", tabindex: "0", role: "button" });
+    if (city.level === 7) {
+      const hex = [];
+      for (let i = 0; i < 6; i++) hex.push(`${(Math.cos((Math.PI / 3) * i) * 17).toFixed(1)},${(Math.sin((Math.PI / 3) * i) * 17).toFixed(1)}`);
+      marker.append(s("circle", { class: "ring", r: 23 }), s("polygon", { class: "pill", points: hex.join(" ") }));
+      const label = s("text", { y: 0.5 });
+      label.textContent = "CAP";
+      marker.append(label, s("circle", { class: "lock", cx: 13, cy: -13, r: 3.4 }));
+    } else {
+      const w = 9 + city.id.length * 6.1;
+      marker.append(s("rect", { class: "pill", x: -w / 2, y: -8, width: w, height: 16, rx: 2 }), s("circle", { class: "dot", r: 4.2 }));
+      const label = s("text", { y: 0.5 });
+      label.textContent = city.id;
+      marker.append(label, s("circle", { class: "lock", cx: w / 2, cy: -8, r: 3.2 }));
+    }
+    markerEls[city.id] = marker;
+    layer.markers.append(marker);
+  }
+
+  for (const hub of HUBS) {
+    const r = 6 + hub.level * 2.4;
+    const g = s("g", { class: `hub lv${hub.level}`, "data-id": hub.id, "data-kind": "hub", tabindex: "0", role: "button" });
+    g.append(
+      s("circle", { class: "halo", r: r + 2 }),
+      s("polygon", { class: "diamond", points: `0,${-r} ${r},0 0,${r} ${-r},0` }),
+    );
+    const label = s("text", { y: 0.5 });
+    label.textContent = String(hub.level);
+    g.append(label);
+    hubEls[hub.id] = g;
+    layer.hubs.append(g);
+  }
+}
+
+const toUnits = (pos) => ({ x: (pos.x / 100) * MAP_W, y: (pos.y / 100) * MAP_H });
+
+function cityPoint(id) {
+  if (ui.tempPos?.id === id) return toUnits(ui.tempPos);
+  return toUnits(positionOf(plan(), id));
+}
+
+function hubPoint(id) {
+  if (ui.tempPos?.id === id) return toUnits(ui.tempPos);
+  return toUnits(hubOf(plan(), id));
+}
+
+function updateGeometry(force = false) {
+  const key = JSON.stringify([plan().layout, ui.tempPos && CITY_BY_ID[ui.tempPos.id] ? ui.tempPos : null]);
+  if (!force && key === geometryKey) return;
+  geometryKey = key;
+  const points = CITIES.map((c) => cityPoint(c.id));
+  const cells = voronoiCells(points, MAP_W, MAP_H);
+  cellPolys = {};
+  CITIES.forEach((city, i) => {
+    cellPolys[city.id] = cells[i];
+    cellEls[city.id].setAttribute("d", polygonPath(cells[i]));
+    cellEls[city.id].style.setProperty("--d", `${((points[i].x / MAP_W) * 0.95).toFixed(2)}s`);
+    markerEls[city.id].style.setProperty("--d", `${((points[i].x / MAP_W) * 0.95).toFixed(2)}s`);
+  });
+  placeMarkers();
+}
+
+function pxPerUnit() {
+  const width = stage.clientWidth || 800;
+  return width / ui.view.w;
+}
+
+function markerScale() {
+  const width = stage.clientWidth || 800;
+  const base = Math.min(1.3, Math.max(0.82, width / 520));
+  const zoom = MAP_W / ui.view.w;
+  return (base * zoom ** 0.32) / pxPerUnit();
+}
+
+function placeMarkers() {
+  if (!store) return;
+  const k = markerScale().toFixed(4);
+  for (const city of CITIES) {
+    const p = cityPoint(city.id);
+    markerEls[city.id].setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${k})`);
+  }
+  for (const hub of HUBS) {
+    const p = hubPoint(hub.id);
+    hubEls[hub.id].setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${k})`);
+    hubEls[hub.id].style.setProperty("--d", `${((p.x / MAP_W) * 0.95).toFixed(2)}s`);
+  }
+  placeViewers();
+}
+
+// ------------------------------------------------------------ map: render
+
+function matchesFilters(cityId) {
+  const c = cityOf(plan(), cityId);
+  const f = ui.filters;
+  const shown = ui.colorBy === "owner" ? c.owner : c.planned;
+  if (f.alliance === "__none" ? shown : f.alliance && shown !== f.alliance) return false;
+  if (f.level && String(CITY_BY_ID[cityId].level) !== f.level) return false;
+  if (f.status && c.status !== f.status) return false;
+  return true;
+}
+
+const STATUS_OPACITY = {
+  Unassigned: 0.45,
+  Proposed: 0.42,
+  Reserved: 0.6,
+  "Planned Transfer": 0.6,
+  Contested: 0.6,
+  Confirmed: 0.9,
+  Protected: 0.9,
+  "Do Not Attack": 0.9,
+};
+
+function renderMap() {
+  updateGeometry();
+  const p = plan();
+  for (const city of CITIES) {
+    const c = cityOf(p, city.id);
+    const a = allianceOf(p, ui.colorBy === "owner" ? c.owner : c.planned);
+    const cell = cellEls[city.id];
+    const marker = markerEls[city.id];
+    const visible = matchesFilters(city.id);
+    cell.style.fill = a ? safeColor(a.color) : "";
+    cell.style.fillOpacity = a ? String(ui.colorBy === "owner" ? 0.85 : STATUS_OPACITY[c.status] ?? 0.6) : "";
+    cell.classList.toggle("dim", !visible);
+    marker.classList.toggle("dim", !visible);
+    marker.classList.toggle("selected", ui.selected === city.id);
+    marker.classList.toggle("locked", !!c.locked);
+    marker.classList.toggle("contested", c.status === "Contested");
+    marker.classList.toggle("high", c.priority === "high");
+    marker.classList.toggle("critical", c.priority === "critical");
+    const planned = allianceOf(p, c.planned);
+    marker.setAttribute(
+      "aria-label",
+      `${city.id}, ${LEVEL_LABELS[city.level]}, ${planned ? `planned for ${planned.tag}, ${c.status}` : "no plan yet"}`,
+    );
+  }
+  for (const hub of HUBS) {
+    const record = hubOf(p, hub.id);
+    const a = allianceOf(p, record.holder);
+    const g = hubEls[hub.id];
+    const diamond = g.querySelector(".diamond");
+    diamond.style.fill = a ? safeColor(a.color) : "";
+    g.classList.toggle("held", !!a);
+    g.classList.toggle("unplaced", !record.placed);
+    g.classList.toggle("selected", ui.selected === hub.id);
+    g.setAttribute(
+      "aria-label",
+      `Trade hub ${hub.id}, level ${hub.level}, ${a ? `planned for ${a.tag}` : "no holder planned"}${record.placed ? "" : ", position not confirmed"}`,
+    );
+  }
+  svg.classList.toggle("no-labels", !ui.labels);
+  svg.classList.toggle("no-hubs", !ui.hubs);
+  svg.classList.toggle("no-routes", !ui.routes);
+  svg.classList.toggle("moving", ui.moveMode);
+  layer.selection.setAttribute("d", CITY_BY_ID[ui.selected] ? polygonPath(cellPolys[ui.selected] || []) : "");
+  renderRoutes();
+  renderTrades();
+}
+
+function renderRoutes() {
+  const p = plan();
+  const key = JSON.stringify([
+    p.alliances.map((a) => [a.id, a.corner, a.color]),
+    CITIES.map((c) => p.cities[c.id]?.planned || ""),
+    p.layout,
+    ui.filters.alliance,
+  ]);
+  if (key === routesKey) return;
+  routesKey = key;
+  layer.routes.replaceChildren();
+  for (const route of advanceRoutes(p)) {
+    if (ui.filters.alliance && ui.filters.alliance !== route.alliance.id) continue;
+    const d = route.legs.map(([a, b]) => `M${a.x.toFixed(1)},${a.y.toFixed(1)}L${b.x.toFixed(1)},${b.y.toFixed(1)}`).join("");
+    const g = s("g", { class: "route" });
+    g.style.setProperty("--c", safeColor(route.alliance.color));
+    g.append(s("path", { class: "bed", d }), s("path", { class: "flow", d }));
+    layer.routes.append(g);
+  }
+}
+
+function renderTrades() {
+  const p = plan();
+  const key = JSON.stringify([HUBS.map((hub) => [hubPoint(hub.id).x, hubPoint(hub.id).y])]);
+  if (key === tradeKey) return;
+  tradeKey = key;
+  layer.trades.replaceChildren();
+  tradeRoutes(p).forEach(([a, b], i) => {
+    const from = ui.tempPos?.id === a.id ? hubPoint(a.id) : a;
+    const to = ui.tempPos?.id === b.id ? hubPoint(b.id) : b;
+    const d = `M${from.x.toFixed(1)},${from.y.toFixed(1)}L${to.x.toFixed(1)},${to.y.toFixed(1)}`;
+    const g = s("g", { class: "trade" });
+    g.append(s("path", { class: "line", d }));
+    if (!reducedMotion) {
+      const cargo = s("circle", { class: "cargo", r: 3 });
+      const length = Math.hypot(to.x - from.x, to.y - from.y);
+      const motion = s("animateMotion", { dur: `${Math.max(3, length / 55).toFixed(1)}s`, begin: `${(i * 0.7).toFixed(1)}s`, repeatCount: "indefinite", path: d });
+      cargo.append(motion);
+      g.append(cargo);
+    }
+    layer.trades.append(g);
+  });
+}
+
+function ping(id, color) {
+  if (reducedMotion) return;
+  const point = CITY_BY_ID[id] ? cityPoint(id) : HUB_BY_ID[id] ? hubPoint(id) : null;
+  if (!point) return;
+  const ring = s("circle", { class: "ping", cx: point.x, cy: point.y, r: 70 });
+  if (color) ring.style.setProperty("--c", safeColor(color));
+  layer.pings.append(ring);
+  setTimeout(() => ring.remove(), 1500);
+  const cell = cellEls[id];
+  if (cell) {
+    cell.classList.remove("flash");
+    void cell.getBoundingClientRect();
+    cell.classList.add("flash");
+    setTimeout(() => cell.classList.remove("flash"), 1200);
+  }
+}
+
+function placeViewers() {
+  layer.viewers.replaceChildren();
+  const people = store?.presence?.people || [];
+  const k = markerScale();
+  const seen = {};
+  for (const person of people) {
+    if (!person.focus || (person.name === store.session.name && person.role === store.session.role)) continue;
+    const point = CITY_BY_ID[person.focus] ? cityPoint(person.focus) : HUB_BY_ID[person.focus] ? hubPoint(person.focus) : null;
+    if (!point) continue;
+    const stack = (seen[person.focus] = (seen[person.focus] || 0) + 1);
+    const label = person.name.slice(0, 12);
+    const w = 10 + label.length * 5.3;
+    const g = s("g", { class: "viewer", transform: `translate(${point.x.toFixed(1)} ${point.y.toFixed(1)}) scale(${k.toFixed(4)})` });
+    const inner = s("g", { transform: `translate(0 ${-11 - stack * 13})` });
+    const rect = s("rect", { x: -w / 2, y: -6.5, width: w, height: 13, rx: 1.5 });
+    if (person.color) rect.style.setProperty("--c", safeColor(person.color));
+    const text = s("text", { x: 0, y: 0.5, "text-anchor": "middle" });
+    text.textContent = label;
+    inner.append(rect, text);
+    g.append(inner);
+    layer.viewers.append(g);
+  }
+}
+
+// ------------------------------------------------------- map: zoom and pan
+
+function setView(next) {
+  const w = Math.min(MAP_W, Math.max(MAP_W / 8, next.w));
+  const hgt = (w * MAP_H) / MAP_W;
+  const x = Math.min(MAP_W - w, Math.max(0, next.x));
+  const y = Math.min(MAP_H - hgt, Math.max(0, next.y));
+  ui.view = { x, y, w, h: hgt };
+  svg.setAttribute("viewBox", `${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${hgt.toFixed(2)}`);
+  svg.classList.toggle("zoomed", w < MAP_W - 0.5);
+  placeMarkers();
+}
+
+function clientToMap(clientX, clientY, view = ui.view) {
+  const box = stage.getBoundingClientRect();
+  return {
+    x: view.x + ((clientX - box.left) / box.width) * view.w,
+    y: view.y + ((clientY - box.top) / box.height) * view.h,
+  };
+}
+
+function zoomAt(factor, clientX, clientY) {
+  const box = stage.getBoundingClientRect();
+  const cx = clientX ?? box.left + box.width / 2;
+  const cy = clientY ?? box.top + box.height / 2;
+  const anchor = clientToMap(cx, cy);
+  const w = Math.min(MAP_W, Math.max(MAP_W / 8, ui.view.w / factor));
+  const hgt = (w * MAP_H) / MAP_W;
+  setView({
+    w,
+    x: anchor.x - ((cx - box.left) / box.width) * w,
+    y: anchor.y - ((cy - box.top) / box.height) * hgt,
+  });
+}
+
+function bindMapGestures() {
+  const pointers = new Map();
+  let gesture = null;
+
+  const startSingle = (e, target) => {
+    const item = target?.closest?.("[data-id]");
+    gesture = {
+      type: "tap",
+      id: item?.dataset.id || "",
+      kind: item?.dataset.kind || "",
+      onMarker: !!item && !item.classList.contains("cell"),
+      startX: e.clientX,
+      startY: e.clientY,
+      startView: { ...ui.view },
+      moved: false,
+      pointerType: e.pointerType,
+    };
+    if (ui.moveMode && isAdmin() && gesture.onMarker) gesture.type = "drag";
+  };
+
+  svg.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      svg.setPointerCapture(e.pointerId);
+    } catch {
+      /* not capturable: fine */
+    }
+    if (pointers.size === 1) startSingle(e, e.target);
+    else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      gesture = {
+        type: "pinch",
+        startDist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+        startView: { ...ui.view },
+        anchor: clientToMap((a.x + b.x) / 2, (a.y + b.y) / 2),
+      };
+    }
+  });
+
+  svg.addEventListener("pointermove", (e) => {
+    if (!pointers.has(e.pointerId) || !gesture) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (gesture.type === "pinch" && pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const ratio = Math.hypot(a.x - b.x, a.y - b.y) / gesture.startDist;
+      const w = Math.min(MAP_W, Math.max(MAP_W / 8, gesture.startView.w / ratio));
+      const hgt = (w * MAP_H) / MAP_W;
+      const box = stage.getBoundingClientRect();
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      setView({ w, x: gesture.anchor.x - ((mx - box.left) / box.width) * w, y: gesture.anchor.y - ((my - box.top) / box.height) * hgt });
+      return;
+    }
+    const dx = e.clientX - gesture.startX;
+    const dy = e.clientY - gesture.startY;
+    if (!gesture.moved && Math.hypot(dx, dy) > 6) gesture.moved = true;
+    if (!gesture.moved) return;
+    if (gesture.type === "drag") {
+      const pt = clientToMap(e.clientX, e.clientY);
+      ui.tempPos = {
+        id: gesture.id,
+        x: Math.min(99, Math.max(1, (pt.x / MAP_W) * 100)),
+        y: Math.min(99, Math.max(1, (pt.y / MAP_H) * 100)),
+      };
+      svg.classList.add("dragging");
+      scheduleDragFrame();
+    } else if (ui.view.w < MAP_W - 0.5) {
+      gesture.type = "pan";
+      svg.classList.add("dragging");
+      const scale = gesture.startView.w / stage.getBoundingClientRect().width;
+      setView({ w: gesture.startView.w, x: gesture.startView.x - dx * scale, y: gesture.startView.y - dy * scale });
+    }
+  });
+
+  const finish = (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.delete(e.pointerId);
+    try {
+      svg.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    const g = gesture;
+    if (pointers.size > 0) {
+      // One finger left after a pinch: carry on as a pan from here.
+      const [id, pos] = [...pointers.entries()][0];
+      gesture = { type: "pan", id: "", kind: "", startX: pos.x, startY: pos.y, startView: { ...ui.view }, moved: true, pointerId: id };
+      return;
+    }
+    gesture = null;
+    svg.classList.remove("dragging");
+    if (!g || e.type === "pointercancel") {
+      if (ui.tempPos) {
+        ui.tempPos = null;
+        updateGeometry(true);
+        tradeKey = "";
+        renderTrades();
+      }
+      return;
+    }
+    if (g.type === "drag" && g.moved && ui.tempPos) {
+      const { id, x, y } = ui.tempPos;
+      const op = CITY_BY_ID[id] ? { t: "move", id, x, y } : { t: "hubMove", id, x, y };
+      send(op, null).finally(() => {
+        ui.tempPos = null;
+        geometryKey = "";
+        tradeKey = "";
+        render();
+      });
+      return;
+    }
+    if ((g.type === "tap" || g.type === "drag") && !g.moved && g.id) activate(g.id, g.kind);
+  };
+  svg.addEventListener("pointerup", finish);
+  svg.addEventListener("pointercancel", finish);
+
+  svg.addEventListener(
+    "wheel",
+    (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+    },
+    { passive: false },
+  );
+
+  svg.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const item = e.target.closest?.("[data-id]");
+    if (!item) return;
+    e.preventDefault();
+    activate(item.dataset.id, item.dataset.kind);
+  });
+
+  $("zoom-in").addEventListener("click", () => zoomAt(1.6));
+  $("zoom-out").addEventListener("click", () => zoomAt(1 / 1.6));
+  $("zoom-reset").addEventListener("click", () => setView({ x: 0, y: 0, w: MAP_W }));
+  new ResizeObserver(() => placeMarkers()).observe(stage);
+}
+
+let dragFrame = 0;
+function scheduleDragFrame() {
+  if (dragFrame) return;
+  dragFrame = requestAnimationFrame(() => {
+    dragFrame = 0;
+    if (!ui.tempPos) return;
+    if (CITY_BY_ID[ui.tempPos.id]) updateGeometry();
+    else {
+      placeMarkers();
+      tradeKey = "";
+      renderTrades();
+    }
+  });
+}
+
+// ---------------------------------------------------------------- actions
+
+let toastTimer = 0;
+function toast(message, bad = false) {
+  const node = $("toast");
+  node.textContent = message;
+  node.classList.toggle("bad", bad);
+  node.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (node.hidden = true), bad ? 5200 : 2600);
+}
+
+async function send(op, okMessage) {
+  try {
+    await store.send(op);
+    if (okMessage) toast(okMessage);
+    return true;
+  } catch (err) {
+    toast(err.message || "That change could not be saved.", true);
+    return false;
+  }
+}
+
+function activate(id, kind) {
+  if (kind === "city" && ui.paint && canEdit() && !ui.moveMode) return void paintCity(id);
+  select(id);
+}
+
+async function paintCity(id) {
+  const c = cityOf(plan(), id);
+  const patch =
+    ui.paint === "__clear"
+      ? { planned: "", status: "Unassigned" }
+      : { planned: ui.paint, ...(c.status === "Unassigned" ? { status: "Proposed" } : {}) };
+  if (patch.planned === c.planned && (!patch.status || patch.status === c.status)) return;
+  await send({ t: "city", id, patch }, null);
+}
+
+function select(id) {
+  ui.selected = id;
+  ui.cityDirty = false;
+  ui.hubDirty = false;
+  ui.cityBase = "";
+  ui.hubBase = "";
+  const editor = $("editor");
+  editor.classList.toggle("open", !!id);
+  document.body.classList.toggle("sheet-open", !!id && window.matchMedia("(max-width: 1020px)").matches);
+  store.focus?.(id);
+  render();
+  if (id && window.matchMedia("(max-width: 1020px)").matches) {
+    $("map-frame").scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
+  }
+}
+
+// ---------------------------------------------------------------- selects
+
+function fillSelect(select, options, keep = true) {
+  const before = select.value;
+  select.replaceChildren(...options.map(([value, label]) => h("option", { value, text: label })));
+  if (keep && options.some(([value]) => value === before)) select.value = before;
+}
+
+function renderOptions() {
+  const p = plan();
+  const key = JSON.stringify(p.alliances.map((a) => [a.id, a.tag, a.name]));
+  if (key === optionsKey) return;
+  optionsKey = key;
+  const list = p.alliances.map((a) => [a.id, `${a.tag} · ${a.name}`]);
+  fillSelect($("filter-alliance"), [["", "All alliances"], ["__none", "No alliance yet"], ...list]);
+  for (const id of ["city-planned", "city-owner", "city-backup", "hub-holder"]) fillSelect($(id), [["", "None"], ...list]);
+  fillSelect($("paint"), [["", "Off"], ...p.alliances.map((a) => [a.id, `Tap to give to ${a.tag}`]), ["__clear", "Tap to clear"]]);
+  fillSelect($("login-alliance"), [["", "Not listed"], ...list]);
+  if (ui.filters.alliance && $("filter-alliance").value !== ui.filters.alliance) ui.filters.alliance = $("filter-alliance").value;
+  if (ui.paint && $("paint").value !== ui.paint) ui.paint = $("paint").value;
+}
+
+// ------------------------------------------------------------------ panels
+
+function whoStamp(record) {
+  if (!record.at) return "";
+  const name = record.by || (record.uid && store.nameOf ? store.nameOf(record.uid) : "");
+  return `Last change ${formatTime(record.at)}${name ? ` by ${name}` : ""}`;
+}
+
+function formatTime(at) {
+  const d = new Date(at);
+  const now = new Date();
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return time;
+  return `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
+}
+
+function cityFormValues() {
+  return {
+    planned: $("city-planned").value,
+    owner: $("city-owner").value,
+    backup: $("city-backup").value,
+    status: $("city-status").value,
+    priority: $("city-priority").value,
+    date: $("city-date").value,
+    coords: $("city-coords").value.trim(),
+    notes: $("city-notes").value.trim(),
+    locked: $("city-locked").checked,
+  };
+}
+
+function cityFields(record) {
+  const out = {};
+  for (const key of Object.keys(emptyCity())) out[key] = record[key];
+  return out;
+}
+
+function renderEditor() {
+  const p = plan();
+  const cityId = CITY_BY_ID[ui.selected] ? ui.selected : "";
+  const hubId = HUB_BY_ID[ui.selected] ? ui.selected : "";
+  $("editor-empty").hidden = !!(cityId || hubId);
+  $("city-form").hidden = !cityId;
+  $("hub-form").hidden = !hubId;
+  const guest = store.session.role === "guest" || store.session.role === "viewer";
+  const lockedPlan = p.meta.locked && !isAdmin();
+
+  if (cityId) {
+    const record = cityOf(p, cityId);
+    const fields = cityFields(record);
+    const base = JSON.stringify(fields);
+    const editable = canEdit() && !lockedPlan && (!record.locked || isAdmin());
+    $("city-name").textContent = cityId === "Capital" ? "Capital" : cityId;
+    $("city-level").textContent = LEVEL_LABELS[CITY_BY_ID[cityId].level];
+    $("city-level").hidden = cityId === "Capital";
+    $("city-stamp").textContent = whoStamp(record);
+    let hint = "";
+    if (!canEdit()) hint = store.features.login ? "View only. Leaders sign in to change this." : "View only.";
+    else if (lockedPlan) hint = "The plan is locked. Only an admin can change it.";
+    else if (record.locked && !isAdmin()) hint = "Finalized. Only an admin can change this city.";
+    if (base !== ui.cityBase) {
+      if (!ui.cityDirty || !ui.cityBase) {
+        $("city-planned").value = fields.planned;
+        $("city-owner").value = fields.owner;
+        $("city-backup").value = fields.backup;
+        $("city-status").value = fields.status;
+        $("city-priority").value = fields.priority;
+        $("city-date").value = fields.date;
+        $("city-coords").value = fields.coords;
+        $("city-notes").value = fields.notes;
+        $("city-locked").checked = !!fields.locked;
+        ui.cityBase = base;
+        ui.cityDirty = false;
+      } else if (editable) {
+        hint = "Someone else just changed this city. Saving only sends the fields you edited.";
+      }
+    }
+    $("form-hint").textContent = hint;
+    $("form-hint").hidden = !hint;
+    $("city-fields").disabled = !editable;
+    $("city-locked").disabled = !isAdmin();
+    $("city-locked-row").hidden = !isAdmin() && !record.locked;
+    $("city-actions").hidden = !editable;
+    $("editor-signin").hidden = !(guest && store.features.login);
+  }
+
+  if (hubId) {
+    const record = hubOf(p, hubId);
+    const fields = { holder: record.holder, coords: record.coords, notes: record.notes };
+    const base = JSON.stringify(fields);
+    const editable = canEdit() && !lockedPlan;
+    $("hub-name").textContent = hubId;
+    $("hub-level").textContent = `Lv.${record.level}`;
+    $("hub-stamp").textContent = whoStamp(record);
+    let hint = record.placed ? "" : "Map position not confirmed yet. An admin can drag this hub to where the in-game hub list puts it.";
+    if (!canEdit()) hint = `${hint ? `${hint} ` : ""}${store.features.login ? "View only. Leaders sign in to change this." : "View only."}`;
+    else if (lockedPlan) hint = "The plan is locked. Only an admin can change it.";
+    if (base !== ui.hubBase && (!ui.hubDirty || !ui.hubBase)) {
+      $("hub-holder").value = fields.holder;
+      $("hub-coords").value = fields.coords;
+      $("hub-notes").value = fields.notes;
+      ui.hubBase = base;
+      ui.hubDirty = false;
+    }
+    $("hub-hint").textContent = hint;
+    $("hub-hint").hidden = !hint;
+    $("hub-fields").disabled = !editable;
+    $("hub-actions").hidden = !editable;
+    $("hub-signin").hidden = !(guest && store.features.login);
+  }
+}
+
+function renderStats() {
+  const p = plan();
+  const stats = planStats(p);
+  $("stat-assigned").textContent = stats.assigned;
+  $("stat-unassigned").textContent = stats.unassigned;
+  $("stat-contested").textContent = stats.contested;
+  $("stat-finalized").textContent = stats.finalized;
+  $("stat-alliances").textContent = stats.alliances;
+  $("stat-hubs").textContent = `${HUBS.filter((hub) => hubOf(p, hub.id).holder).length} / ${HUBS.length}`;
+  $("stat-assigned-bar").firstElementChild.style.width = `${Math.round((stats.assigned / CITIES.length) * 100)}%`;
+
+  const body = $("roster-body");
+  const levels = [1, 2, 3, 4, 5, 6, 7];
+  const numCell = (n, extra = "") => h("td", { class: `num${n ? "" : " zero"}${extra}`, text: String(n || 0) });
+  const rows = p.alliances.map((a) => {
+    const row = stats.perAlliance[a.id] || { total: 0, levels: {} };
+    return h(
+      "tr",
+      { class: ui.filters.alliance === a.id ? "active" : "", "data-alliance": a.id, tabindex: "0" },
+      h(
+        "td",
+        {},
+        h(
+          "div",
+          { class: "who" },
+          h("span", { class: "swatch", style: { "--c": safeColor(a.color) } }),
+          h(
+            "div",
+            {},
+            h("b", { text: a.tag }),
+            a.corner ? h("span", { class: "home", title: `Starts ${CORNERS[a.corner].toLowerCase()}`, text: CORNER_GLYPH[a.corner] }) : null,
+            h("small", { text: [a.name, formatPower(a.power)].filter(Boolean).join(" · ") }),
+          ),
+        ),
+      ),
+      numCell(row.total, " total"),
+      ...levels.map((lv) => numCell(row.levels[lv] || 0)),
+    );
+  });
+  const open = {};
+  for (const city of CITIES) if (!cityOf(p, city.id).planned) open[city.level] = (open[city.level] || 0) + 1;
+  rows.push(
+    h(
+      "tr",
+      { class: ui.filters.alliance === "__none" ? "active" : "", "data-alliance": "__none", tabindex: "0" },
+      h("td", {}, h("div", { class: "who" }, h("span", { class: "swatch", style: { "--c": "#2b3239" } }), h("div", {}, h("b", { text: "OPEN" }), h("small", { text: "No alliance yet" })))),
+      numCell(stats.unassigned, " total"),
+      ...levels.map((lv) => numCell(open[lv] || 0)),
+    ),
+  );
+  body.replaceChildren(...rows);
+
+  for (const corner of Object.keys(CORNERS)) {
+    const a = p.alliances.find((x) => x.corner === corner);
+    const node = $(`corner-${corner}`);
+    node.replaceChildren();
+    if (a) node.append(h("i", { style: { "--c": safeColor(a.color) } }), h("span", { text: a.tag }), h("small", { text: "starts here" }));
+  }
+}
+
+let lastLogKey = "";
+function renderActivity() {
+  const entries = store.log.slice(0, 40);
+  const list = $("activity");
+  const topKey = entries[0] ? `${entries[0].at}|${entries[0].text}` : "";
+  const fresh = lastLogKey && topKey && topKey !== lastLogKey;
+  if (!entries.length) {
+    list.replaceChildren(h("li", { class: "empty", text: "No changes yet. The first assignment will show up here." }));
+  } else {
+    list.replaceChildren(
+      ...entries.map((entry, i) => {
+        const by = entry.by || (entry.uid && store.nameOf ? store.nameOf(entry.uid) : "");
+        return h(
+          "li",
+          { class: fresh && i === 0 ? "new" : "" },
+          h("time", { text: formatTime(entry.at) }),
+          h("span", { class: "what", text: entry.text }),
+          by ? h("span", { class: "by", text: entry.alliance ? `${by} [${entry.alliance}]` : by }) : null,
+        );
+      }),
+    );
+  }
+  const ticker = $("ticker-text");
+  if (entries[0]) {
+    const by = entries[0].by || (entries[0].uid && store.nameOf ? store.nameOf(entries[0].uid) : "");
+    ticker.textContent = `${formatTime(entries[0].at)}  ${by ? `${by}${entries[0].alliance ? ` [${entries[0].alliance}]` : ""}  ` : ""}${entries[0].text}`;
+    if (fresh) {
+      ticker.classList.remove("fresh");
+      void ticker.offsetWidth;
+      ticker.classList.add("fresh");
+    }
+  } else ticker.textContent = "Waiting for the first change";
+  lastLogKey = topKey || lastLogKey;
+}
+
+function renderChrome() {
+  const p = plan();
+  const session = store.session;
+  $("plan-title").textContent = p.meta.title;
+  document.title = `${p.meta.title} · State ${STATE_NUMBER} City Planner`;
+
+  const sync = $("sync");
+  sync.dataset.state = store.status.state;
+  $("sync-text").textContent = store.status.text;
+
+  const account = $("account-button");
+  account.hidden = !store.features.login;
+  if (session.role === "guest") {
+    account.textContent = store.access.setupNeeded ? "Set up" : "Sign in to edit";
+    account.classList.add("primary");
+  } else {
+    const role = { admin: "Admin", editor: "Leader", viewer: "Viewer" }[session.role];
+    account.textContent = `${session.name} · ${role}`;
+    account.classList.remove("primary");
+  }
+
+  const presence = store.presence;
+  $("presence-button").hidden = !presence;
+  if (presence) $("presence-button").textContent = `${presence.count} online`;
+
+  $("open-admin").hidden = !isAdmin();
+  $("manage-alliances").hidden = !isAdmin();
+  $("paint-field").hidden = !canEdit() || (p.meta.locked && !isAdmin());
+  if ($("paint-field").hidden && ui.paint) {
+    ui.paint = "";
+    $("paint").value = "";
+  }
+  $("map-blocked").hidden = !store.access.blocked;
+
+  const notices = [];
+  if (store.kind === "local" && store.reason) notices.push(["warn", store.reason]);
+  if (p.meta.note) notices.push(["info", p.meta.note]);
+  if (p.meta.locked) notices.push(["warn", "The plan is locked. Only admins can change it right now."]);
+  if (ui.paint && canEdit()) {
+    const a = allianceOf(p, ui.paint);
+    notices.push(["warn", ui.paint === "__clear" ? "Quick assign is on: every city you tap is cleared." : `Quick assign is on: every city you tap goes to ${a?.tag || "that alliance"}.`]);
+  }
+  if (isAdmin() && ui.hubs) {
+    const loose = HUBS.filter((hub) => !hubOf(p, hub.id).placed).length;
+    if (loose) notices.push(["info", `${loose} of 10 trade hubs are still at placeholder positions. Open Admin, then Move cities and hubs, and drag each to its real spot.`]);
+  }
+  $("notices").replaceChildren(...notices.map(([kind, text]) => h("div", { class: `notice ${kind}` }, h("span", { text }))));
+
+  const mode = $("map-mode");
+  mode.hidden = !ui.moveMode;
+  if (ui.moveMode && !mode.firstChild) {
+    mode.append(
+      h("span", { text: "Move mode: drag a city or trade hub to its real position." }),
+      h("button", { type: "button", class: "button primary small", text: "Done", onclick: () => setMoveMode(false) }),
+    );
+  }
+
+  const where = { server: "Shared plan, saved on the server.", claude: "Shared plan, saved with this Claude page.", local: "Saved in this browser only." }[store.kind];
+  const role = { admin: "You are an admin.", editor: "You can edit.", viewer: "You can view.", guest: "You are viewing." }[session.role];
+  $("foot-mode").textContent = `${where} ${role}`;
+}
+
+function render() {
+  if (!store) return;
+  renderOptions();
+  renderMap();
+  renderStats();
+  renderActivity();
+  renderEditor();
+  renderChrome();
+  if (!ui.booted && store.status.state !== "loading") {
+    ui.booted = true;
+    if (!reducedMotion) {
+      svg.classList.add("boot");
+      setTimeout(() => svg.classList.remove("boot"), 2200);
+    }
+  }
+}
+
+function setMoveMode(on) {
+  ui.moveMode = on;
+  if (on) {
+    ui.hubs = true;
+    $("toggle-hubs").setAttribute("aria-pressed", "true");
+    ui.paint = "";
+    $("paint").value = "";
+  }
+  render();
+}
+
+// ----------------------------------------------------------------- dialogs
+
+function openDialog(dialog) {
+  if (dialog.open) return;
+  try {
+    dialog.showModal();
+  } catch {
+    dialog.setAttribute("open", "");
+  }
+}
+
+function closeDialog(dialog) {
+  if (dialog.open) dialog.close();
+}
+
+let confirmResolve = null;
+function confirmAction(title, text, yesLabel = "Yes") {
+  $("confirm-title").textContent = title;
+  $("confirm-text").textContent = text;
+  $("confirm-yes").textContent = yesLabel;
+  openDialog($("confirm-dialog"));
+  return new Promise((resolve) => (confirmResolve = resolve));
+}
+
+function showError(id, message) {
+  $(id).textContent = message || "";
+  $(id).hidden = !message;
+}
+
+function openLogin() {
+  const setup = store.access.setupNeeded;
+  $("login-title").textContent = setup ? "Set up this planner" : "Sign in";
+  $("login-lead").textContent = setup
+    ? "This planner is new. Choose the admin passcode now: whoever holds it controls the roster, the passcodes and the plan."
+    : store.access.blocked
+      ? "This plan is private. Enter the passcode from your state leadership."
+      : "Leaders sign in with the passcode shared by state leadership. Your name is shown next to your changes.";
+  $("login-alliance-field").hidden = setup;
+  $("login-code-label").textContent = setup ? "New admin passcode (8 or more characters)" : "Passcode";
+  $("login-code").autocomplete = setup ? "new-password" : "current-password";
+  $("login-submit").textContent = setup ? "Create admin passcode" : "Sign in";
+  showError("login-error", "");
+  openDialog($("login-dialog"));
+  ($("login-name").value ? $("login-code") : $("login-name")).focus();
+}
+
+function bindDialogs() {
+  for (const dialog of document.querySelectorAll("dialog")) {
+    dialog.addEventListener("click", (e) => {
+      if (e.target.closest("[data-close]")) closeDialog(dialog);
+    });
+  }
+  $("confirm-yes").addEventListener("click", () => {
+    closeDialog($("confirm-dialog"));
+    confirmResolve?.(true);
+    confirmResolve = null;
+  });
+  $("confirm-no").addEventListener("click", () => closeDialog($("confirm-dialog")));
+  $("confirm-dialog").addEventListener("close", () => {
+    confirmResolve?.(false);
+    confirmResolve = null;
+  });
+
+  $("account-button").addEventListener("click", () => {
+    if (store.session.role === "guest") return openLogin();
+    const s2 = store.session;
+    const a = allianceOf(plan(), s2.alliance);
+    const role = { admin: "an admin", editor: "a leader who can edit", viewer: "a viewer" }[s2.role];
+    $("account-lead").textContent = `${s2.name}${a ? ` of ${a.tag}` : ""}, signed in as ${role}.`;
+    openDialog($("account-dialog"));
+  });
+  $("sign-out").addEventListener("click", async () => {
+    closeDialog($("account-dialog"));
+    await store.logout();
+    toast("Signed out.");
+  });
+  $("blocked-signin").addEventListener("click", openLogin);
+  $("editor-signin").addEventListener("click", openLogin);
+  $("hub-signin").addEventListener("click", openLogin);
+
+  $("login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = $("login-name").value.trim();
+    const code = $("login-code").value;
+    if (!name) return showError("login-error", "Enter the name people know you by in game.");
+    if (!code) return showError("login-error", "Enter the passcode.");
+    $("login-submit").disabled = true;
+    try {
+      if (store.access.setupNeeded) await store.setup({ name, code });
+      else await store.login({ name, alliance: $("login-alliance").value, code });
+      $("login-code").value = "";
+      closeDialog($("login-dialog"));
+      const role = { admin: "admin", editor: "leader", viewer: "viewer" }[store.session.role] || "viewer";
+      toast(`Signed in as ${role}.`);
+    } catch (err) {
+      showError("login-error", err.message);
+    } finally {
+      $("login-submit").disabled = false;
+    }
+  });
+
+  $("presence-button").addEventListener("click", () => {
+    const presence = store.presence || { count: 0, people: [] };
+    const named = presence.people.length;
+    const rows = presence.people.map((person) =>
+      h(
+        "li",
+        {},
+        h("i", { style: { "--c": safeColor(person.color) } }),
+        h("span", { text: `${person.name}${person.alliance ? ` [${person.alliance}]` : ""}${person.focus ? `, looking at ${person.focus}` : ""}` }),
+        h("small", { text: { admin: "Admin", editor: "Leader", viewer: "Viewer" }[person.role] || "" }),
+      ),
+    );
+    const anon = Math.max(0, presence.count - named);
+    if (anon) rows.push(h("li", {}, h("i", {}), h("span", { text: `${anon} viewing without signing in` })));
+    if (!rows.length) rows.push(h("li", {}, h("span", { text: "Nobody else is here right now." })));
+    $("presence-list").replaceChildren(...rows);
+    openDialog($("presence-dialog"));
+  });
+}
+
+// --------------------------------------------------------------- alliances
+
+function renderAllianceDialog() {
+  const p = plan();
+  const cornerOptions = [["", "No starting corner"], ...Object.entries(CORNERS).map(([k, v]) => [k, `Starts ${v.toLowerCase()}`])];
+  $("alliance-list").replaceChildren(
+    ...p.alliances.map((a) => {
+      const color = h("input", { type: "color", value: safeColor(a.color), "aria-label": `${a.tag} map colour` });
+      const tag = h("input", { type: "text", maxlength: "8", value: a.tag, "aria-label": "Alliance tag", autocomplete: "off" });
+      const name = h("input", { type: "text", maxlength: "40", value: a.name, "aria-label": "Alliance name", autocomplete: "off" });
+      const power = h("input", { type: "text", inputmode: "numeric", value: a.power ? String(a.power) : "", placeholder: "Power", "aria-label": `${a.tag} power`, autocomplete: "off" });
+      const corner = h("select", { "aria-label": `${a.tag} starting corner` }, ...cornerOptions.map(([v, label]) => h("option", { value: v, text: label })));
+      corner.value = a.corner || "";
+      const save = () =>
+        send(
+          {
+            t: "alliance",
+            a: { id: a.id, tag: tag.value, name: name.value, color: color.value, power: Number(String(power.value).replace(/[^\d]/g, "")) || 0, corner: corner.value },
+          },
+          null,
+        );
+      for (const input of [color, tag, name, power, corner]) input.addEventListener("change", save);
+      const remove = h("button", {
+        type: "button",
+        class: "button danger small",
+        text: "Remove",
+        onclick: async () => {
+          const used = CITIES.some((c) => {
+            const r = cityOf(plan(), c.id);
+            return [r.owner, r.planned, r.backup].includes(a.id);
+          });
+          const ok = await confirmAction(`Remove ${a.tag}?`, used ? "It is used on one or more cities. Removing it clears those entries." : "It is not used on any city.", "Remove");
+          if (ok) await send({ t: "allianceRemove", id: a.id }, `Removed ${a.tag}.`);
+        },
+      });
+      return h("div", { class: "alliance-item" }, h("div", { class: "alliance-row" }, color, tag, name, remove), h("div", { class: "alliance-row2" }, power, corner));
+    }),
+  );
+}
+
+function bindAlliances() {
+  $("manage-alliances").addEventListener("click", () => {
+    renderAllianceDialog();
+    showError("alliance-error", "");
+    openDialog($("alliance-dialog"));
+  });
+  $("alliance-add").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const tag = $("new-tag").value.trim();
+    const name = $("new-name").value.trim();
+    if (!tag || !name) return showError("alliance-error", "Enter both an alliance tag and a name.");
+    const stem = tag.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "alliance";
+    let id = stem.slice(0, 24);
+    let n = 2;
+    while (allianceOf(plan(), id)) id = `${stem.slice(0, 24)}-${n++}`;
+    const ok = await send({ t: "alliance", a: { id, tag, name, color: $("new-color").value, power: 0, corner: "" } }, `Added ${tag}.`);
+    if (ok) {
+      $("new-tag").value = "";
+      $("new-name").value = "";
+      showError("alliance-error", "");
+    }
+  });
+  $("roster-body").addEventListener("click", (e) => {
+    const row = e.target.closest("tr[data-alliance]");
+    if (!row) return;
+    const id = row.dataset.alliance;
+    ui.filters.alliance = ui.filters.alliance === id ? "" : id;
+    $("filter-alliance").value = ui.filters.alliance;
+    render();
+  });
+  $("roster-body").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      e.target.closest("tr[data-alliance]")?.click();
+    }
+  });
+}
+
+// ------------------------------------------------------------------- admin
+
+async function openAdmin() {
+  const p = plan();
+  $("admin-title-input").value = p.meta.title;
+  $("admin-note").value = p.meta.note || "";
+  $("admin-locked").checked = !!p.meta.locked;
+  $("toggle-move").textContent = ui.moveMode ? "Stop moving cities and hubs" : "Move cities and hubs on the map";
+  $("admin-codes").hidden = !store.features.passcodes;
+  showError("admin-error", "");
+  openDialog($("admin-dialog"));
+  if (store.features.passcodes) {
+    try {
+      const codes = await store.adminGet();
+      $("admin-edit-code").value = codes.editCode;
+      $("admin-view-code").value = codes.viewCode;
+      $("admin-admin-code").value = "";
+    } catch (err) {
+      showError("admin-error", err.message);
+    }
+  }
+}
+
+function bindAdmin() {
+  $("open-admin").addEventListener("click", openAdmin);
+
+  const saveCodes = async (patch, okMessage) => {
+    try {
+      const codes = await store.adminSet(patch);
+      $("admin-edit-code").value = codes.editCode;
+      $("admin-view-code").value = codes.viewCode;
+      $("admin-admin-code").value = "";
+      showError("admin-error", "");
+      toast(okMessage);
+    } catch (err) {
+      showError("admin-error", err.message);
+    }
+  };
+  $("save-codes").addEventListener("click", () => {
+    const patch = { editCode: $("admin-edit-code").value, viewCode: $("admin-view-code").value };
+    if ($("admin-admin-code").value) patch.adminCode = $("admin-admin-code").value;
+    saveCodes(patch, "Passcodes saved. Everyone else has been signed out.");
+  });
+  $("new-edit-code").addEventListener("click", () => saveCodes({ newEditCode: true }, "New leader passcode created."));
+  $("sign-out-all").addEventListener("click", async () => {
+    if (await confirmAction("Sign everyone out?", "Every leader and viewer will need to enter a passcode again.", "Sign everyone out")) {
+      saveCodes({ signOutEveryone: true }, "Everyone else has been signed out.");
+    }
+  });
+  $("copy-edit-code").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("admin-edit-code").value);
+      toast("Leader passcode copied.");
+    } catch {
+      $("admin-edit-code").select();
+      toast("Select and copy the passcode.");
+    }
+  });
+
+  $("save-meta").addEventListener("click", () =>
+    send({ t: "meta", patch: { title: $("admin-title-input").value, note: $("admin-note").value, locked: $("admin-locked").checked } }, "Plan settings saved."),
+  );
+
+  $("toggle-move").addEventListener("click", () => {
+    closeDialog($("admin-dialog"));
+    setMoveMode(!ui.moveMode);
+  });
+  $("reset-layout").addEventListener("click", async () => {
+    if (await confirmAction("Restore standard positions?", "Every moved city goes back to the standard map, and trade hubs go back to placeholders.", "Restore")) {
+      send({ t: "moveReset" }, "Standard positions restored.");
+    }
+  });
+
+  $("draft-corners").addEventListener("click", async () => {
+    const patches = draftFromCorners(plan());
+    const count = Object.keys(patches).length;
+    if (!count) return toast("Nothing to draft: every city already has a plan, or no alliance has a starting corner.", true);
+    if (await confirmAction("Draft a split?", `${count} cities without a plan will be marked Proposed for the alliance whose starting corner is closest. You can change any of them afterwards.`, "Draft it")) {
+      closeDialog($("admin-dialog"));
+      send({ t: "cities", patches, label: "Drafted a split from starting corners" }, `Drafted ${count} cities.`);
+    }
+  });
+
+  $("import-file").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    let data;
+    try {
+      data = JSON.parse(await file.text());
+    } catch {
+      return toast("That file is not a plan export.", true);
+    }
+    if (await confirmAction("Replace the whole plan?", "The roster, every city record and the map positions will be replaced by the file, for everyone.", "Replace plan")) {
+      closeDialog($("admin-dialog"));
+      send({ t: "import", plan: data }, "Plan imported.");
+    }
+  });
+
+  $("reset-plan").addEventListener("click", async () => {
+    if (await confirmAction("Clear every assignment?", "All city and trade hub records are wiped for everyone. The roster and map positions stay. Export the plan first if you might want it back.", "Clear everything")) {
+      closeDialog($("admin-dialog"));
+      send({ t: "reset" }, "Every assignment cleared.");
+    }
+  });
+}
+
+// ------------------------------------------------------------------ export
+
+async function saveFile(filename, blob, textFallback) {
+  if (window.claude?.use) {
+    try {
+      const downloads = await window.claude.use("downloads");
+      if (downloads) {
+        await downloads.save({ filename, data: blob });
+        return true;
+      }
+    } catch {
+      /* fall through to the copy fallback */
+    }
+    if (textFallback) {
+      $("copy-text").value = textFallback;
+      openDialog($("copy-dialog"));
+      return false;
+    }
+    toast("This view cannot save files. Open the planner in a browser tab to save the image.", true);
+    return false;
+  }
+  const url = URL.createObjectURL(blob);
+  const link = h("a", { href: url, download: filename });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return true;
+}
+
+function bindExport() {
+  const day = () => new Date().toISOString().slice(0, 10);
+  $("export-json").addEventListener("click", () => {
+    const text = JSON.stringify(exportPlan(plan()), null, 2);
+    saveFile(`state-${STATE_NUMBER}-city-plan-${day()}.json`, new Blob([text], { type: "application/json" }), text);
+  });
+  $("export-png").addEventListener("click", async () => {
+    const button = $("export-png");
+    button.disabled = true;
+    try {
+      const canvas = await renderPlanImage(plan(), { cellPolys, colorBy: ui.colorBy, showHubs: ui.hubs, showRoutes: ui.routes });
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!blob) throw new Error("no image");
+      await saveFile(`state-${STATE_NUMBER}-city-plan-${day()}.png`, blob, "");
+    } catch {
+      toast("The image could not be created. Try again.", true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $("copy-copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("copy-text").value);
+      toast("Copied.");
+    } catch {
+      $("copy-text").select();
+      toast("Select all and copy.");
+    }
+  });
+}
+
+// ----------------------------------------------------------- forms, toolbar
+
+function bindForms() {
+  fillSelect($("filter-status"), [["", "All statuses"], ...STATUSES.map((v) => [v, v])]);
+  fillSelect($("city-status"), STATUSES.map((v) => [v, v]));
+
+  $("city-form").addEventListener("input", () => (ui.cityDirty = true));
+  $("city-form").addEventListener("change", () => (ui.cityDirty = true));
+  $("city-planned").addEventListener("change", () => {
+    // Giving a city to an alliance moves it out of "Unassigned" unless the leader picks otherwise.
+    if ($("city-planned").value && $("city-status").value === "Unassigned") $("city-status").value = "Proposed";
+    if (!$("city-planned").value && $("city-status").value === "Proposed") $("city-status").value = "Unassigned";
+  });
+  $("city-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = ui.selected;
+    if (!CITY_BY_ID[id]) return;
+    const base = JSON.parse(ui.cityBase || "{}");
+    const now = cityFormValues();
+    const patch = {};
+    for (const [key, value] of Object.entries(now)) if (value !== base[key]) patch[key] = value;
+    if (!isAdmin()) delete patch.locked;
+    if (!Object.keys(patch).length) return toast("Nothing changed.");
+    $("save-city").disabled = true;
+    const ok = await send({ t: "city", id, patch }, `Saved ${id}.`);
+    $("save-city").disabled = false;
+    if (ok) {
+      ui.cityDirty = false;
+      ui.cityBase = "";
+      render();
+    }
+  });
+  $("clear-city").addEventListener("click", async () => {
+    const id = ui.selected;
+    if (!CITY_BY_ID[id]) return;
+    const patch = emptyCity();
+    if (!isAdmin()) delete patch.locked;
+    const ok = await send({ t: "city", id, patch }, `Cleared ${id}.`);
+    if (ok) {
+      ui.cityDirty = false;
+      ui.cityBase = "";
+      render();
+    }
+  });
+  $("close-editor").addEventListener("click", () => select(""));
+  $("close-hub").addEventListener("click", () => select(""));
+
+  $("hub-form").addEventListener("input", () => (ui.hubDirty = true));
+  $("hub-form").addEventListener("change", () => (ui.hubDirty = true));
+  $("hub-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = ui.selected;
+    if (!HUB_BY_ID[id]) return;
+    const base = JSON.parse(ui.hubBase || "{}");
+    const now = { holder: $("hub-holder").value, coords: $("hub-coords").value.trim(), notes: $("hub-notes").value.trim() };
+    const patch = {};
+    for (const [key, value] of Object.entries(now)) if (value !== base[key]) patch[key] = value;
+    if (!Object.keys(patch).length) return toast("Nothing changed.");
+    const ok = await send({ t: "hub", id, patch }, `Saved trade hub ${id}.`);
+    if (ok) {
+      ui.hubDirty = false;
+      ui.hubBase = "";
+      render();
+    }
+  });
+
+  const bindFilter = (id, key) =>
+    $(id).addEventListener("change", (e) => {
+      ui.filters[key] = e.target.value;
+      render();
+    });
+  bindFilter("filter-alliance", "alliance");
+  bindFilter("filter-level", "level");
+  bindFilter("filter-status", "status");
+  $("color-by").addEventListener("change", (e) => {
+    ui.colorBy = e.target.value;
+    render();
+  });
+  $("paint").addEventListener("change", (e) => {
+    ui.paint = e.target.value;
+    render();
+  });
+  const bindToggle = (id, key) =>
+    $(id).addEventListener("click", (e) => {
+      ui[key] = !ui[key];
+      e.currentTarget.setAttribute("aria-pressed", String(ui[key]));
+      render();
+    });
+  bindToggle("toggle-labels", "labels");
+  bindToggle("toggle-hubs", "hubs");
+  bindToggle("toggle-routes", "routes");
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && ui.selected && !document.querySelector("dialog[open]")) select("");
+  });
+}
+
+// -------------------------------------------------------------------- boot
+
+function onChange(detail) {
+  // A record that was open may have gone (alliance removed and so on): keep the form honest.
+  render();
+  if ($("alliance-dialog").open && !$("alliance-dialog").contains(document.activeElement?.closest?.(".alliance-item") || null)) renderAllianceDialog();
+  const op = detail?.op;
+  if (!op) return;
+  const colorFor = (id) => allianceOf(plan(), cityOf(plan(), id).planned)?.color;
+  if (op.t === "city") ping(op.id, colorFor(op.id));
+  else if (op.t === "hub" || op.t === "hubMove") ping(op.id, allianceOf(plan(), hubOf(plan(), op.id).holder)?.color);
+  else if (op.t === "cities") {
+    Object.keys(op.patches)
+      .slice(0, 87)
+      .forEach((id, i) => setTimeout(() => ping(id, colorFor(id)), i * 18));
+  }
+}
+
+function bindLayout() {
+  // Phones start with the filter bar folded away so the map is on the first screen.
+  const wide = window.matchMedia("(min-width: 1021px)");
+  const apply = () => ($("toolbar-wrap").open = wide.matches);
+  apply();
+  wide.addEventListener("change", apply);
+}
+
+async function boot() {
+  bindLayout();
+  buildMap();
+  bindMapGestures();
+  bindDialogs();
+  bindForms();
+  bindAlliances();
+  bindAdmin();
+  bindExport();
+
+  store = await createStore();
+  store.on("change", onChange);
+  store.on("session", render);
+  store.on("status", renderChrome);
+  store.on("presence", () => {
+    renderChrome();
+    placeViewers();
+  });
+  store.on("signedout", () => toast("You have been signed out. Sign in again to keep editing.", true));
+  render();
+  await store.start();
+  render();
+  if (store.access.blocked || (store.access.setupNeeded && store.features.login)) openLogin();
+
+  // For the simulator and for debugging: a stable summary of what this page currently shows.
+  window.__planner = {
+    store,
+    ui,
+    snapshot: () => ({ version: store.version ?? null, role: store.session.role, plan: JSON.stringify(store.plan), status: store.status.state }),
+  };
+}
+
+boot().catch((err) => {
+  console.error(err);
+  $("sync").dataset.state = "offline";
+  $("sync-text").textContent = "Could not start";
+});

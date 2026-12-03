@@ -1,0 +1,592 @@
+// Where the shared plan lives. Three interchangeable stores with one interface:
+//
+//   ServerStore  the Cloudflare Worker in ../src/worker.js (passcodes, live WebSocket sync)
+//   ClaudeStore  the page published as a Claude artifact (Claude sign-in, shared database)
+//   LocalStore   no server reachable: this browser only
+//
+// Every store exposes: kind, plan, log, session, access, status, presence,
+// on(event, fn), send(op), and (where supported) login / setup / logout / admin*.
+
+import { defaultPlan, defaultMeta, checkOp, applyOp, describeOp, cityOf, allianceOf, CITY_BY_ID, HUB_BY_ID, isEmptyCity } from "./core.js";
+
+class Emitter {
+  constructor() {
+    this.handlers = {};
+  }
+  on(event, fn) {
+    (this.handlers[event] ||= []).push(fn);
+  }
+  emit(event, data) {
+    for (const fn of this.handlers[event] || []) fn(data);
+  }
+}
+
+const storage = {
+  get(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  },
+  set(key, value) {
+    try {
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+    } catch {
+      /* private mode: carry on without it */
+    }
+  },
+};
+
+class BaseStore extends Emitter {
+  constructor() {
+    super();
+    this.plan = defaultPlan();
+    this.log = [];
+    this.session = { role: "guest", name: "", alliance: "" };
+    this.access = { viewLocked: false, setupNeeded: false, blocked: false };
+    this.status = { state: "loading", text: "Loading" };
+    this.presence = null;
+    this.features = { login: false, passcodes: false };
+  }
+  setStatus(state, text) {
+    this.status = { state, text };
+    this.emit("status");
+  }
+  get canEdit() {
+    return this.session.role === "editor" || this.session.role === "admin";
+  }
+  get isAdmin() {
+    return this.session.role === "admin";
+  }
+}
+
+// ------------------------------------------------------------------ server
+
+const TOKEN_KEY = "state277.session";
+
+export class ServerStore extends BaseStore {
+  constructor() {
+    super();
+    this.kind = "server";
+    this.features = { login: true, passcodes: true };
+    this.version = -1;
+    this.token = storage.get(TOKEN_KEY) || "";
+    this.retry = 0;
+  }
+
+  async api(path, options = {}) {
+    const headers = { ...(options.body ? { "content-type": "application/json" } : {}) };
+    if (this.token) headers.authorization = `Bearer ${this.token}`;
+    const res = await fetch(path, { method: options.method || "GET", headers, body: options.body ? JSON.stringify(options.body) : undefined, cache: "no-store" });
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      /* not JSON */
+    }
+    return { res, data };
+  }
+
+  /** True if this origin really runs the planner server. */
+  static async probe() {
+    try {
+      const res = await fetch("/api/state", { cache: "no-store" });
+      const data = await res.json();
+      return !!data && (typeof data.version === "number" || !!data.access);
+    } catch {
+      return false;
+    }
+  }
+
+  async start() {
+    await this.refresh();
+    this.connect();
+    setInterval(() => {
+      // Safety net while the live connection is down.
+      if (!this.live && !document.hidden) this.refresh();
+    }, 20000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) {
+        this.refresh();
+        if (!this.live) this.connect();
+      }
+    });
+  }
+
+  async refresh() {
+    let out;
+    try {
+      out = await this.api("/api/state");
+    } catch {
+      this.setStatus("offline", "Offline");
+      return;
+    }
+    const { res, data } = out;
+    if (res.status === 401 && data) {
+      // The plan needs a passcode, or our session ended.
+      const hadSession = !!this.token;
+      if (hadSession) this.dropSession();
+      this.access = { ...data.access, blocked: true };
+      this.emit("session");
+      if (hadSession) this.emit("signedout");
+      this.setStatus("locked", "Passcode needed");
+      return;
+    }
+    if (!res.ok || !data) {
+      this.setStatus("offline", "Server unavailable");
+      return;
+    }
+    const expired = this.token && data.you.role === "guest";
+    if (expired) this.dropSession();
+    this.plan = { ...defaultPlan(), ...data.plan };
+    this.log = data.log;
+    this.version = data.version;
+    this.access = { ...data.access, blocked: false };
+    this.session = data.you;
+    this.presence = data.presence;
+    this.emit("session");
+    this.emit("change");
+    this.emit("presence");
+    if (expired) this.emit("signedout");
+    this.setStatus(this.live ? "live" : "syncing", this.live ? "Live" : "Connecting");
+  }
+
+  dropSession() {
+    this.token = "";
+    storage.set(TOKEN_KEY, null);
+    this.session = { role: "guest", name: "", alliance: "" };
+  }
+
+  connect() {
+    if (this.ws && this.ws.readyState <= 1) return;
+    clearTimeout(this.reconnectTimer);
+    let ws;
+    try {
+      ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/ws`);
+    } catch {
+      return this.scheduleReconnect();
+    }
+    this.ws = ws;
+    ws.onopen = () => {
+      this.retry = 0;
+      if (this.token) ws.send(JSON.stringify({ type: "auth", token: this.token }));
+      clearInterval(this.pingTimer);
+      this.pingTimer = setInterval(() => {
+        if (ws.readyState !== 1) return;
+        ws.send("ping");
+        clearTimeout(this.pongTimer);
+        this.pongTimer = setTimeout(() => ws.close(), 10000);
+      }, 30000);
+    };
+    ws.onmessage = (event) => {
+      if (event.data === "pong") return clearTimeout(this.pongTimer);
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (msg.type === "hello") {
+        this.live = true;
+        this.presence = msg.presence;
+        this.emit("presence");
+        if (this.focusId) this.focus(this.focusId);
+        if (msg.version !== this.version) this.refresh();
+        else this.setStatus("live", "Live");
+      } else if (msg.type === "op") {
+        this.receive(msg);
+      } else if (msg.type === "presence") {
+        this.presence = msg.presence;
+        this.emit("presence");
+      } else if (msg.type === "signout") {
+        this.dropSession();
+        this.emit("signedout");
+        this.refresh();
+      }
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.live = false;
+      clearInterval(this.pingTimer);
+      clearTimeout(this.pongTimer);
+      if (this.status.state === "live") this.setStatus("syncing", "Reconnecting");
+      this.scheduleReconnect();
+    };
+    ws.onerror = () => ws.close();
+  }
+
+  scheduleReconnect() {
+    clearTimeout(this.reconnectTimer);
+    const delay = Math.min(15000, 1000 * 2 ** this.retry++) + Math.random() * 500;
+    this.reconnectTimer = setTimeout(() => this.connect(), delay);
+  }
+
+  reconnect() {
+    const old = this.ws;
+    this.ws = null;
+    this.live = false;
+    try {
+      old?.close();
+    } catch {
+      /* ignore */
+    }
+    this.connect();
+  }
+
+  receive({ version, op, entry }) {
+    if (version <= this.version) return; // already applied (our own change, usually)
+    if (version !== this.version + 1) return void this.refresh();
+    applyOp(this.plan, op, { by: entry.by, at: entry.at });
+    this.version = version;
+    this.log.unshift(entry);
+    if (this.log.length > 60) this.log.length = 60;
+    this.emit("change", { op, entry });
+  }
+
+  async send(op) {
+    let out;
+    try {
+      out = await this.api("/api/op", { method: "POST", body: { op } });
+    } catch {
+      throw new Error("No connection. Your change was not saved.");
+    }
+    const { res, data } = out;
+    if (!res.ok) {
+      if (res.status === 403 && this.token) await this.refresh();
+      throw new Error(data?.error || "The server did not accept that change.");
+    }
+    this.receive(data);
+  }
+
+  /** Tells everyone else which city or hub this person has open. */
+  focus(id) {
+    this.focusId = id || "";
+    if (this.ws?.readyState === 1 && this.session.name) this.ws.send(JSON.stringify({ type: "focus", id: this.focusId }));
+  }
+
+  async login({ name, alliance, code }) {
+    const { res, data } = await this.api("/api/login", { method: "POST", body: { name, alliance, code } });
+    if (!res.ok) throw new Error(data?.error || "Could not sign in.");
+    this.adopt(data);
+  }
+
+  async setup({ name, code }) {
+    const { res, data } = await this.api("/api/setup", { method: "POST", body: { name, code } });
+    if (!res.ok) throw new Error(data?.error || "Could not finish setup.");
+    this.adopt(data);
+  }
+
+  adopt(data) {
+    this.token = data.token;
+    storage.set(TOKEN_KEY, data.token);
+    this.session = data.you;
+    this.emit("session");
+    this.refresh().then(() => this.reconnect());
+  }
+
+  async logout() {
+    this.dropSession();
+    this.emit("session");
+    await this.refresh();
+    this.reconnect();
+  }
+
+  async adminGet() {
+    const { res, data } = await this.api("/api/admin");
+    if (!res.ok) throw new Error(data?.error || "Could not load the passcodes.");
+    return data;
+  }
+
+  async adminSet(patch) {
+    const { res, data } = await this.api("/api/admin", { method: "POST", body: patch });
+    if (!res.ok) throw new Error(data?.error || "Could not save the passcodes.");
+    this.token = data.token;
+    storage.set(TOKEN_KEY, data.token);
+    this.refresh().then(() => this.reconnect());
+    return data;
+  }
+}
+
+// ------------------------------------------------------------------- local
+
+const LOCAL_KEY = "state277.local-plan.v1";
+
+export class LocalStore extends BaseStore {
+  constructor(reason) {
+    super();
+    this.kind = "local";
+    this.reason = reason || "";
+    this.session = { role: "admin", name: "You", alliance: "" };
+  }
+
+  async start() {
+    try {
+      const saved = JSON.parse(storage.get(LOCAL_KEY) || "null");
+      if (saved?.plan?.alliances) {
+        this.plan = { ...defaultPlan(), ...saved.plan };
+        this.plan.hubs ||= {};
+        this.log = Array.isArray(saved.log) ? saved.log : [];
+      }
+    } catch {
+      /* start fresh */
+    }
+    this.setStatus("local", "This device only");
+    this.emit("session");
+    this.emit("change");
+  }
+
+  async send(op) {
+    const checked = checkOp(op, this.plan, "admin");
+    if (checked.error) throw new Error(checked.error);
+    const entry = { at: Date.now(), by: "You", alliance: "", text: describeOp(this.plan, checked.op) };
+    applyOp(this.plan, checked.op, { by: "You", at: entry.at });
+    this.log.unshift(entry);
+    if (this.log.length > 60) this.log.length = 60;
+    storage.set(LOCAL_KEY, JSON.stringify({ plan: this.plan, log: this.log }));
+    this.emit("change", { op: checked.op, entry });
+  }
+}
+
+// ------------------------------------------------------------------ claude
+
+// Published as a Claude artifact: the shared database holds one document per city,
+// alliance and moved marker, and viewers are identified by their Claude sign-in.
+export class ClaudeStore extends BaseStore {
+  constructor(db, user) {
+    super();
+    this.kind = "claude";
+    this.db = db;
+    this.user = user;
+    this.names = {};
+    this.parts = { cities: null, alliances: null, layout: null, hubs: null, meta: null, log: null };
+  }
+
+  async start() {
+    const user = this.user;
+    const [owner, admin, writer, uid] = await Promise.all([
+      user?.isOwner?.() ?? false,
+      user?.canEdit?.() ?? false,
+      user?.can?.("data.write") ?? null,
+      user?.id?.() ?? null,
+    ]);
+    this.uid = uid || "";
+    // `null` means the platform has not said: keep the inputs and let a refused write decide.
+    const role = owner || admin ? "admin" : writer === false ? "viewer" : "editor";
+    this.session = { role, name: "", alliance: "" };
+    this.emit("session");
+
+    const loadTimer = setTimeout(() => {
+      if (this.status.state === "loading") this.setStatus("offline", "Can't reach the shared plan yet");
+    }, 10000);
+    const settle = (snap) => {
+      // A cached copy may be out of date: keep waiting for the store's own answer.
+      if (snap.metadata?.fromCache) return;
+      clearTimeout(loadTimer);
+      if (this.status.state !== "live") this.setStatus("live", "Live");
+    };
+    const onError = () => {
+      clearTimeout(loadTimer);
+      this.setStatus("offline", "The shared plan is unavailable");
+    };
+    const watchCollection = (name) =>
+      this.db.collection(name).onSnapshot((snap) => {
+        this.parts[name] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        settle(snap);
+        this.rebuild();
+      }, onError);
+    watchCollection("cities");
+    watchCollection("alliances");
+    watchCollection("layout");
+    watchCollection("hubs");
+    this.db.doc("plan/meta").onSnapshot((snap) => {
+      this.parts.meta = snap.exists ? snap.data() : {};
+      this.rebuild();
+    }, onError);
+    this.db.doc("activity/log").onSnapshot((snap) => {
+      this.parts.log = snap.exists ? snap.data().entries || [] : [];
+      this.rebuild();
+    }, onError);
+  }
+
+  rebuild() {
+    const { cities, alliances, layout, hubs, meta, log } = this.parts;
+    const plan = { meta: { ...defaultMeta(), ...(meta || {}) }, alliances: [], cities: {}, layout: {}, hubs: {} };
+    plan.alliances = (alliances || [])
+      .slice()
+      .sort((a, b) => (a.order || 0) - (b.order || 0) || String(a.tag).localeCompare(String(b.tag)))
+      .map((a) => ({
+        id: a.id,
+        tag: String(a.tag ?? ""),
+        name: String(a.name ?? ""),
+        color: /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : "#888888",
+        power: Number(a.power) || 0,
+        corner: a.corner || "",
+        order: a.order || 0,
+      }));
+    for (const c of cities || []) if (CITY_BY_ID[c.id]) plan.cities[c.id] = { ...c };
+    for (const p of layout || []) if (CITY_BY_ID[p.id]) plan.layout[p.id] = { x: Number(p.x), y: Number(p.y) };
+    for (const h of hubs || []) {
+      if (!HUB_BY_ID[h.id]) continue;
+      const { id, ...rest } = h;
+      plan.hubs[id] = rest;
+    }
+    this.plan = plan;
+    this.log = (log || []).slice(0, 60);
+    this.resolveNames();
+    this.emit("change");
+  }
+
+  async resolveNames() {
+    const ids = new Set();
+    for (const e of this.log) if (e.uid) ids.add(e.uid);
+    for (const c of Object.values(this.plan.cities)) if (c.uid) ids.add(c.uid);
+    for (const h of Object.values(this.plan.hubs)) if (h.uid) ids.add(h.uid);
+    const missing = [...ids].filter((id) => !(id in this.names));
+    if (!missing.length || !this.user?.profiles) return;
+    for (const id of missing) this.names[id] = "";
+    try {
+      const profiles = await this.user.profiles(missing);
+      for (const id of missing) this.names[id] = profiles?.[id]?.name || "";
+      this.emit("change");
+    } catch {
+      /* names stay blank */
+    }
+  }
+
+  nameOf(uid) {
+    return this.names[uid] || "Someone";
+  }
+
+  async write(fn) {
+    try {
+      await fn();
+    } catch (err) {
+      if (err?.code === "invalid_argument" && this.session.role !== "admin") {
+        // The platform refused: this viewer cannot write shared data.
+        this.session = { ...this.session, role: "viewer" };
+        this.emit("session");
+        throw new Error("You can view this plan but not change it. Ask the owner for Contributor access.");
+      }
+      if (err?.code === "quota_exceeded") throw new Error("The shared plan is full. Ask the owner to clear old data.");
+      throw new Error("That change could not be saved. Try again.");
+    }
+  }
+
+  async send(op) {
+    const checked = checkOp(op, this.plan, this.session.role);
+    if (checked.error) throw new Error(checked.error);
+    op = checked.op;
+    const db = this.db;
+    const at = Date.now();
+    const text = describeOp(this.plan, op);
+    const stamp = this.uid ? { uid: this.uid, at } : { at };
+    const cityDoc = (id, patch) => {
+      const record = { ...cityOf(this.plan, id), ...patch, ...stamp };
+      delete record.id;
+      // Nothing stored and nothing to say: skip the write.
+      if (isEmptyCity(record) && !this.plan.cities[id]) return Promise.resolve();
+      return db.doc(`cities/${id}`).set(record);
+    };
+    await this.write(async () => {
+      switch (op.t) {
+        case "city":
+          await cityDoc(op.id, op.patch);
+          break;
+        case "cities":
+          for (const [id, patch] of Object.entries(op.patches)) await cityDoc(id, patch);
+          break;
+        case "alliance": {
+          const existing = allianceOf(this.plan, op.a.id);
+          if (op.a.corner) {
+            for (const other of this.plan.alliances) {
+              if (other.id !== op.a.id && other.corner === op.a.corner) {
+                const { id, ...rest } = other;
+                await db.doc(`alliances/${id}`).set({ ...rest, corner: "" });
+              }
+            }
+          }
+          const { id, ...rest } = op.a;
+          await db.doc(`alliances/${id}`).set({ ...rest, order: existing?.order || at });
+          break;
+        }
+        case "allianceRemove":
+          await db.doc(`alliances/${op.id}`).delete();
+          for (const [id, c] of Object.entries(this.plan.cities)) {
+            const patch = {};
+            for (const key of ["owner", "planned", "backup"]) if (c[key] === op.id) patch[key] = "";
+            if (Object.keys(patch).length) await cityDoc(id, patch);
+          }
+          for (const [id, h] of Object.entries(this.plan.hubs)) {
+            if (h.holder === op.id) await db.doc(`hubs/${id}`).set({ ...h, holder: "" });
+          }
+          break;
+        case "move":
+          await db.doc(`layout/${op.id}`).set({ x: op.x, y: op.y });
+          break;
+        case "moveReset":
+          for (const id of Object.keys(this.plan.layout)) await db.doc(`layout/${id}`).delete();
+          for (const [id, h] of Object.entries(this.plan.hubs)) {
+            const { x, y, ...rest } = h;
+            if (x !== undefined || y !== undefined) await db.doc(`hubs/${id}`).set(rest);
+          }
+          break;
+        case "hub":
+          await db.doc(`hubs/${op.id}`).set({ ...(this.plan.hubs[op.id] || {}), ...op.patch, ...stamp });
+          break;
+        case "hubMove":
+          await db.doc(`hubs/${op.id}`).set({ ...(this.plan.hubs[op.id] || {}), x: op.x, y: op.y });
+          break;
+        case "meta":
+          await db.doc("plan/meta").set({ ...this.plan.meta, ...op.patch });
+          break;
+        case "reset":
+          for (const id of Object.keys(this.plan.cities)) await db.doc(`cities/${id}`).delete();
+          for (const [id, h] of Object.entries(this.plan.hubs)) {
+            if (Number.isFinite(h.x) && Number.isFinite(h.y)) await db.doc(`hubs/${id}`).set({ x: h.x, y: h.y });
+            else await db.doc(`hubs/${id}`).delete();
+          }
+          break;
+        case "import": {
+          for (const id of Object.keys(this.plan.cities)) if (!op.plan.cities[id]) await db.doc(`cities/${id}`).delete();
+          for (const a of this.plan.alliances) if (!op.plan.alliances.some((x) => x.id === a.id)) await db.doc(`alliances/${a.id}`).delete();
+          for (const id of Object.keys(this.plan.layout)) if (!op.plan.layout[id]) await db.doc(`layout/${id}`).delete();
+          for (const id of Object.keys(this.plan.hubs)) if (!op.plan.hubs[id]) await db.doc(`hubs/${id}`).delete();
+          for (const [id, h] of Object.entries(op.plan.hubs)) await db.doc(`hubs/${id}`).set(h);
+          let order = 1;
+          for (const a of op.plan.alliances) {
+            const { id, ...rest } = a;
+            await db.doc(`alliances/${id}`).set({ ...rest, order: order++ });
+          }
+          for (const [id, c] of Object.entries(op.plan.cities)) await db.doc(`cities/${id}`).set({ ...c, ...stamp });
+          for (const [id, p] of Object.entries(op.plan.layout)) await db.doc(`layout/${id}`).set(p);
+          await db.doc("plan/meta").set({ ...defaultMeta(), ...op.plan.meta });
+          break;
+        }
+      }
+      const entry = { at, text, ...(this.uid ? { uid: this.uid } : {}) };
+      await db.doc("activity/log").set({ entries: [entry, ...this.log].slice(0, 60) });
+    });
+  }
+}
+
+// ------------------------------------------------------------------ choose
+
+async function waitForClaude(ms) {
+  const framed = window.self !== window.top;
+  const until = Date.now() + (framed ? ms : 0);
+  while (!window.claude?.use && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+  return window.claude?.use ? window.claude : null;
+}
+
+export async function createStore() {
+  const claude = await waitForClaude(1500);
+  if (claude) {
+    const [db, user] = await Promise.all([claude.use("db"), claude.use("user")]);
+    if (db) return new ClaudeStore(db, user);
+    return new LocalStore("Sign in to Claude to open the shared plan. Until then, changes stay on this device.");
+  }
+  if (await ServerStore.probe()) return new ServerStore();
+  return new LocalStore("No planner server answered here, so changes stay on this device only.");
+}
