@@ -68,7 +68,14 @@ public address is `https://vibe-code.<your-account>.workers.dev`. That is the li
 2. In the Worker's **Settings** > **Build**, set the branch to the one that holds this
    folder and the **Root directory** to `state277-city-planner`. The deploy command stays
    `npx wrangler deploy`.
-3. Every push to that branch is built and deployed.
+3. Push to that branch. Every push to it is built and deployed. Saving the settings does
+   not start a build, and a build that ran before the settings were changed cannot be
+   retried, so the first deployment needs a push.
+
+If the repository holds other projects on other branches, turn off preview builds in the
+same **Branch control** section. A push to one of those branches would otherwise start a
+build here that has nothing to build. When this folder is merged into `main`, set the
+production branch back to `main`.
 
 ### From a command line
 
