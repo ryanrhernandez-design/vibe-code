@@ -78,7 +78,7 @@ const gate = {
 // ------------------------------------------------------------- the cast
 
 const CAST = [
-  { name: "Ryan", kind: "admin", device: "desktop", viewport: { width: 1440, height: 900 } },
+  { name: "Nemo", kind: "admin", device: "desktop", viewport: { width: 1440, height: 900 } },
   { name: "Kira", kind: "leader", alliance: "embr", device: "phone", profile: "iPhone 13" },
   { name: "Dax", kind: "leader", alliance: "stry", device: "desktop", viewport: { width: 1280, height: 800 } },
   { name: "Juno", kind: "guest", device: "phone", profile: "iPhone SE" },

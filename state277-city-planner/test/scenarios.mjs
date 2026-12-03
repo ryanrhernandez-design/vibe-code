@@ -110,7 +110,7 @@ async function main() {
     admin = await openPage(ctx.admin, server.url, "admin", problems);
     await admin.waitForSelector("#login-dialog[open]");
     equal(await admin.textContent("#login-title"), "Set up this planner", "setup title");
-    await admin.fill("#login-name", "Ryan");
+    await admin.fill("#login-name", "Nemo");
     await admin.fill("#login-code", "short");
     await admin.click("#login-submit");
     await admin.waitForSelector("#login-error:not([hidden])");
@@ -839,7 +839,7 @@ async function main() {
       equal(leader.spare, 0, `${name}: a long name does not make the page wider than the screen`);
       await page.evaluate(() => window.__planner.store.logout());
       await waitRole(page, "guest");
-      await signIn(page, { name: "Ryan", code: ADMIN_CODE });
+      await signIn(page, { name: "Nemo", code: ADMIN_CODE });
       await waitRole(page, "admin");
       await sleep(250);
       const boss = await measure(page);
