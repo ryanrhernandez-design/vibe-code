@@ -956,11 +956,14 @@ async function main() {
 
   await scenario("others can see which city a signed-in person has open", async () => {
     await openCity(leaderA, "E2");
-    await viewer.waitForFunction(() => !!document.querySelector('.viewer[data-name="Kira"]'), null, { timeout: 5000 });
-    await admin.waitForFunction(() => [...document.querySelectorAll(".viewer text")].some((t) => t.textContent === "Kira"), null, { timeout: 5000 });
+    await viewer.waitForFunction(() => (window.__planner.store.presence?.people || []).some((p) => p.name === "Kira" && p.focus === "E2"), null, { timeout: 5000 });
     await viewer.locator("#presence-button").tap();
     assert((await viewer.textContent("#presence-list")).includes("looking at E2"), "the online list says what Kira is looking at");
     await viewer.locator("#presence-dialog [data-close]").tap();
+    for (const [who, page] of [["viewer", viewer], ["admin", admin]]) {
+      const onMap = await page.evaluate(() => [...document.querySelectorAll("#map text")].filter((t) => t.textContent.includes("Kira")).length);
+      equal(onMap, 0, `${who}: nobody's name is drawn on the map`);
+    }
     await closeEditor(leaderA);
   });
 

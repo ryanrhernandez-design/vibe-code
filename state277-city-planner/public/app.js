@@ -123,11 +123,10 @@ function buildMap() {
   layer.pings = s("g", { id: "pings" });
   layer.hubs = s("g", { id: "hubs" });
   layer.markers = s("g", { id: "markers" });
-  layer.viewers = s("g", { id: "viewers" });
   layer.scan = s("rect", { class: "scan", x: 0, y: 0, width: 5, height: MAP_H });
   // Hubs sit above the city labels: a label over a hub would leave no way to tap the hub, while a
   // city under a hub can still be opened by its territory.
-  svg.append(grid, layer.cells, layer.routes, layer.trades, layer.selection, layer.pings, layer.markers, layer.hubs, layer.viewers, layer.scan);
+  svg.append(grid, layer.cells, layer.routes, layer.trades, layer.selection, layer.pings, layer.markers, layer.hubs, layer.scan);
 
   for (const city of CITIES) {
     const cell = s("path", { class: `cell${city.level === 7 ? " capital-cell" : ""}`, "data-id": city.id, "data-kind": "city" });
@@ -263,7 +262,6 @@ function placeMarkers() {
     markerEls[city.id].setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${k})`);
   }
   placeHubs();
-  placeViewers();
 }
 
 function placeHubs() {
@@ -409,42 +407,6 @@ function ping(id, color) {
     void cell.getBoundingClientRect();
     cell.classList.add("flash");
     setTimeout(() => cell.classList.remove("flash"), 1200);
-  }
-}
-
-function placeViewers() {
-  layer.viewers.replaceChildren();
-  const people = store?.presence?.people || [];
-  const k = markerScale();
-  const compact = pxPerUnit() < 0.62; // roughly: the whole map on a phone
-  const seen = {};
-  for (const person of people) {
-    if (!person.focus || (person.name === store.session.name && person.role === store.session.role)) continue;
-    const point = CITY_BY_ID[person.focus] ? cityPoint(person.focus) : HUB_BY_ID[person.focus] ? hubPoint(person.focus) : null;
-    if (!point) continue;
-    const stack = (seen[person.focus] = (seen[person.focus] || 0) + 1);
-    const g = s("g", { class: compact ? "viewer compact" : "viewer", "data-name": person.name, transform: `translate(${point.x.toFixed(1)} ${point.y.toFixed(1)}) scale(${k.toFixed(4)})` });
-    let inner;
-    if (compact) {
-      // Small map: a badge with the person's initial on the corner of the label, which stays readable.
-      inner = s("g", { transform: `translate(${10 + (stack - 1) * 9} -8)` });
-      const dot = s("circle", { r: 5 });
-      if (person.color) dot.style.setProperty("--c", safeColor(person.color));
-      const text = s("text", { x: 0, y: 0.4, "text-anchor": "middle" });
-      text.textContent = person.name.slice(0, 1).toUpperCase();
-      inner.append(dot, text);
-    } else {
-      const label = person.name.slice(0, 12);
-      const w = 10 + label.length * 5.3;
-      inner = s("g", { transform: `translate(0 ${-11 - stack * 13})` });
-      const rect = s("rect", { x: -w / 2, y: -6.5, width: w, height: 13, rx: 1.5 });
-      if (person.color) rect.style.setProperty("--c", safeColor(person.color));
-      const text = s("text", { x: 0, y: 0.5, "text-anchor": "middle" });
-      text.textContent = label;
-      inner.append(rect, text);
-    }
-    g.append(inner);
-    layer.viewers.append(g);
   }
 }
 
@@ -1812,10 +1774,7 @@ async function boot() {
   store.on("change", onChange);
   store.on("session", render);
   store.on("status", renderChrome);
-  store.on("presence", () => {
-    renderChrome();
-    placeViewers();
-  });
+  store.on("presence", renderChrome); // who is online lives in the header button, not on the map
   store.on("signedout", () => toast("You have been signed out. Sign in again to keep editing.", true));
   setInterval(() => {
     if (!document.hidden) renderStrip(true);
