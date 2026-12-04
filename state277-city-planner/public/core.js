@@ -61,15 +61,35 @@ export const CITY_BY_ID = lookup(CITIES);
 
 // State 277 roster. Power figures are from the in-game Alliance Power board and are editable.
 export const DEFAULT_ALLIANCES = [
-  { id: "sa01", tag: "SA01", name: "Strong Alliance", color: "#8fc1f2", power: 33428039443, corner: "br" },
-  { id: "embr", tag: "EMBR", name: "House Phoenix", color: "#d8412f", power: 32005321687, corner: "tl" },
-  { id: "stry", tag: "STRY", name: "SA Royal", color: "#2346c4", power: 31542725749, corner: "tr" },
-  { id: "nmvm", tag: "NMVM", name: "Nemovavadem", color: "#d3c7a0", power: 26643507355, corner: "bl" },
-  { id: "st3m", tag: "ST3M", name: "CELESTIAL FIRE", color: "#8e5bd8", power: 24779374622, corner: "" },
-  { id: "pyr0", tag: "PyR0", name: "BloodBound", color: "#cf3f97", power: 23372940125, corner: "" },
-  { id: "sa03", tag: "SA03", name: "Hunters of SVS", color: "#f08a24", power: 23113099687, corner: "" },
-  { id: "sdk1", tag: "SDK1", name: "Simons Army", color: "#2fa7a0", power: 17827768746, corner: "" },
+  { id: "sa01", tag: "SA01", name: "Strong Alliance", color: "#8fc1f2", power: 33438225762, corner: "br" },
+  { id: "embr", tag: "EMBR", name: "House Phoenix", color: "#d8412f", power: 32361451012, corner: "tl" },
+  { id: "stry", tag: "STRY", name: "SA Royal", color: "#2346c4", power: 32003978747, corner: "tr" },
+  { id: "nmvm", tag: "NMVM", name: "Nemovavadem", color: "#d3c7a0", power: 27388800897, corner: "bl" },
+  { id: "st3m", tag: "ST3M", name: "CELESTIAL FIRE", color: "#8e5bd8", power: 24899026953, corner: "" },
+  { id: "pyr0", tag: "PyR0", name: "BloodBound", color: "#cf3f97", power: 23785679240, corner: "" },
+  { id: "sa03", tag: "SA03", name: "Hunters of SVS", color: "#f08a24", power: 23700464882, corner: "" },
+  { id: "sdk1", tag: "SDK1", name: "Simons Army", color: "#2fa7a0", power: 18105681172, corner: "" },
 ];
+
+// The power the roster was first built in with, from an earlier reading of the Alliance Power board.
+const FIRST_POWER = { sa01: 33428039443, embr: 32005321687, stry: 31542725749, nmvm: 26643507355, st3m: 24779374622, pyr0: 23372940125, sa03: 23113099687, sdk1: 17827768746 };
+export const POWER_SEED = 2; // goes up whenever the power in DEFAULT_ALLIANCES is brought up to date
+
+/**
+ * Brings the power in a saved roster up to the board as DEFAULT_ALLIANCES has it, without
+ * undoing anything an admin typed: only a value still equal to the one first built in is
+ * replaced. Returns true if the plan changed.
+ */
+export function upgradePower(plan) {
+  let changed = false;
+  for (const a of plan.alliances || []) {
+    const now = DEFAULT_ALLIANCES.find((d) => d.id === a.id);
+    if (!now || a.power !== FIRST_POWER[a.id] || a.power === now.power) continue;
+    a.power = now.power;
+    changed = true;
+  }
+  return changed;
+}
 
 // How many cities one alliance can hold. Every alliance starts at 6 and alliance tech raises
 // it, to 8 at most. The Capital is won separately and does not use up a place.
@@ -1075,7 +1095,7 @@ export function tradeRoutes(plan) {
 export function formatPower(n) {
   const v = Number(n) || 0;
   if (!v) return "";
-  if (v >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
+  if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`; // two places: the top alliances are a few hundredths apart
   if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
   return v.toLocaleString("en-US");
 }
