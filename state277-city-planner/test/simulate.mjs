@@ -361,7 +361,7 @@ const KNOWN = [
   [/^Nothing to save/, "nothing to save"],
   [/already has \d+ of \d+ cities|already holds \d+ of \d+ cities|more than its city cap|before lowering its cap/i, "refused: city cap"],
   [/still locked at/i, "refused: level still locked"],
-  [/unlock stage is switched off/i, "refused: stage switched off"],
+  [/unlock stage (is|was) switched off/i, "refused: stage switched off"],
   [/^Nothing to change/, "nothing to change"],
   [/Save or cancel the cities you picked first/, "refused: picks not saved"],
   [/can now hold \d+ cities/, "city cap saved"],
@@ -1107,6 +1107,60 @@ async function whoIsOnline(p) {
   return "checked";
 }
 
+async function useGuide(p) {
+  const s = await state(p);
+  if (p.narrow && s.selected) await closeEditor(p);
+  await p.page.evaluate(() => window.scrollTo(0, 0));
+  await press(p, "#open-guide", { what: "the Guide button" });
+  await p.page.waitForSelector("#guide-dialog[open]", { timeout: 4000 });
+  await think(p, 500, 1600);
+  const what = p.r.weighted([
+    [5, "show"],
+    [2, "tips"],
+    [2, "read"],
+  ]);
+  if (what === "read") {
+    await press(p, "#guide-dialog [data-close]", { what: "close" });
+    return "read it";
+  }
+  if (what === "tips") {
+    const was = await p.page.evaluate(() => window.__planner.guide.tipsOn());
+    await press(p, "#guide-tips", { what: "the tips switch" });
+    const now = await p.page.evaluate(() => ({
+      on: window.__planner.guide.tipsOn(),
+      pressed: document.getElementById("guide-tips").getAttribute("aria-pressed") === "true",
+      shown: [...document.querySelectorAll(".tip")].map((tip) => !tip.hidden),
+    }));
+    if (now.on === was) await anomaly(p, "guide", "the tips switch changed nothing");
+    if (now.pressed !== now.on || now.shown.length !== 2 || now.shown.some((shown) => shown !== now.on)) {
+      await anomaly(p, "guide", `tips are ${now.on ? "on" : "off"} but the switch and the page say ${JSON.stringify([now.pressed, now.shown])}`);
+    }
+    await press(p, "#guide-dialog [data-close]", { what: "close" });
+    return now.on ? "turned the tips on" : "turned the tips off";
+  }
+  const spots = await p.page.evaluate(() => [...document.querySelectorAll("#guide-dialog .guide-show")].map((b) => b.dataset.spot));
+  const spot = p.r.pick(spots);
+  await press(p, `#guide-dialog .guide-show[data-spot="${spot}"]`, { what: `Show me (${spot})` });
+  await p.page.waitForFunction(() => !document.getElementById("guide-dialog").open, null, { timeout: 4000 });
+  await sleep(900); // the page scrolls to the control
+  const hit = await p.page.evaluate(() => {
+    const marked = [...document.querySelectorAll(".spot")];
+    const box = marked[0]?.getBoundingClientRect();
+    return {
+      count: marked.length,
+      id: marked[0]?.id || "",
+      inView: !!box && box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < innerHeight,
+      selected: window.__planner.ui.selected,
+    };
+  });
+  // Someone else's change can redraw the page, but the outline is on controls that are never rebuilt.
+  if (hit.count !== 1) await anomaly(p, "guide", `Show me (${spot}) outlined ${hit.count} things`);
+  else if (!hit.inView) await anomaly(p, "guide", `Show me (${spot}) outlined #${hit.id}, which is off the screen`);
+  if (hit.selected !== (p.narrow ? "" : s.selected)) await anomaly(p, "guide", `Show me (${spot}) changed which record is open`);
+  await think(p, 400, 1200);
+  return `was shown ${hit.id || spot}`;
+}
+
 async function signOutAndIn(p) {
   const s = await state(p);
   if (p.narrow && s.selected) await closeEditor(p);
@@ -1776,6 +1830,7 @@ const MENU = {
     [7, ["filters", filters]],
     [8, ["zoom", zoom]],
     [3, ["who is online", whoIsOnline]],
+    [3, ["guide", useGuide]],
     [4, ["lose signal", loseSignal]],
     [2, ["reload", reload]],
     [2, ["sign out", signOutAndIn]],
@@ -1801,6 +1856,7 @@ const MENU = {
     [3, ["filters", filters]],
     [3, ["zoom", zoom]],
     [2, ["who is online", whoIsOnline]],
+    [2, ["guide", useGuide]],
     [1, ["reload", reload]],
     [1.5, ["save image", saveImage]],
     [0.6, ["clear everything", clearEverything]],
@@ -1810,6 +1866,7 @@ const MENU = {
     [15, ["zoom", zoom]],
     [14, ["filters", filters]],
     [8, ["who is online", whoIsOnline]],
+    [8, ["guide", useGuide]],
     [10, ["unlock stages", unlockStages]],
     [5, ["lose signal", loseSignal]],
     [4, ["reload", reload]],
