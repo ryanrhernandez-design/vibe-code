@@ -390,37 +390,75 @@ async function main() {
     const seventh = near.find((id) => !picks.includes(id));
     assert(picks.length >= 4, `NMVM starts this scenario with room for at least four cities (it has ${had})`);
 
-    await leaderB.selectOption("#paint", "nmvm");
-    for (const id of picks) {
-      await tapMarker(leaderB, id);
-      await waitPlanned(id, "nmvm");
-    }
+    // The bar starts on the alliance this person signed in with, switched off: taps still open records.
+    const picked = () => leaderB.evaluate(() => Object.keys(window.__planner.picks()).sort().join(","));
+    const save = async () => {
+      await leaderB.tap("#claim-save");
+      await leaderB.waitForFunction(() => !window.__planner.ui.savingPicks && !Object.keys(window.__planner.picks()).length, null, { timeout: 5000 });
+    };
+    equal(await leaderB.inputValue("#paint"), "nmvm", "the list is already on the alliance the leader signed in with");
+    equal(await leaderB.evaluate(() => window.__planner.ui.paint), "", "but choosing is off until they start it");
+    equal((await leaderB.textContent("#claim-start")).trim(), "Choose cities for NMVM", "one button starts it, and says who for");
+    assert(await leaderB.locator("#claim-save").isHidden(), "there is nothing to save before that");
+    assert(await viewer.locator("#claim-actions").isHidden(), "someone watching is not offered the button");
+
+    await leaderB.tap("#claim-start");
+    await leaderB.waitForFunction(() => window.__planner.ui.paint === "nmvm");
+    assert(await leaderB.locator("#claim-save").isDisabled(), "Save waits for a first pick");
+    for (const id of picks) await tapMarker(leaderB, id);
+    await leaderB.waitForFunction((n) => Object.keys(window.__planner.picks()).length === n, picks.length, { timeout: 5000 });
     equal(await leaderB.evaluate(() => window.__planner.ui.selected), "", "choosing does not open a record");
-    equal(await count(), "6/6", "the bar counts the cities chosen");
+    equal(await count(), "6/6", "the bar counts the cities picked");
+    equal(await picked(), [...picks].sort().join(","), "every tap is a pick");
+    equal((await city(leaderB, picks[0])).planned || "", "", "and nothing is saved yet");
+    equal(citiesOf((await serverState(server.url, tokens.admin)).plan, "nmvm"), had, "on the server either");
+    const look = await leaderB.evaluate((id) => {
+      const marker = document.querySelector(`.marker[data-id="${id}"]`);
+      const cell = [...document.querySelectorAll(".cell")].filter((c) => c.classList.contains("picked")).length;
+      return { marker: marker.classList.contains("picked"), cells: cell, label: marker.getAttribute("aria-label"), fill: getComputedStyle(document.querySelector(".cell.picked")).fill };
+    }, picks[0]);
+    assert(look.marker && look.cells === picks.length, "each picked territory is outlined on the map");
+    assert(/planned for NMVM, Proposed/.test(look.label) && /not saved yet/.test(look.label), `and already reads as proposed for the alliance (${look.label})`);
+    equal((await leaderB.textContent("#claim-save")).trim(), `Save ${picks.length} cities`, "Save says how many");
+    const bar = await leaderB.evaluate(() => {
+      const b = document.getElementById("claim-save").getBoundingClientRect();
+      const m = document.getElementById("map-stage").getBoundingClientRect();
+      return { h: b.height, onScreen: b.top >= 0 && b.bottom <= innerHeight, mapOnScreen: m.bottom > 0 && m.top < innerHeight };
+    });
+    assert(bar.h >= 52, `Save is a big button (${bar.h}px tall)`);
+    assert(bar.onScreen && bar.mapOnScreen, "and it is on screen together with the map on a phone");
     assert(await leaderB.locator("#chip-assign").isVisible(), "the status strip says choosing is on");
     assert((await leaderB.textContent("#chip-assign")).includes("NMVM 6/6"), "for which alliance, and how far along");
-    equal((await city(leaderB, "A38")).status, "Proposed", "chosen cities are marked Proposed");
+    assert((await leaderB.textContent("#claim-now")).includes(`${picks.length} not saved`), "and the Save bar says how many picks are waiting");
 
     assert((await leaderB.textContent("#claim-count")).includes("that is its cap"), "the bar says the alliance is at its cap");
     await tapMarker(leaderB, seventh);
     await leaderB.waitForFunction(() => document.getElementById("toast").textContent.includes("already has 6 of 6 cities"), null, { timeout: 5000 });
     const covered = await leaderB.evaluate(() => {
       const t = document.getElementById("toast").getBoundingClientRect();
-      return [...document.querySelectorAll("#cap-choice button")].some((b) => {
+      return [...document.querySelectorAll("#cap-choice button, #claim-actions button")].some((b) => {
         const r = b.getBoundingClientRect();
-        return r.bottom > 0 && r.top < innerHeight && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
+        return r.width > 0 && r.bottom > 0 && r.top < innerHeight && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
       });
     });
-    assert(!covered, "the message does not sit on the cap buttons it points to");
-    equal((await city(leaderB, seventh)).planned || "", "", "a seventh city is refused at a cap of six");
+    assert(!covered, "the message does not sit on the cap buttons or on Save");
+    assert(!(await picked()).split(",").includes(seventh), "a seventh city is refused at a cap of six, before anything is sent");
+
+    await save();
+    for (const id of picks) await waitPlanned(id, "nmvm");
+    equal((await city(leaderB, "A38")).status, "Proposed", "saved cities are marked Proposed");
+    assert((await leaderB.textContent("#toast")).includes(`Saved ${picks.length} cities`), "Save says what it did");
+    equal(await leaderB.evaluate(() => window.__planner.ui.paint), "nmvm", "choosing stays on after Save, for the next stage or a correction");
     const direct = await api(server.url, "/api/op", { method: "POST", token: tokens.leaderB, body: { op: { t: "city", id: seventh, patch: { planned: "nmvm" } } } });
-    equal(direct.status, 400, "and the server refuses it too");
+    equal(direct.status, 400, "the server refuses a seventh city too");
 
     await leaderB.tap('#cap-choice [data-cap="7"]');
     await waitCount("6/7");
     equal(await capOnServer(), 7, "the new city cap is saved on the server");
     await sleep(700); // a second tap on one city within 600 ms is read as a double tap and ignored
     await tapMarker(leaderB, seventh);
+    await waitCount("7/7");
+    await save();
     await waitPlanned(seventh, "nmvm");
     equal(await count(), "7/7", "with the cap raised the seventh city goes in");
 
@@ -429,26 +467,66 @@ async function main() {
     equal(await capOnServer(), 7, "the cap cannot drop below the cities already planned");
 
     await tapMarker(leaderB, "Capital");
-    await waitPlanned("Capital", "nmvm");
+    await leaderB.waitForFunction(() => window.__planner.picks().Capital === "nmvm");
     equal(await count(), "7/7", "the Capital does not count towards the cap");
     await sleep(700);
     await tapMarker(leaderB, "Capital");
-    await waitPlanned("Capital", "");
+    await leaderB.waitForFunction(() => !("Capital" in window.__planner.picks()));
+    assert(await leaderB.locator("#claim-save").isDisabled(), "a second tap takes a pick off again, and nothing is left to save");
 
+    // One city is swapped for another while the alliance is at its cap: both go in one Save.
+    const swapIn = near.find((id) => !picks.includes(id) && id !== seventh);
+    await tapMarker(leaderB, seventh);
+    await tapMarker(leaderB, swapIn);
+    await leaderB.waitForFunction(([off, on]) => window.__planner.picks()[off] === "" && window.__planner.picks()[on] === "nmvm", [seventh, swapIn]);
+    equal(await count(), "7/7", "one off and one on leaves the count where it was");
+    await save();
+    await waitPlanned(seventh, "");
+    await waitPlanned(swapIn, "nmvm");
+
+    // Cancel throws the picks away.
     await sleep(700);
-    for (const id of [seventh, ...picks.slice(3)]) {
-      await tapMarker(leaderB, id);
-      await waitPlanned(id, "");
-    }
+    for (const id of [swapIn, ...picks.slice(3)]) await tapMarker(leaderB, id);
+    await leaderB.waitForFunction((n) => Object.keys(window.__planner.picks()).length === n, 1 + picks.slice(3).length);
     equal(await count(), `${had + 3}/7`, "tapping a chosen city again takes it off");
+    equal((await leaderB.textContent("#claim-done")).trim(), "Cancel", "with picks waiting, the second button is Cancel");
+    await leaderB.tap("#claim-done");
+    equal(await picked(), "", "Cancel drops the picks");
+    equal(await leaderB.evaluate(() => window.__planner.ui.paint), "", "and ends choosing");
+    equal((await city(leaderB, swapIn)).planned, "nmvm", "without saving any of them");
+
+    await leaderB.tap("#claim-start");
+    await sleep(700);
+    for (const id of [swapIn, ...picks.slice(3)]) await tapMarker(leaderB, id);
+    await leaderB.waitForFunction((n) => Object.keys(window.__planner.picks()).length === n, 1 + picks.slice(3).length);
+    await save();
+    for (const id of [swapIn, ...picks.slice(3)]) await waitPlanned(id, "");
+    equal(await count(), `${had + 3}/7`, "the same picks, saved this time");
+
+    // Several changes in one request are all saved or none is; watching does not allow any.
+    const pair = [
+      { t: "city", id: seventh, patch: { planned: "nmvm", status: "Proposed" } },
+      { t: "city", id: "Nowhere", patch: { planned: "nmvm" } },
+    ];
+    const broken = await api(server.url, "/api/op", { method: "POST", token: tokens.leaderB, body: { ops: pair } });
+    equal(broken.status, 400, "a batch with one bad change is refused");
+    equal(((await serverState(server.url, tokens.admin)).plan.cities[seventh]?.planned || ""), "", "and its good change is not saved either");
+    const watching = await api(server.url, "/api/op", { method: "POST", token: tokens.viewer, body: { ops: [pair[0]] } });
+    equal(watching.status, 403, "someone watching cannot send a batch");
+    for (const bad of [[], "x", [null], Array.from({ length: 500 }, () => pair[0])]) {
+      const res = await api(server.url, "/api/op", { method: "POST", token: tokens.leaderB, body: { ops: bad } });
+      equal(res.status, 400, `a malformed batch (${JSON.stringify(bad).slice(0, 20)}) is refused`);
+    }
 
     await converge();
     const row = await admin.evaluate(() => document.querySelector('#roster-body tr[data-alliance="nmvm"] td.total').textContent);
     equal(row, `${had + 3}/7`, "the roster shows cities against the cap on every screen");
     assert((await admin.textContent("#activity")).includes("NMVM: city cap set to 7"), "and the log says who raised it");
 
+    equal((await leaderB.textContent("#claim-done")).trim(), "Done", "with nothing waiting, the second button is Done");
     await leaderB.tap("#claim-done");
-    equal(await leaderB.inputValue("#paint"), "", "Done switches choosing off");
+    equal(await leaderB.evaluate(() => window.__planner.ui.paint), "", "Done switches choosing off");
+    equal(await leaderB.inputValue("#paint"), "nmvm", "and the list keeps who it was for");
     assert(await leaderB.locator("#chip-assign").isHidden(), "and the status strip stops saying so");
     await openCity(leaderB, "A33", true);
     await closeEditor(leaderB);
@@ -467,7 +545,7 @@ async function main() {
 
     for (const [who, page] of pages()) {
       equal(await stageOf(page), 7, `${who}: the page opens on the full plan`);
-      equal(await chips(page), "L1 L2 L3 L4 L5 L6 All*", `${who}: with a button for every stage`);
+      equal(await chips(page), "All* L1 L2 L3 L4 L5 L6", `${who}: with a button for every stage, the full plan first`);
       equal(await sealedOn(page), 0, `${who}: and nothing hatched out`);
     }
     const before = await planOf(admin);
@@ -479,6 +557,11 @@ async function main() {
 
     await leaderA.click('.stage-chip[data-stage="2"]');
     equal(await stageOf(leaderA), 2, "a tap on L2 shows the Level 2 unlock");
+    const colours = await leaderA.evaluate(() => {
+      const of = (n) => getComputedStyle(document.querySelector(`.stage-chip[data-stage="${n}"]`));
+      return { all: of(7).color, allBorder: of(7).borderTopColor, pressed: of(2).backgroundColor, other: of(3).color };
+    });
+    assert(colours.all !== colours.other && colours.all !== colours.pressed && colours.allBorder === colours.all, `the full plan's button has a colour of its own (${JSON.stringify(colours)})`);
     equal(await sealedOn(leaderA), levelsAbove(2), "every city above Level 2 is hatched out");
     equal(await leaderA.evaluate((id) => getComputedStyle(document.querySelector(`.cell[data-id="${id}"]`)).fill.includes("sealed-hatch"), high), true, "its territory is drawn hatched");
     assert((await leaderA.textContent("#stage-caption")).includes("Levels 1 to 2 open"), "the line under the buttons says what is open");
@@ -486,10 +569,23 @@ async function main() {
     equal(await sealedOn(viewer), 0, "nobody else's map changes");
 
     // Choosing cities at a stage says who holds them from then on. The full plan is not touched.
+    const saveA = async () => {
+      await leaderA.click("#claim-save");
+      await leaderA.waitForFunction(() => !window.__planner.ui.savingPicks && !Object.keys(window.__planner.picks()).length, null, { timeout: 5000 });
+    };
     await leaderA.selectOption("#paint", "embr");
+    equal(await leaderA.evaluate(() => window.__planner.ui.paint), "embr", "picking an alliance in the list starts choosing for it");
     const held0 = citiesAt(before, "embr", 2);
     await leaderA.click(`.marker[data-id="${low}"]`);
     await leaderA.waitForFunction((id) => window.__planner.heldBy(id) === "embr", low, { timeout: 5000 });
+    equal(await fillOf(leaderA, low, rgb(embr.color)), rgb(embr.color), "a tap shows the city as the alliance's at once");
+    equal(await leaderA.evaluate((id) => window.__planner.savedBy(id), low), "", "before anything is saved");
+    assert((await leaderA.textContent("#claim-now")).includes("Level 2 unlock"), "the Save bar names the stage the picks are for");
+    await leaderA.click('.stage-chip[data-stage="3"]');
+    await leaderA.waitForFunction(() => document.getElementById("toast").textContent.includes("Save or cancel the cities you picked first"), null, { timeout: 4000 });
+    equal(await stageOf(leaderA), 2, "the stage cannot change under picks that are not saved");
+    await saveA();
+    assert((await leaderA.textContent("#toast")).includes("Saved 1 city from the Level 2 unlock"), "Save says which stage it saved for");
     await converge();
     const after = await planOf(viewer);
     equal(JSON.stringify(after.cities[low].stages), '{"2":"embr"}', "the server keeps who holds the city from that stage");
@@ -516,12 +612,13 @@ async function main() {
     await sleep(700); // a second tap on one city within 600 ms is read as a double tap and ignored
     await leaderA.click(`.marker[data-id="${low}"]`);
     await leaderA.waitForFunction((id) => window.__planner.heldBy(id) === "", low, { timeout: 5000 });
+    await saveA();
     await converge();
     const later = await planOf(admin);
     equal(JSON.stringify(later.cities[low].stages), '{"2":"embr","4":""}', "letting it go at Level 4 is one more setting");
     equal([1, 2, 3, 4, 5, 6, 7].map((n) => holderAt(later, low, n) || "-").join(" "), "- embr embr - - - -", "held from Level 2, let go from Level 4");
-    await leaderA.tap?.("#claim-done").catch(() => {});
-    if (await leaderA.evaluate(() => window.__planner.ui.paint)) await leaderA.click("#claim-done");
+    await leaderA.click("#claim-done");
+    equal(await leaderA.evaluate(() => window.__planner.ui.paint), "", "Done ends choosing at a stage as well");
 
     // The city cap holds at each stage.
     const room = capOf(embr) - citiesAt(later, "embr", 1);
@@ -587,7 +684,7 @@ async function main() {
     await admin.waitForFunction(() => document.getElementById("toast").textContent.includes("Unlock schedule saved"), null, { timeout: 5000 });
     await admin.click("#admin-dialog [data-close]");
     await converge();
-    for (const [who, page] of pages()) equal(await chips(page), "L1 L2 L4 L5 L6 All", `${who}: Level 3 opens with Level 4, so it has no stage of its own`);
+    for (const [who, page] of pages()) equal(await chips(page), "All L1 L2 L4 L5 L6", `${who}: Level 3 opens with Level 4, so it has no stage of its own`);
     equal(await stageOf(leaderA), 4, "someone on the stage that went moves on to the one it joined");
     await leaderA.click('.stage-chip[data-stage="2"]');
     assert((await leaderA.textContent("#stage-caption")).includes("Day 4"), "the note on when a level opens shows under the buttons");
@@ -630,7 +727,7 @@ async function main() {
     const after = await planOf(viewer);
     assert(!Object.values(after.cities).some((c) => c.stages), "every stage setting is gone");
     equal(JSON.stringify(CITIES.map((c) => after.cities[c.id]?.planned || "")), JSON.stringify(CITIES.map((c) => before.cities[c.id]?.planned || "")), "and the full plan is exactly as it was");
-    for (const [who, page] of pages()) equal(await chips(page), "L1 L2 L3 L4 L5 L6 All", `${who}: every stage is back`);
+    for (const [who, page] of pages()) equal(await chips(page), "All L1 L2 L3 L4 L5 L6", `${who}: every stage is back`);
   });
 
   await scenario("a finalized city can only be changed by an admin", async () => {

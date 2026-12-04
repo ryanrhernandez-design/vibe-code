@@ -210,6 +210,7 @@ const state = (p) =>
       locked: !!store.plan.meta.locked,
       selected: ui.selected,
       paint: ui.paint,
+      picks: Object.keys(window.__planner.picks()).length,
       stage: ui.stage,
       playing: ui.playing,
       move: ui.moveMode,
@@ -362,6 +363,7 @@ const KNOWN = [
   [/still locked at/i, "refused: level still locked"],
   [/unlock stage is switched off/i, "refused: stage switched off"],
   [/^Nothing to change/, "nothing to change"],
+  [/Save or cancel the cities you picked first/, "refused: picks not saved"],
   [/can now hold \d+ cities/, "city cap saved"],
 ];
 function classify(toast) {
@@ -488,7 +490,9 @@ async function settle(p) {
   if (s.playing) await press(p, "#stage-play", { what: "Stop (the stages were playing)" });
   if (s.paint) {
     if (p.narrow && s.selected) await closeEditor(p);
-    await choose(p, "#paint", ""); // already off if a lock or a sign-out got there first
+    // Done, or Cancel if picks are waiting. Already off if a lock or a sign-out got there first.
+    if (await p.page.locator("#claim-done").isVisible().catch(() => false)) await press(p, "#claim-done", { what: "Done" }).catch(() => {});
+    if ((await state(p)).paint) await choose(p, "#paint", "");
   }
 }
 
@@ -723,46 +727,62 @@ async function chooseCities(p) {
   if (s.locked && p.kind !== "admin") return "skipped: plan locked";
   if (p.narrow && s.selected) await closeEditor(p);
   const plan = await planOf(p);
-  const choice = p.r.chance(0.12) ? "__clear" : plan.alliances.some((a) => a.id === p.alliance) ? p.alliance : p.r.pick(plan.alliances).id;
-  const armed = await choose(p, "#paint", choice);
-  if (!armed) return "choosing cities not on offer";
+  const bar = await p.page.evaluate(() => {
+    const { store, ui } = window.__planner;
+    return { claim: ui.claim, value: document.getElementById("paint").value, mine: store.session.alliance, canEdit: store.canEdit, actions: !document.getElementById("claim-actions").hidden };
+  });
+  if (!bar.canEdit) return "choosing cities not on offer";
+  const own = plan.alliances.some((a) => a.id === bar.mine);
+  // Until someone picks otherwise, the list is on the alliance they signed in with.
+  if (bar.claim === null && own && bar.value !== bar.mine) await anomaly(p, "choose cities", `the list starts on "${bar.value}", this person signed in for ${bar.mine}`);
+  const choice = p.r.chance(0.12) ? "__clear" : own && p.r.chance(0.75) ? bar.mine : p.r.pick(plan.alliances).id;
+  // The button starts choosing for whoever the list shows; picking someone else in the list starts it too.
+  if (bar.value === choice && bar.actions) {
+    await showMap(p);
+    await press(p, "#claim-start", { what: "Choose cities" }).catch(() => {});
+  } else if (!(await choose(p, "#paint", choice))) return "choosing cities not on offer";
   let added = 0;
   let removed = 0;
   let refused = 0;
+  let outcome = "";
   try {
-    const armedNow = await p.page.evaluate(() => ({ paint: window.__planner.ui.paint, chip: !document.getElementById("chip-assign").hidden, done: !document.getElementById("claim-done").hidden }));
+    const armedNow = await p.page.evaluate(() => ({
+      paint: window.__planner.ui.paint,
+      chip: !document.getElementById("chip-assign").hidden,
+      done: !document.getElementById("claim-done").hidden,
+      save: !document.getElementById("claim-save").hidden,
+      saveOff: document.getElementById("claim-save").disabled,
+    }));
     if (!armedNow.paint) return "switched off by a lock";
     if (!armedNow.chip) await anomaly(p, "choose cities", "nothing on screen says choosing is on");
     if (!armedNow.done) await anomaly(p, "choose cities", "there is no Done button while choosing");
+    if (!armedNow.save) await anomaly(p, "choose cities", "there is no Save button while choosing");
+    else if (!armedNow.saveOff && !(await state(p)).picks) await anomaly(p, "choose cities", "Save is live with nothing picked");
     const taps = p.r.int(2, 5);
     let again = "";
     for (let i = 0; i < taps; i++) {
-      // Now and then tap the city just chosen a second time: that takes it off again.
+      // Now and then tap the city just picked a second time: that takes it off again.
       const id = again || (await pickOnMap(p, "city"));
       if (!id) break;
       if (again) await sleep(750); // a second tap within 600 ms is read as a double tap and ignored
       again = "";
-      // At an earlier unlock stage a tap says who holds the city from that stage on; on the full plan, who it is planned for.
-      const was = await p.page.evaluate((cid) => {
-        const c = window.__planner.store.plan.cities[cid] || {};
-        return { planned: window.__planner.heldBy(cid), at: c.at || 0, n: Number(document.getElementById("toast").dataset.n) || 0, stage: window.__planner.ui.stage };
-      }, id);
-      const want = choice === "__clear" || was.planned === choice ? "" : choice;
-      if (choice === "__clear" && !was.planned) continue; // nothing to clear, and the app does nothing
+      // A tap picks the city for whoever is being chosen for, at the stage on screen. Nothing is sent yet.
+      const t0 = Date.now();
+      const was = await p.page.evaluate((cid) => ({ shown: window.__planner.heldBy(cid), n: Number(document.getElementById("toast").dataset.n) || 0, stage: window.__planner.ui.stage, version: window.__planner.store.version }), id);
+      const want = choice === "__clear" || was.shown === choice ? "" : choice;
+      if (choice === "__clear" && !was.shown) continue; // nothing to clear, and the app does nothing
       await press(p, markerOf(p, id), { what: `${id} on the map`, center: true, scroll: false });
       const result = await p.page
         .waitForFunction(
-          ([cid, at0, n0, stage0]) => {
-            const { store, ui } = window.__planner;
-            const c = store.plan.cities[cid] || {};
+          ([cid, shown0, n0, stage0]) => {
+            const { ui } = window.__planner;
             const t = document.getElementById("toast");
             if ((Number(t.dataset.n) || 0) > n0) return { said: t.textContent };
-            if (ui.stage !== stage0) return { off: true };
-            if ((c.at || 0) !== at0) return { planned: window.__planner.heldBy(cid), at: c.at || 0 };
-            if (!ui.paint) return { off: true };
+            if (ui.stage !== stage0 || !ui.paint) return { off: true };
+            if (window.__planner.heldBy(cid) !== shown0) return { shown: window.__planner.heldBy(cid), version: window.__planner.store.version };
             return false;
           },
-          [id, was.at, was.n, was.stage],
+          [id, was.shown, was.n, was.stage],
           { timeout: 6000 },
         )
         .then((h) => h.jsonValue())
@@ -775,25 +795,83 @@ async function chooseCities(p) {
         refused += 1;
         if (!classify({ text: result.said })) await anomaly(p, "choose cities", `${id}: unexpected message "${result.said}"`);
       } else {
-        if (result.planned !== want && (await changesSince(p, was.at)) < 2) {
-          await anomaly(p, "choose cities", `${id} was ${was.planned || "open"}, one tap for ${choice} left it ${result.planned || "open"}`);
+        // Someone else's change to the same city can land between the look and the tap.
+        if (result.shown !== want && result.version === was.version && (await changesSince(p, t0 - 400)) < 1) {
+          await anomaly(p, "choose cities", `${id} was ${was.shown || "open"}, one tap for ${choice} left it ${result.shown || "open"}`);
         }
-        if (result.planned === choice && choice !== "__clear") {
+        if (result.shown === choice && choice !== "__clear") {
           added += 1;
           if (p.r.chance(0.25)) again = id;
         } else removed += 1;
       }
-      await think(p, 700, 1300);
+      await think(p, 500, 1000);
     }
-    const bar = await p.page.evaluate(() => {
+    const look = await p.page.evaluate(() => {
       const n = document.getElementById("claim-count");
       const { store, ui } = window.__planner;
       const a = store.plan.alliances.find((x) => x.id === ui.paint);
-      if (!a) return null;
-      const have = window.__planner.held(a.id);
-      return { shown: `${n.dataset.have}/${n.dataset.cap}`, want: `${have}/${[6, 7, 8].includes(a.cap) ? a.cap : 6}` };
+      const picks = Object.keys(window.__planner.picks());
+      const save = document.getElementById("claim-save");
+      return {
+        on: !!ui.paint,
+        bar: a ? { shown: `${n.dataset.have}/${n.dataset.cap}`, want: `${window.__planner.held(a.id)}/${[6, 7, 8].includes(a.cap) ? a.cap : 6}` } : null,
+        picks,
+        outlined: [...document.querySelectorAll(".marker.picked")].map((m) => m.dataset.id).sort().join(","),
+        save: save.textContent.trim(),
+        saveOff: save.disabled,
+        second: document.getElementById("claim-done").textContent.trim(),
+      };
     });
-    if (bar && bar.shown !== bar.want) await anomaly(p, "choose cities", `the bar counts ${bar.shown}, this screen's plan says ${bar.want}`);
+    if (look.on) {
+      if (look.bar && look.bar.shown !== look.bar.want) await anomaly(p, "choose cities", `the bar counts ${look.bar.shown}, this screen says ${look.bar.want}`);
+      if (look.outlined !== [...look.picks].sort().join(",")) await anomaly(p, "choose cities", `picked ${look.picks.join(",") || "nothing"}, the map outlines ${look.outlined || "nothing"}`);
+      const n = look.picks.length;
+      const wantSave = n ? `Save ${n} ${n === 1 ? "city" : "cities"}` : "Save";
+      if (look.save !== wantSave || look.saveOff !== !n) await anomaly(p, "choose cities", `with ${n} picked, Save reads "${look.save}"${look.saveOff ? " and is switched off" : ""}`);
+      if (look.second !== (n ? "Cancel" : "Done")) await anomaly(p, "choose cities", `with ${n} picked, the second button reads "${look.second}"`);
+      if (n && p.r.chance(0.8)) {
+        // Save: every pick goes in together, or the server says why not and none does.
+        const wanted = await p.page.evaluate(() => window.__planner.picks());
+        const before = await toastCount(p);
+        const t0 = Date.now();
+        await showMap(p);
+        await press(p, "#claim-save", { what: "Save" });
+        const toast = await nextToast(p, before);
+        const said = classify(toast);
+        if (said === "saved") {
+          const left = await p.page.evaluate((ids) => ({ picks: Object.keys(window.__planner.picks()).length, saved: Object.fromEntries(ids.map((id) => [id, window.__planner.savedBy(id)])), stage: window.__planner.ui.stage }), Object.keys(wanted));
+          if (left.picks) await anomaly(p, "choose cities", `after Save ${left.picks} picks are still waiting`);
+          const wrong = Object.keys(wanted).filter((id) => left.saved[id] !== wanted[id]);
+          if (wrong.length) {
+            const { log } = await serverState(server.url, await tokenOf(p)).catch(() => ({ log: [] }));
+            const others = (log || []).filter((e) => e.at >= t0 - 400 && e.by !== p.name).length;
+            if (!others) await anomaly(p, "choose cities", `saved, but ${wrong.map((id) => `${id} is ${left.saved[id] || "open"} not ${wanted[id] || "open"}`).join(", ")}`);
+          }
+          outcome = `saved ${n}`;
+        } else if (said) {
+          outcome = `save ${said}`;
+          const still = (await state(p)).picks;
+          // A refusal leaves the picks for the person to put right, unless the plan closed or locked meanwhile.
+          if (!still && (await state(p)).paint) {
+            const { log } = await serverState(server.url, await tokenOf(p)).catch(() => ({ log: [] }));
+            if (!(log || []).some((e) => e.at >= t0 - 400 && e.by !== p.name)) await anomaly(p, "choose cities", `Save was refused ("${toast.text}") and the picks are gone`);
+          }
+        } else if ((await state(p)).status === "live" && (await state(p)).paint) {
+          await anomaly(p, "choose cities", `Save said "${toast?.text || "nothing"}"`);
+          outcome = "save: unexpected message";
+        }
+      } else if (n) {
+        // Cancel: the picks are dropped and nothing of them reaches the plan.
+        const read = (ids) => ({ picks: Object.keys(window.__planner.picks()).length, paint: window.__planner.ui.paint, saved: ids.map((id) => window.__planner.savedBy(id)).join("|"), version: window.__planner.store.version });
+        const before = await p.page.evaluate(read, look.picks);
+        await press(p, "#claim-done", { what: "Cancel" }).catch(() => {});
+        await sleep(200);
+        const after = await p.page.evaluate(read, look.picks);
+        if (after.picks || after.paint) await anomaly(p, "choose cities", "Cancel left choosing on");
+        if (after.saved !== before.saved && after.version === before.version) await anomaly(p, "choose cities", "Cancel changed the plan");
+        outcome = "cancelled";
+      }
+    }
   } finally {
     const after = await state(p);
     if (after.selected) await closeEditor(p).catch(() => {});
@@ -801,11 +879,11 @@ async function chooseCities(p) {
       // A lock or a passcode change can land right here: the app has then switched choosing
       // off itself and the button is gone, so there is nothing left to do.
       const done = p.page.locator("#claim-done");
-      if (p.r.chance(0.5) && (await done.isVisible().catch(() => false))) await press(p, "#claim-done", { what: "Done" }).catch(() => {});
+      if (await done.isVisible().catch(() => false)) await press(p, "#claim-done", { what: "Done" }).catch(() => {});
       if ((await state(p)).paint) await choose(p, "#paint", "");
     }
   }
-  return `added ${added}, took off ${removed}${refused ? `, refused ${refused}` : ""}`;
+  return `picked ${added}, took off ${removed}${refused ? `, refused ${refused}` : ""}${outcome ? `, ${outcome}` : ""}`;
 }
 
 async function cityCap(p, retried = false) {
@@ -815,7 +893,8 @@ async function cityCap(p, retried = false) {
   const cap = p.r.pick([6, 7, 7, 8, 8]);
   const target = await p.page.evaluate(() => {
     const { store, ui } = window.__planner;
-    const id = ui.paint && ui.paint !== "__clear" ? ui.paint : store.session.alliance;
+    const shown = document.getElementById("paint").value;
+    const id = shown && shown !== "__clear" ? shown : store.session.alliance;
     const a = store.plan.alliances.find((x) => x.id === id);
     return a ? { id: a.id, tag: a.tag, cap: [6, 7, 8].includes(a.cap) ? a.cap : 6, label: document.getElementById("cap-label").textContent } : null;
   });
@@ -1605,7 +1684,8 @@ async function unlockStages(p) {
       // Someone else may change the plan between the tap and the look: then the list is new and the stepper starts over.
       if (hit.id && !hit.caption.includes(hit.id)) await anomaly(p, "unlock stages", `the stepper is on ${hit.id} but reads "${hit.caption}"`);
       if (hit.id && hit.found !== hit.id) await anomaly(p, "unlock stages", `stepping to ${hit.id} outlined ${hit.found || "nothing"} on the map`);
-      if (hit.selected) await anomaly(p, "unlock stages", "stepping through the targets opened a record");
+      // On a wide screen a record opened earlier stays open beside the map: stepping must not open another.
+      if (hit.selected && hit.selected !== s.selected) await anomaly(p, "unlock stages", "stepping through the targets opened a record");
       await think(p, 500, 1400);
     }
     did += ", stepped through targets";
@@ -1871,6 +1951,17 @@ async function fuzzer() {
         editor = login?.data?.token || "";
       }
       const op = r.pick(shapes());
+      if (r.chance(0.3)) {
+        // Several changes in one request: all are saved or none is, and a leader's batch cannot carry an admin's change.
+        const ops = r.pick([r.pick(junk), [], [r.pick(junk)], [op, r.pick(shapes())], [op, r.pick(junk), r.pick(shapes())], Array.from({ length: r.pick([121, 400]) }, () => op), [{ t: "reset" }, op], [op, { t: "stageClear", s: 0 }]]);
+        const batch = await hit("/api/op", { method: "POST", token: editor, body: { ops } }, "an editor (batch)");
+        if (batch?.status === 403) editor = "";
+        const bad = !Array.isArray(ops) || !ops.length || ops.length > 120 || ops.some((o) => !o || typeof o !== "object" || ["reset", "stageClear", "import", "hubAdd", "hubRemove", "hubMove", "cities", "alliance", "allianceRemove", "move", "moveReset", "meta"].includes(o.t));
+        if (bad && batch?.status === 200) await anomaly(null, "fuzz", `a leader's batch was accepted: ${JSON.stringify(ops).slice(0, 160)}`);
+        if (batch?.status === 200 && (!Array.isArray(batch.data?.applied) || !batch.data.applied.length || batch.data.applied.length > ops.length)) await anomaly(null, "fuzz", `a batch answered 200 with ${JSON.stringify(batch.data).slice(0, 120)}`);
+        await sleep(r.int(60, 200));
+        continue;
+      }
       const res = await hit("/api/op", { method: "POST", token: editor, body: { op } }, "an editor");
       if (res?.status === 403) editor = "";
       // The list of hubs belongs to the admin: a leader may plan a hub, never add, move, remove or re-level one.
@@ -1885,6 +1976,8 @@ async function fuzzer() {
       const token = r.chance(0.5) ? watcher : "";
       const res = await hit("/api/op", { method: "POST", token, body: { op: r.chance(0.5) ? r.pick(shapes()) : { t: "reset" } } }, "someone watching");
       if (res && res.status !== 403 && res.status !== 400) await anomaly(null, "fuzz", `a write from someone ${token ? "watching" : "not signed in"} answered ${res.status}`);
+      const many = await hit("/api/op", { method: "POST", token, body: { ops: r.pick([[r.pick(shapes())], [{ t: "reset" }], r.pick(junk), []]) } }, "someone watching (batch)");
+      if (many && many.status !== 403 && many.status !== 400) await anomaly(null, "fuzz", `a batch from someone ${token ? "watching" : "not signed in"} answered ${many.status}`);
       const peek = await hit("/api/state", {}, "nobody");
       if (peek && (peek.status !== 401 || peek.data?.plan || peek.data?.log)) await anomaly(null, "fuzz", `the plan was served to someone who has not signed in (${peek.status})`);
       const seen = await hit("/api/state", { token: watcher }, "someone watching");
@@ -2137,7 +2230,8 @@ async function compareScreen(p, truth) {
   // Each person looks at the unlock stage they chose: the screen is held against the plan as that stage shows it.
   const active = stagesOf(truth.plan);
   if (!active.includes(dom.stage)) out.push(`is on unlock stage ${dom.stage}, which is switched off`);
-  const wantChips = active.map((s) => `${s}${s === dom.stage ? "*" : ""}`).join(",");
+  // The full plan's button comes first, then the stages in order.
+  const wantChips = [...active.filter((s) => s === FULL_STAGE), ...active.filter((s) => s !== FULL_STAGE)].map((s) => `${s}${s === dom.stage ? "*" : ""}`).join(",");
   if (dom.chips !== wantChips) out.push(`the stage buttons read ${dom.chips}, the plan says ${wantChips}`);
   const plan = planAt(truth.plan, dom.stage);
   const stats = planStats(plan);

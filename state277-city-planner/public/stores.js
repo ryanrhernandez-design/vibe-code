@@ -60,6 +60,24 @@ class BaseStore extends Emitter {
   get isAdmin() {
     return this.session.role === "admin";
   }
+  /**
+   * Several changes saved together. With no server to take them as one, they are tried out
+   * on a copy first, each seeing the ones before it, and only then sent one by one.
+   */
+  async sendAll(ops) {
+    const role = this.kind === "local" ? "admin" : this.session.role;
+    const trial = structuredClone(this.plan);
+    const good = [];
+    for (const op of ops) {
+      const checked = checkOp(op, trial, role);
+      if (checked.noop) continue;
+      if (checked.error) throw new Error(checked.error);
+      applyOp(trial, checked.op);
+      good.push(checked.op);
+    }
+    if (!good.length) throw new Error("Nothing to change.");
+    for (const op of good) await this.send(op);
+  }
 }
 
 // ------------------------------------------------------------------ server
@@ -296,6 +314,22 @@ export class ServerStore extends BaseStore {
       throw new Error(data?.error || "The server did not accept that change.");
     }
     this.receive(data);
+  }
+
+  /** Several changes saved together: the server takes all of them or none. */
+  async sendAll(ops) {
+    let out;
+    try {
+      out = await this.api("/api/op", { method: "POST", body: { ops } });
+    } catch {
+      throw new Error("No connection. Your changes were not saved.");
+    }
+    const { res, data } = out;
+    if (!res.ok) {
+      if (res.status === 403 && this.token) await this.refresh();
+      throw new Error(data?.error || "The server did not accept those changes.");
+    }
+    for (const one of data.applied || []) this.receive(one);
   }
 
   /** Tells everyone else which city or hub this person has open. */

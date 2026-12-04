@@ -146,8 +146,14 @@
         </div>
       </div>
       <p class="claim-count" id="claim-count" aria-live="polite"></p>
-      <button type="button" class="button primary" id="claim-done" hidden>Done</button>
     </section>
+    <!-- Start, then Save and Cancel. While choosing, this bar stays at the bottom of the screen for as long as the map is in view. -->
+    <div class="claim-actions" id="claim-actions" hidden>
+      <p class="claim-now" id="claim-now" hidden></p>
+      <button type="button" class="button primary big" id="claim-start">Choose cities</button>
+      <button type="button" class="button primary big" id="claim-save" hidden>Save</button>
+      <button type="button" class="button big" id="claim-done" hidden>Done</button>
+    </div>
     <ul class="map-key" id="map-key">
       <li><i class="key key-proposed"></i>Proposed</li>
       <li><i class="key key-confirmed"></i>Confirmed</li>

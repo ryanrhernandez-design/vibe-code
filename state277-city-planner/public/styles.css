@@ -455,7 +455,10 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 1
    now has a dashed label, and a change of stage recolours every territory together. */
 .cell.sealed { fill: url(#sealed-hatch); }
 .marker.sealed { opacity: 0.42; }
+/* Picked while choosing and not saved yet. */
+.cell.picked { stroke: var(--signal); stroke-width: 3.5px; stroke-dasharray: 9 5; stroke-linejoin: round; }
 .marker.interim .pill, .marker.interim .dot { stroke: #f3efe6; stroke-width: 1.5px; stroke-dasharray: 3 2; }
+.marker.picked .pill, .marker.picked .dot { stroke: var(--signal); stroke-width: 2px; stroke-dasharray: none; }
 #map.staging .cell { transition: fill 0.8s ease, fill-opacity 0.8s ease, opacity 0.2s; }
 
 /* The stages themselves: always under the map and always this tall, so the map never moves. */
@@ -476,6 +479,10 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 1
 .stage-chip { position: relative; flex: 1 1 0; min-width: 0; padding: 0 2px; text-transform: uppercase; }
 .stage-chip:hover, .stage-play:hover, .stage-step:hover, .stage-caption:hover { border-color: var(--ink-dim); color: var(--ink); }
 .stage-chip[aria-pressed="true"] { background: var(--signal); border-color: var(--signal); color: var(--signal-ink); }
+/* The full plan: first in the row and green, where the stages are yellow. */
+.stage-chip.full { flex-grow: 1.35; border-color: var(--go); color: var(--go); font-weight: 700; }
+.stage-chip.full:hover { border-color: var(--go); color: #7be3ab; }
+.stage-chip.full[aria-pressed="true"] { background: var(--go); border-color: var(--go); color: #06200f; }
 .stage-chip.over::after { content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--alert); box-shadow: 0 0 0 1px #101316; }
 .stage-play, .stage-step { flex: none; width: 44px; display: grid; place-items: center; padding: 0; }
 .stage-step { font-size: 1.25rem; }
@@ -513,7 +520,25 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 1
 .claim-count { flex: 1 1 240px; min-width: 0; align-self: center; font-size: 0.9rem; line-height: 1.35; color: var(--ink-dim); }
 .claim-count b { font: 600 1.05rem/1 var(--font-mono); color: var(--ink); white-space: nowrap; }
 .claim-count.full b { color: var(--signal); }
-.claim #claim-done { flex: none; }
+/* Start, then Save and Cancel, joined to the bar above. While choosing it stays at the bottom of the
+   screen for as long as the map column is in view, so Save is always under the thumb. */
+.claim-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px 12px; border: 1px solid var(--seam); border-top: 0; background: var(--plate-2); }
+.claim-actions[hidden] { display: none; }
+/* While choosing: who for, how many, at which stage. One line, so the bar keeps its height. */
+.claim-now { flex: 1 1 100%; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 0.78rem/1.3 var(--font-mono); letter-spacing: 0.04em; color: var(--ink-dim); }
+.claim-now b { color: var(--ink); font-weight: 600; }
+.claim-now .unsaved { color: var(--signal); }
+.button.big { flex: 1 1 0; min-width: 0; min-height: 56px; padding: 10px 16px; font-size: 1.05rem; letter-spacing: 0.1em; }
+.claim-actions #claim-done { flex: 0 0 auto; min-width: 104px; background: transparent; }
+.claim.on + .claim-actions { border-color: var(--signal); box-shadow: inset 4px 0 0 var(--signal); }
+body.choosing .claim-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--signal);
+  box-shadow: inset 4px 0 0 var(--signal), 0 -12px 22px rgba(0, 0, 0, 0.5);
+}
 
 .map-key { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font: 400 0.72rem/1.2 var(--font-mono); letter-spacing: 0.04em; color: var(--ink-dim); }
 .map-key li { display: inline-flex; align-items: center; gap: 7px; }
@@ -705,6 +730,8 @@ body.choosing > .toast { bottom: auto; top: 14px; animation-name: toast-down; }
   .stat-quiet { display: none; }
   .map-frame { padding: 0 6px; }
   .stage-row .eyebrow { display: none; }
+  .claim { gap: 8px 10px; }
+  .claim #paint-field { flex: 1 1 150px; }
   .stage-chip, .stage-play, .stage-step, .stage-caption { height: 40px; }
   /* Two short lines on a phone, in the same fixed box. */
   .stage-caption { font-size: 0.7rem; line-height: 1.25; padding: 0 6px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
