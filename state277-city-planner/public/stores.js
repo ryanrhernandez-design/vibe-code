@@ -418,7 +418,7 @@ export class LocalStore extends BaseStore {
         this.plan.hubs ||= {};
         this.log = Array.isArray(saved.log) ? saved.log : [];
         if ((saved.hubSeed || 1) < HUB_SEED || (saved.powerSeed || 1) < POWER_SEED) {
-          if ((saved.hubSeed || 1) < HUB_SEED) upgradeHubs(this.plan);
+          if ((saved.hubSeed || 1) < HUB_SEED) upgradeHubs(this.plan, saved.hubSeed || 1);
           if ((saved.powerSeed || 1) < POWER_SEED) upgradePower(this.plan);
           storage.set(LOCAL_KEY, JSON.stringify({ plan: this.plan, log: this.log, hubSeed: HUB_SEED, powerSeed: POWER_SEED }));
         }

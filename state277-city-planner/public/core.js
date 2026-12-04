@@ -139,7 +139,7 @@ const SEED_HUBS = {
   H1: { level: 1, x: 73.1, y: 51.2 }, // east: between D3 and C6
   H2: { level: 1, x: 73.9, y: 68.6 }, // south-east: between C9 and B12
   H3: { level: 2, x: 61.5, y: 64.4 }, // south-east of the Capital: between F3 and C8
-  H4: { level: 3, x: 45.3, y: 59.6 }, // south of the Capital, beside E4
+  H4: { level: 3, x: 45.1, y: 56.7 }, // just under the Capital's lower-left side, on the corner where F2, D6 and E4 meet
   H5: { level: 2, x: 56.3, y: 46.2 }, // north-east of the Capital: between F1, E2 and F3
   H6: { level: 2, x: 35.2, y: 58.0 }, // west: between E3, F2, D6 and C7
   H7: { level: 1, x: 54.4, y: 30.0 }, // north: above D1, between B5 and C1
@@ -149,27 +149,48 @@ const SEED_HUBS = {
 };
 
 // Plans saved before all ten were known hold the first list: three hubs, marked approximate.
-export const HUB_SEED = 2; // goes up whenever SEED_HUBS changes
+// The second list had the level 3 hub too low, level with E4 and D6.
+export const HUB_SEED = 3; // goes up whenever SEED_HUBS changes
 const FIRST_SEED = { H1: [73.5, 51.6], H2: [74.1, 68.9], H3: [62.7, 64.2] };
 
 /**
- * Brings the hubs of a plan saved with the first list up to the current one, without undoing
- * anything an admin did: a hub they moved, re-levelled or removed stays as they left it, and
- * a hub they already added where a new one belongs is kept. Returns true if the plan changed.
+ * Brings the hubs of a saved plan up to the current list. `from` is the list the plan was saved
+ * with. Returns true if the plan changed.
+ *
+ * From the first list: nothing an admin did is undone. A hub they moved, re-levelled or removed
+ * stays as they left it, and a hub they already added where a new one belongs is kept.
+ *
+ * From the second list: the level 3 hub goes to its corrected place under the Capital, wherever
+ * it is now, because the plan's owner reported it as misplaced. What is planned for it stays.
+ * Nothing else is touched, so a hub an admin removed since is not brought back.
  */
-export function upgradeHubs(plan) {
+export function upgradeHubs(plan, from = 1) {
   let changed = false;
   plan.hubs ||= {};
-  for (const [id, seed] of Object.entries(SEED_HUBS)) {
-    const saved = plan.hubs[id];
-    const first = FIRST_SEED[id];
-    if (first) {
-      if (!saved || !saved.approx || saved.x !== first[0] || saved.y !== first[1]) continue;
-      const { approx, ...rest } = saved;
-      plan.hubs[id] = { ...rest, x: seed.x, y: seed.y, level: saved.level || seed.level };
-      changed = true;
-    } else if (!saved && !Object.values(plan.hubs).some((h) => Math.hypot(h.x - seed.x, h.y - seed.y) < 3)) {
-      plan.hubs[id] = { ...seed };
+  if (from < 2) {
+    for (const [id, seed] of Object.entries(SEED_HUBS)) {
+      const saved = plan.hubs[id];
+      const first = FIRST_SEED[id];
+      if (first) {
+        if (!saved || !saved.approx || saved.x !== first[0] || saved.y !== first[1]) continue;
+        const { approx, ...rest } = saved;
+        plan.hubs[id] = { ...rest, x: seed.x, y: seed.y, level: saved.level || seed.level };
+        changed = true;
+      } else if (!saved && !Object.values(plan.hubs).some((h) => Math.hypot(h.x - seed.x, h.y - seed.y) < 3)) {
+        plan.hubs[id] = { ...seed };
+        changed = true;
+      }
+    }
+  }
+  if (from < 3) {
+    const seed = SEED_HUBS.H4;
+    const threes = Object.keys(plan.hubs).filter((id) => plan.hubs[id].level === 3);
+    // H4 if it is still the level 3 hub; otherwise the only level 3 hub on the map, if there is just one.
+    const id = plan.hubs.H4?.level === 3 ? "H4" : threes.length === 1 ? threes[0] : "";
+    const hub = id && plan.hubs[id];
+    if (hub && (hub.x !== seed.x || hub.y !== seed.y)) {
+      const { approx, ...rest } = hub;
+      plan.hubs[id] = { ...rest, x: seed.x, y: seed.y };
       changed = true;
     }
   }
