@@ -1,7 +1,7 @@
 // Draws the current plan to a canvas so it can be saved as a PNG and dropped into
 // alliance mail or chat. Same geometry as the live map, laid out as a briefing sheet.
 
-import { MAP_W, MAP_H, CITIES, CORNERS, cityOf, hubsOf, positionOf, allianceOf, planStats, advanceRoutes, tradeRoutes, capOf } from "./core.js";
+import { MAP_W, MAP_H, CITIES, CORNERS, cityOf, hubsOf, positionOf, allianceOf, planStats, advanceRoutes, tradeRoutes, capAt } from "./core.js";
 
 const DISPLAY = '"Big Shoulders Display", "Arial Narrow", Impact, sans-serif';
 const BODY = '"Barlow Semi Condensed", "Segoe UI", Arial, sans-serif';
@@ -16,7 +16,7 @@ const SEAM = "#3a424a";
 const STATUS_OPACITY = { Unassigned: 0.45, Proposed: 0.42, Reserved: 0.6, "Planned Transfer": 0.6, Contested: 0.6, Confirmed: 0.9, Protected: 0.9, "Do Not Attack": 0.9 };
 const safeColor = (c) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : "#888888");
 
-export async function renderPlanImage(plan, { cellRings, colorBy = "planned", showHubs = true, showRoutes = true, stageNote = "" } = {}) {
+export async function renderPlanImage(plan, { cellRings, colorBy = "planned", showHubs = true, showRoutes = true, stageNote = "", stage = 7 } = {}) {
   try {
     await Promise.all([
       document.fonts.load(`900 40px ${DISPLAY}`),
@@ -40,7 +40,7 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
   canvas.width = W;
   canvas.height = H;
   const g = canvas.getContext("2d");
-  const stats = planStats(plan);
+  const stats = planStats(plan, stage);
 
   g.fillStyle = "#15181b";
   g.fillRect(0, 0, W, H);
@@ -274,7 +274,7 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
     ly += rowH;
   };
   for (const a of plan.alliances) {
-    const row = stats.perAlliance[a.id] || { cities: 0, cap: capOf(a), levels: {} };
+    const row = stats.perAlliance[a.id] || { cities: 0, cap: capAt(a, stage), levels: {} };
     drawRow(safeColor(a.color), a.tag, a.name, row.cities, row.levels, row.cap);
   }
   const open = {};

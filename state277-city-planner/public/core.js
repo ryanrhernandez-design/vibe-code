@@ -82,6 +82,28 @@ export function capOf(alliance) {
   return Number.isFinite(n) && n >= CAP_MIN && n <= CAP_MAX ? n : CAP_MIN;
 }
 
+/**
+ * The city cap at an unlock stage. Each stage is its own stretch of the season, with the
+ * alliance tech of that time, so it has its own cap: 6 until someone sets it, whatever the
+ * cap of the full plan is. Kept on the alliance as `caps`, e.g. { "2": 7 }, sparse.
+ */
+export function capAt(alliance, stage) {
+  if (!(stage >= 1 && stage < FULL_STAGE)) return capOf(alliance);
+  const n = Math.round(Number(alliance?.caps?.[stage]));
+  return Number.isFinite(n) && n >= CAP_MIN && n <= CAP_MAX ? n : CAP_MIN;
+}
+
+/** `caps` as it may be stored: stages 1 to 6, values above 6 only. Null when nothing is left. */
+function cleanCaps(caps) {
+  if (!caps || typeof caps !== "object" || Array.isArray(caps)) return null;
+  const out = {};
+  for (let stage = 1; stage < FULL_STAGE; stage++) {
+    const n = Math.round(Number(caps[stage]));
+    if (Number.isFinite(n) && n > CAP_MIN && n <= CAP_MAX) out[stage] = n;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 // Trade hubs. No public map shows where a state's hubs are, so the plan keeps its own list:
 // it starts with the hubs read off the game, and an admin can add, move, re-level or remove
 // them. Ids come from a fixed pool so an id can always be checked.
@@ -314,7 +336,7 @@ export function overCapAt(plan, stage) {
   const out = [];
   for (const a of plan.alliances) {
     const have = citiesAt(plan, a.id, stage);
-    if (have > capOf(a)) out.push({ id: a.id, have, cap: capOf(a) });
+    if (have > capAt(a, stage)) out.push({ id: a.id, have, cap: capAt(a, stage) });
   }
   return out;
 }
@@ -409,6 +431,8 @@ function cleanAlliance(a, errors) {
   const corner = typeof a.corner === "string" && Object.hasOwn(CORNERS, a.corner) ? a.corner : "";
   const out = { id: a.id, tag, name, color: String(a.color).toLowerCase(), power, corner };
   if (isNumber(a.cap)) out.cap = capOf(a); // left out when the caller is not changing it
+  const caps = cleanCaps(a.caps); // the same for the caps of the unlock stages
+  if (caps) out.caps = caps;
   return out;
 }
 
@@ -476,7 +500,7 @@ export function checkOp(op, plan, role) {
       if (holder) {
         const a = allianceOf(plan, holder);
         const have = citiesAt(plan, a.id, s);
-        if (have >= capOf(a)) return { error: `${a.tag} already holds ${have} of ${capOf(a)} cities at ${stageUnlock(s)}. Take one off there first, or raise its city cap.` };
+        if (have >= capAt(a, s)) return { error: `${a.tag} already holds ${have} of ${capAt(a, s)} cities at ${stageUnlock(s)}. Take one off there first, or raise its city cap for that stage.` };
       }
       return { op: { t: "stage", s, id: op.id, holder } };
     }
@@ -511,6 +535,21 @@ export function checkOp(op, plan, role) {
       const have = citiesOf(plan, a.id);
       if (cap < have && cap < capOf(a)) return { error: `${a.tag} has ${have} cities planned. Take some off before lowering its cap to ${cap}.` };
       return { op: { t: "cap", id: op.id, cap } };
+    }
+    case "stageCap": {
+      // The cap of one unlock stage. The full plan's cap is the "cap" operation above.
+      const a = typeof op.id === "string" ? allianceOf(plan, op.id) : null;
+      if (!a) return { error: "That alliance is no longer on the roster." };
+      const s = Math.round(Number(op.s));
+      if (!isNumber(op.s) || s < 1 || s >= FULL_STAGE) return { error: "Unknown unlock stage." };
+      if (plan.meta.unlock?.[s]?.off) return { error: "That unlock stage is switched off." };
+      if (plan.meta.locked && !admin) return { error: "The plan is locked. Ask an admin to unlock it." };
+      const cap = Math.round(Number(op.cap));
+      if (!isNumber(op.cap) || cap < CAP_MIN || cap > CAP_MAX) return { error: `A city cap is ${CAP_MIN} to ${CAP_MAX}.` };
+      if (cap === capAt(a, s)) return { error: "Nothing to change.", noop: true };
+      const have = citiesAt(plan, a.id, s);
+      if (cap < have && cap < capAt(a, s)) return { error: `${a.tag} holds ${have} cities at ${stageUnlock(s)}. Take some off there before lowering its cap to ${cap}.` };
+      return { op: { t: "stageCap", id: op.id, s, cap } };
     }
     case "move": {
       if (!admin) return adminOnly();
@@ -641,7 +680,8 @@ export function applyOp(plan, op, stamp = {}) {
         for (const other of plan.alliances) if (other.id !== op.a.id && other.corner === op.a.corner) other.corner = "";
       }
       // Editing the roster row does not touch the city cap, which is set on its own.
-      const kept = i >= 0 && !("cap" in op.a) && "cap" in plan.alliances[i] ? { cap: plan.alliances[i].cap } : {};
+      const kept = {};
+      if (i >= 0) for (const key of ["cap", "caps"]) if (!(key in op.a) && key in plan.alliances[i]) kept[key] = plan.alliances[i][key];
       if (i >= 0) plan.alliances[i] = { ...op.a, ...kept };
       else plan.alliances.push({ ...op.a });
       break;
@@ -649,6 +689,14 @@ export function applyOp(plan, op, stamp = {}) {
     case "cap": {
       const a = allianceOf(plan, op.id);
       if (a) a.cap = op.cap;
+      break;
+    }
+    case "stageCap": {
+      const a = allianceOf(plan, op.id);
+      if (!a) break;
+      const caps = cleanCaps({ ...(a.caps || {}), [op.s]: op.cap });
+      if (caps) a.caps = caps;
+      else delete a.caps;
       break;
     }
     case "allianceRemove":
@@ -748,6 +796,8 @@ export function describeOp(plan, op) {
       return `Removed alliance ${tag(op.id)}`;
     case "cap":
       return `${tag(op.id)}: city cap set to ${op.cap}`;
+    case "stageCap":
+      return `${tag(op.id)}: city cap at ${stageUnlock(op.s)} set to ${op.cap}`;
     case "move":
       return `Moved ${op.id} on the map`;
     case "moveReset":
@@ -879,12 +929,13 @@ export function normalizeImport(raw) {
 
 // --------------------------------------------------------------------- stats
 
-export function planStats(plan) {
+/** `stage` is the unlock stage `plan` shows (see planAt), so each alliance gets that stage's cap. */
+export function planStats(plan, stage = FULL_STAGE) {
   let assigned = 0;
   let contested = 0;
   let finalized = 0;
   // total counts the Capital; cities does not, and is what the city cap is measured against.
-  const perAlliance = Object.fromEntries(plan.alliances.map((a) => [a.id, { total: 0, cities: 0, cap: capOf(a), levels: {} }]));
+  const perAlliance = Object.fromEntries(plan.alliances.map((a) => [a.id, { total: 0, cities: 0, cap: capAt(a, stage), levels: {} }]));
   let openCities = 0;
   let sealed = 0;
   for (const city of CITIES) {
