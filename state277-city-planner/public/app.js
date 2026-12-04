@@ -43,6 +43,7 @@ import {
 import { territories, ringsPath } from "./voronoi.js";
 import { createStore } from "./stores.js";
 import { renderPlanImage } from "./export-image.js";
+import { initGuide } from "./guide.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 const $ = (id) => document.getElementById(id);
@@ -2446,6 +2447,7 @@ async function boot() {
   bindAdmin();
   bindExport();
   bindStages();
+  const guide = initGuide({ $, openDialog, closeDialog, toast });
 
   store = await createStore();
   store.on("change", onChange);
@@ -2476,6 +2478,7 @@ async function boot() {
     // The same in the saved plan, and what is picked and not saved yet.
     savedBy: (id) => holderIn(plan(), id),
     picks: () => Object.fromEntries(picks),
+    guide,
   };
 }
 

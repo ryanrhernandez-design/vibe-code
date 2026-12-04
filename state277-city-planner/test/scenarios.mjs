@@ -1451,6 +1451,133 @@ async function main() {
     for (const page of [viewer, admin]) await page.waitForFunction(() => !document.querySelector("#watchers .watch") && !document.querySelector("#map .watched"), null, { timeout: 5000 });
   });
 
+  await scenario("the Guide says how the page works and shows where each control is, and the tips can be turned off and back on", async () => {
+    const mapTop = (page) => page.evaluate(() => Math.round(document.getElementById("map-frame").getBoundingClientRect().top + scrollY));
+    const tipsOf = (page) =>
+      page.evaluate(() => {
+        const map = document.getElementById("map").getBoundingClientRect();
+        return [...document.querySelectorAll(".tip")].map((tip) => {
+          const box = tip.getBoundingClientRect();
+          return { id: tip.id, shown: !tip.hidden && box.height > 0, inFlow: getComputedStyle(tip).position === "static", under: box.top >= map.bottom - 1 };
+        });
+      });
+    const openGuide = async (page, touch) => {
+      const button = page.locator("#open-guide");
+      if (touch) await button.tap();
+      else await button.click();
+      await page.waitForSelector("#guide-dialog[open]", { timeout: 4000 });
+    };
+    /** Presses one Show me and says what ended up outlined, once the page has stopped scrolling. */
+    const showMe = async (page, spot, touch) => {
+      const button = page.locator(`#guide-dialog .guide-show[data-spot="${spot}"]`);
+      await button.scrollIntoViewIfNeeded();
+      if (touch) await button.tap();
+      else await button.click();
+      await page.waitForFunction(() => !document.getElementById("guide-dialog").open && document.querySelector(".spot"), null, { timeout: 4000 });
+      const read = () =>
+        page.evaluate(() => {
+          const marked = [...document.querySelectorAll(".spot")];
+          if (marked.length !== 1) return { id: "", count: marked.length };
+          const box = marked[0].getBoundingClientRect();
+          return {
+            id: marked[0].id,
+            count: 1,
+            top: Math.round(box.top),
+            onScreen: box.width > 0 && box.height > 0 && box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth,
+            outlined: getComputedStyle(marked[0]).outlineStyle !== "none",
+          };
+        });
+      let hit = await read();
+      for (let i = 0; i < 12; i++) {
+        await sleep(150);
+        const next = await read();
+        const still = next.top === hit.top;
+        hit = next;
+        if (still && hit.onScreen) break;
+      }
+      return hit;
+    };
+
+    // Someone watching, on a phone.
+    const top = await mapTop(viewer);
+    let tips = await tipsOf(viewer);
+    equal(tips.map((t) => t.id).join(" "), "tip-stages tip-claim", "two tips on the page");
+    assert(tips.every((t) => t.shown), "both are shown to start with");
+    assert(tips.every((t) => t.inFlow && t.under), "as plain lines under the map: nothing is laid over the page");
+    await openGuide(viewer, true);
+    equal(await viewer.locator("#guide-dialog .guide-item").count(), 7, "the Guide has seven short sections");
+    const words = await viewer.textContent("#guide-dialog");
+    for (const word of ["Unlock stages", "Step through the targets", "Choose cities", "City cap", "Save"]) assert(words.includes(word), `the Guide covers: ${word}`);
+    const spots = await viewer.evaluate(() => [...document.querySelectorAll("#guide-dialog .guide-show")].map((b) => b.dataset.spot));
+    equal(spots.join(" "), "map-key stage-chips stage-caption claim-start cap-choice presence-button account-button", "each section has a Show me");
+    for (const [i, spot] of spots.entries()) {
+      if (i) await openGuide(viewer, true);
+      const hit = await showMe(viewer, spot, true);
+      // Someone watching has no Choose cities button: the bar it belongs to is outlined instead.
+      equal(hit.id, spot === "claim-start" ? "claim" : spot, `watching, Show me ${i + 1} outlines the control it is about`);
+      assert(hit.outlined && hit.onScreen, `${spot}: outlined, and scrolled onto the screen`);
+    }
+    equal(await viewer.evaluate(() => window.__planner.ui.selected), "", "Show me opens nothing");
+    await viewer.locator("#sync").tap();
+    equal(await viewer.locator(".spot").count(), 0, "the next tap anywhere takes the outline off");
+    await openGuide(viewer, true);
+    await showMe(viewer, "stage-chips", true);
+    await viewer.waitForFunction(() => !document.querySelector(".spot"), null, { timeout: 7000 });
+
+    // Closing one tip turns both off, and that is remembered on this device.
+    await viewer.locator("#tip-stages .tip-close").tap();
+    await viewer.waitForFunction(() => [...document.querySelectorAll(".tip")].every((t) => t.hidden), null, { timeout: 3000 });
+    assert((await viewer.textContent("#toast")).includes("Guide"), "a message says where to turn them back on");
+    equal(await viewer.evaluate(() => localStorage.getItem("state277.tips")), "off", "the choice is kept on the device");
+    equal(await mapTop(viewer), top, "the map has not moved");
+    await viewer.reload({ waitUntil: "load" });
+    await viewer.waitForFunction(() => window.__planner && window.__planner.store.version >= 0 && !window.__planner.store.access.blocked, null, { timeout: 15000 });
+    tips = await tipsOf(viewer);
+    assert(tips.length === 2 && tips.every((t) => !t.shown), "after a reload the tips are still off");
+    equal(await mapTop(viewer), top, "and the map is where it was");
+    await openGuide(viewer, true);
+    equal(await viewer.getAttribute("#guide-tips", "aria-pressed"), "false", "the Guide's switch shows they are off");
+    await viewer.locator("#guide-tips").tap();
+    equal(await viewer.getAttribute("#guide-tips", "aria-pressed"), "true", "and turns them back on");
+    await viewer.locator("#guide-dialog [data-close]").tap();
+    tips = await tipsOf(viewer);
+    assert(tips.every((t) => t.shown), "both tips are back");
+    equal(await viewer.evaluate(() => localStorage.getItem("state277.tips")), null, "and that is kept too");
+    await viewer.locator("#tip-claim .tip-guide").tap();
+    await viewer.waitForSelector("#guide-dialog[open]", { timeout: 4000 });
+    await viewer.locator("#guide-dialog [data-close]").tap();
+    equal(await mapTop(viewer), top, "none of that moved the map");
+
+    // A leader on a phone: Show me finds the real Choose cities button, and the bar around it while choosing.
+    await openGuide(leaderB, true);
+    equal((await showMe(leaderB, "claim-start", true)).id, "claim-start", "a leader is shown the Choose cities button itself");
+    await leaderB.locator("#claim-start").tap();
+    await leaderB.waitForFunction(() => document.body.classList.contains("choosing"), null, { timeout: 3000 });
+    await openGuide(leaderB, true);
+    equal((await showMe(leaderB, "claim-start", true)).id, "claim", "while choosing, the bar the cities are chosen from");
+    await openGuide(leaderB, true);
+    const cap = await showMe(leaderB, "cap-choice", true);
+    assert(cap.id === "cap-choice" && cap.onScreen, "the city cap buttons are shown above the Save bar");
+    const covered = await leaderB.evaluate(() => {
+      const box = document.getElementById("cap-choice").getBoundingClientRect();
+      const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return !document.getElementById("cap-choice").contains(at);
+    });
+    assert(!covered, "and not underneath it");
+    await leaderB.locator("#claim-done").tap();
+    await leaderB.waitForFunction(() => !document.body.classList.contains("choosing"), null, { timeout: 3000 });
+    equal(Object.keys(await leaderB.evaluate(() => window.__planner.picks())).length, 0, "nothing was picked along the way");
+
+    // The admin on a wide screen: the button says what it is.
+    equal(await admin.evaluate(() => getComputedStyle(document.getElementById("open-guide"), "::after").content), '"Guide"', "on a wide screen the button reads Guide");
+    await openGuide(admin, false);
+    const wide = await showMe(admin, "claim-start", false);
+    assert(wide.id === "claim-start" && wide.onScreen, "the admin is shown the Choose cities button");
+    await admin.click("#sync");
+    equal(await admin.locator(".spot").count(), 0, "a click takes the outline off");
+    await converge();
+  });
+
   await scenario("hostile text is shown as text, never run", async () => {
     const evil = '<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>';
     await api(server.url, "/api/op", { method: "POST", token: tokens.admin, body: { op: { t: "city", id: "A2", patch: { notes: evil, coords: evil } } } });
