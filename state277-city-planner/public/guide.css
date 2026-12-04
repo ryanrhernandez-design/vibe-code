@@ -1,5 +1,5 @@
 /* State 277 City Planner: the Guide.
-   The header button, the Guide dialog, the "Show me" outline and the tips on the page.
+   The header button, the Guide dialog and the "Show me" outline.
    Uses the variables and control classes from styles.css. */
 
 /* ----------------------------------------------------------- header button */
@@ -62,16 +62,6 @@
 .guide-item p { max-width: 62ch; font-size: 0.95rem; color: var(--ink-dim); }
 .guide-show { white-space: nowrap; }
 
-.guide-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--seam-soft);
-}
-.guide-foot .field-hint { flex: 1 1 200px; }
-
 @media (max-width: 560px) {
   .guide-item { grid-template-columns: minmax(0, 1fr); }
   .guide-show { justify-self: start; }
@@ -87,56 +77,3 @@
 @keyframes spot-pulse {
   50% { outline-offset: 6px; outline-color: rgba(255, 194, 26, 0.4); }
 }
-
-/* -------------------------------------------------------------------- tips */
-
-/* Plain lines in the page flow, right at the controls they are about. Shown or not by one
-   setting only (the Guide's switch), the same for everyone. */
-.tip {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0;
-  font-size: 0.86rem;
-  line-height: 1.4;
-  color: var(--ink-dim);
-}
-.claim > .tip { flex: 1 1 100%; grid-column: 1 / -1; } /* a row of its own under the controls */
-.tip-tag {
-  flex: none;
-  margin-top: 1px;
-  padding: 3px 6px;
-  border: 1px solid var(--seam);
-  font: 600 0.62rem/1 var(--font-mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--signal);
-}
-.tip-text { flex: 1 1 auto; min-width: 0; }
-.tip-guide {
-  /* Room for a finger around the word, without making the line any taller. */
-  padding: 7px 6px;
-  margin: -7px -6px;
-  border: 0;
-  background: none;
-  color: var(--signal);
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.tip-close {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  margin: -6px -4px -6px 0;
-  padding: 0;
-  border: 0;
-  border-radius: 2px;
-  background: none;
-  color: var(--ink-dim);
-  font-size: 1.25rem;
-  line-height: 1;
-  cursor: pointer;
-}
-.tip-close:hover { color: var(--ink); }
