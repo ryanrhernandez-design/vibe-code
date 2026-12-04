@@ -119,6 +119,8 @@
         </div>
         <span class="corner right" id="corner-br"></span>
       </div>
+      <!-- Who is who: every alliance's colour, tag and city count for the stage on screen. Always this tall. -->
+      <div class="legend" id="legend" role="group" aria-label="Alliances on the map"></div>
       <!-- Always here and always this tall, whoever is looking: the map above it never moves. -->
       <div class="stage-bar" id="stage-bar">
         <div class="stage-row">
@@ -407,8 +409,15 @@
     </section>
     <section class="guide-item">
       <div>
+        <h3>Who is who</h3>
+        <p>Under each city's label is the tag of the alliance whose colour the territory has. The strip under the map lists every alliance with its colour and how many cities it has at the stage on screen. Tap an alliance there to pick it out on the map, and tap it again to show everyone.</p>
+      </div>
+      <button type="button" class="button ghost small guide-show" data-spot="legend" aria-label="Show me: the alliance colours">Show me</button>
+    </section>
+    <section class="guide-item">
+      <div>
         <h3>Unlock stages</h3>
-        <p>Cities open by level as the season goes on. The row under the map shows the plan at each stage: All is the full plan, and L1 to L6 show who holds what while the higher levels are still locked. Locked levels are hatched. A dashed label means held for now.</p>
+        <p>Cities open by level as the season goes on. The stage buttons under the map show the plan at each stage: All is the full plan, and L1 to L6 show who holds what while the higher levels are still locked. Locked levels are hatched. A dashed label means held for now.</p>
       </div>
       <button type="button" class="button ghost small guide-show" data-spot="stage-chips" aria-label="Show me: the stage buttons">Show me</button>
     </section>

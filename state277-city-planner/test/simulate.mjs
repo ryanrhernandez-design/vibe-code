@@ -1012,7 +1012,20 @@ async function filters(p) {
   const changed = [];
   try {
     const pickFilter = p.r.pick(["alliance", "level", "status", "color"]);
-    if (pickFilter === "alliance" && (await choose(p, "#filter-alliance", p.r.chance(0.2) ? "__none" : p.r.pick(plan.alliances).id))) changed.push("#filter-alliance");
+    if (pickFilter === "alliance") {
+      const id = p.r.chance(0.2) ? "__none" : p.r.pick(plan.alliances).id;
+      const chip = `#legend [data-alliance="${id}"]`;
+      if (id !== "__none" && p.r.chance(0.5) && (await p.page.locator(chip).count())) {
+        // The strip under the map does the same with one tap.
+        changed.push("#filter-alliance");
+        await press(p, chip, { what: "an alliance in the strip under the map" });
+        const on = await p.page.evaluate((a) => {
+          const el = document.querySelector(`#legend [data-alliance="${a}"]`);
+          return !el || (window.__planner.ui.filters.alliance === a && el.getAttribute("aria-pressed") === "true"); // gone: the roster changed meanwhile
+        }, id);
+        if (!on) await anomaly(p, "filters", "a tap on an alliance in the strip under the map did not pick it out");
+      } else if (await choose(p, "#filter-alliance", id)) changed.push("#filter-alliance");
+    }
     if (pickFilter === "level" && (await choose(p, "#filter-level", String(p.r.int(1, 7))))) changed.push("#filter-level");
     if (pickFilter === "status" && (await choose(p, "#filter-status", p.r.pick(STATUSES)))) changed.push("#filter-status");
     if (pickFilter === "color" && (await choose(p, "#color-by", "owner"))) changed.push("#color-by");
@@ -2267,6 +2280,8 @@ async function compareScreen(p, truth) {
       sealed: ids(".marker.sealed"),
       chips: [...document.querySelectorAll("#stage-chips .stage-chip")].map((n) => `${n.dataset.stage}${n.getAttribute("aria-pressed") === "true" ? "*" : ""}`).join(","),
       fills: Object.fromEntries([...document.querySelectorAll(".cell[data-id]")].map((c) => [c.dataset.id, c.style.fill])),
+      tags: Object.fromEntries([...document.querySelectorAll('.marker[data-kind="city"] text.who')].map((n) => [n.closest(".marker").dataset.id, n.textContent])),
+      legend: [...document.querySelectorAll("#legend .legend-chip")].map((n) => `${n.dataset.alliance}:${n.querySelector("b").textContent}:${n.querySelector("span").textContent}`).join(","),
       finalized: ids(".marker.locked"),
       contested: ids(".marker.contested"),
       held: ids(".hub.held"),
@@ -2305,6 +2320,11 @@ async function compareScreen(p, truth) {
       out.push(`${city.id} is painted ${dom.fills[city.id] || "blank"}, it should be ${want || "blank"}`);
       break;
     }
+    // The alliance's tag under the label says the same as the colour.
+    if ((dom.tags[city.id] || "") !== (a ? a.tag : "")) {
+      out.push(`${city.id} is tagged ${dom.tags[city.id] || "nothing"}, it should be ${a ? a.tag : "nothing"}`);
+      break;
+    }
   }
   const sorted = (list) => list.sort().join(",");
   if (dom.sealed !== sorted(CITIES.filter((c) => c.level > dom.stage).map((c) => c.id))) out.push(`the cities shown as still locked do not match unlock stage ${dom.stage}`);
@@ -2316,6 +2336,8 @@ async function compareScreen(p, truth) {
   if (dom.hubs !== wantHubs) out.push(`the map shows trade hubs ${dom.hubs || "none"}, the plan has ${wantHubs || "none"}`);
   const wantRoster = [...plan.alliances.map((a) => `${a.id}:${stats.perAlliance[a.id].cities}/${stats.perAlliance[a.id].cap}`), `__none:${stats.openCities}`].join(",");
   if (dom.roster !== wantRoster) out.push(`the alliance table reads ${dom.roster}, the plan says ${wantRoster}`);
+  const wantLegend = plan.alliances.map((a) => `${a.id}:${a.tag}:${stats.perAlliance[a.id].cities}`).join(",");
+  if (dom.legend !== wantLegend) out.push(`the strip of alliances under the map reads ${dom.legend}, the plan says ${wantLegend}`);
   if (dom.title !== plan.meta.title) out.push(`the title reads "${dom.title}", the plan says "${plan.meta.title}"`);
   if (truth.log[0] && !dom.activity.includes(truth.log[0].text)) out.push(`the latest change "${truth.log[0].text}" is not in Recent changes`);
   if (dom.blocked) out.push("shows the sign-in screen although this person is signed in");

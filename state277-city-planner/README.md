@@ -17,6 +17,10 @@ Unofficial planning aid made by state 277 players. Not affiliated with Last Z or
   city's level (L1 to L6); the city's number sits beside it in small type and drops away
   when the whole map is on a phone screen. The Capital is a hexagon, as in the game. Pan,
   pinch and zoom on a phone.
+- **Who is who**: under each city's label is the tag of the alliance whose colour the
+  territory has (STRY, NMVM and so on), in the saved image too. A strip under the map
+  lists every alliance with its colour and its city count at the stage on screen; a tap
+  on one picks it out on the map, and a second tap shows everyone again.
 - **Roster**: the eight alliances from the Alliance Power board, with power, colour and
   starting corner. STRY top right, SA01 bottom right, NMVM bottom left, EMBR top left.
 - **City planning**: owner, planned owner, backup, status, priority, date, coordinates
@@ -226,7 +230,7 @@ Both suites start their own local server with an empty database and drive real b
 They need Playwright with Chromium (`npm i --no-save playwright && npx playwright install chromium`).
 
 ```sh
-npm run test:scenarios                               # 43 scripted scenarios, about 3 minutes
+npm run test:scenarios                               # 44 scripted scenarios, about 3 minutes
 npm run simulate -- --minutes=10 --users=10 --seed=7117
 npm test                                             # scenarios, then a 2-minute simulation
 ```
@@ -243,7 +247,8 @@ upgrading a plan saved with an older hub list, offline and back, reload,
 export and import, PNG export,
 pinch and pan, a 320 px phone, tapping every hub on a small phone, the map staying put
 for every role and name length, a tablet, keyboard use, the Guide (every Show me outlining
-its control), hostile text, malformed requests,
+its control), the alliance tags on the map and the strip of colours under it,
+hostile text, malformed requests,
 50 changes at once, passcode changes, server restart, return visits in the sign-in log,
 the wrong-passcode block.
 
