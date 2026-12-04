@@ -518,6 +518,7 @@ export class ClaudeStore extends BaseStore {
         corner: a.corner || "",
         order: a.order || 0,
         ...(a.cap ? { cap: Number(a.cap) } : {}),
+        ...(a.caps && typeof a.caps === "object" ? { caps: { ...a.caps } } : {}),
       }));
     for (const c of cities || []) if (CITY_BY_ID[c.id]) plan.cities[c.id] = { ...c };
     for (const p of layout || []) if (CITY_BY_ID[p.id]) plan.layout[p.id] = { x: Number(p.x), y: Number(p.y) };
@@ -614,7 +615,7 @@ export class ClaudeStore extends BaseStore {
           }
           const { id, ...rest } = op.a;
           // Editing the roster row does not touch the city cap, which is set on its own.
-          await db.doc(`alliances/${id}`).set({ ...(existing?.cap ? { cap: existing.cap } : {}), ...rest, order: existing?.order || at });
+          await db.doc(`alliances/${id}`).set({ ...(existing?.cap ? { cap: existing.cap } : {}), ...(existing?.caps ? { caps: existing.caps } : {}), ...rest, order: existing?.order || at });
           break;
         }
         case "cap": {
@@ -622,6 +623,15 @@ export class ClaudeStore extends BaseStore {
           if (existing) {
             const { id, ...rest } = existing;
             await db.doc(`alliances/${id}`).set({ ...rest, cap: op.cap });
+          }
+          break;
+        }
+        case "stageCap": {
+          // The shared rules work out the alliance's new record, with that stage's cap in it.
+          const next = allianceOf(applyOp({ ...this.plan, alliances: this.plan.alliances.map((a) => ({ ...a })) }, op), op.id);
+          if (next) {
+            const { id, ...rest } = next;
+            await db.doc(`alliances/${id}`).set({ ...rest, caps: rest.caps || {} });
           }
           break;
         }

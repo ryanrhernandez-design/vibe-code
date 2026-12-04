@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { OUT, loadPlaywright, startServer, openPage, snapshot, serverState, waitConverged, api, sleep, pinch, args } from "./lib.mjs";
-import { defaultPlan, upgradeHubs, hubsOf, CITIES, CITY_BY_ID, capOf, citiesOf, citiesAt, holderAt, stageTargets } from "../public/core.js";
+import { defaultPlan, upgradeHubs, hubsOf, CITIES, CITY_BY_ID, capOf, capAt, citiesOf, citiesAt, holderAt, stageTargets } from "../public/core.js";
 
 const { chromium, devices } = loadPlaywright();
 const opt = args({ port: 8811, only: "", headed: false });
@@ -376,7 +376,7 @@ async function main() {
 
     assert(await viewer.locator("#paint").isDisabled(), "someone watching cannot choose cities");
     assert(await viewer.locator('#cap-choice [data-cap="7"]').isDisabled(), "or set a city cap");
-    equal(await leaderB.textContent("#cap-label"), "NMVM city cap", "a leader is shown the cap of the alliance they signed in for");
+    equal(await leaderB.textContent("#cap-label"), "NMVM city cap · All", "a leader is shown the cap of the alliance they signed in for, and that it is the full plan's");
     equal(await leaderB.getAttribute('#cap-choice [data-cap="6"]', "aria-pressed"), "true", "which starts at six");
 
     // Open cities nearest NMVM's corner, the three this suite has always used first. Earlier
@@ -620,14 +620,50 @@ async function main() {
     await leaderA.click("#claim-done");
     equal(await leaderA.evaluate(() => window.__planner.ui.paint), "", "Done ends choosing at a stage as well");
 
-    // The city cap holds at each stage.
-    const room = capOf(embr) - citiesAt(later, "embr", 1);
-    const spare = CITIES.filter((c) => c.level === 1 && !later.cities[c.id]?.locked && holderAt(later, c.id, 1) !== "embr").map((c) => c.id);
+    // Each unlock stage has its own city cap: the full plan's cap does not carry over to it.
+    equal((await send({ t: "cap", id: "embr", cap: 8 })).status, 200, "EMBR's cap for the full plan goes up to 8");
+    await converge();
+    const raised = await planOf(admin);
+    const embrNow = raised.alliances.find((a) => a.id === "embr");
+    equal(capOf(embrNow), 8, "the full plan's cap is 8");
+    equal([1, 2, 3, 4, 5, 6].map((n) => capAt(embrNow, n)).join(" "), "6 6 6 6 6 6", "and every unlock stage still has 6");
+    const room = capAt(embrNow, 1) - citiesAt(raised, "embr", 1);
+    const spare = CITIES.filter((c) => c.level === 1 && !raised.cities[c.id]?.locked && holderAt(raised, c.id, 1) !== "embr").map((c) => c.id);
     for (const id of spare.slice(0, room)) equal((await send({ t: "stage", s: 1, id, holder: "embr" })).status, 200, `${id} goes to EMBR at the Level 1 unlock`);
     const full = await send({ t: "stage", s: 1, id: spare[room], holder: "embr" });
-    equal(full.status, 400, "one city past the cap is refused");
-    assert(/already holds \d+ of \d+ cities at the Level 1 unlock/.test(full.data.error), `and the message says where the cap was reached (${full.data.error})`);
+    equal(full.status, 400, "one city past the stage's cap is refused, whatever the full plan allows");
+    assert(/already holds 6 of 6 cities at the Level 1 unlock/.test(full.data.error), `and the message says where the cap was reached (${full.data.error})`);
     await converge();
+    // The cap buttons are for the stage on screen.
+    const capShown = () => leaderA.evaluate(() => `${document.getElementById("cap-label").textContent}: ${document.querySelector('#cap-choice [aria-pressed="true"]')?.dataset.cap}`);
+    await leaderA.click('.stage-chip[data-stage="1"]');
+    equal(await capShown(), "EMBR city cap · L1: 6", "at the Level 1 unlock the buttons show that stage's cap");
+    await leaderA.click('.stage-chip[data-stage="7"]');
+    equal(await capShown(), "EMBR city cap · All: 8", "on All they show the full plan's");
+    await leaderA.click('.stage-chip[data-stage="1"]');
+    await leaderA.click('#cap-choice [data-cap="7"]');
+    await leaderA.waitForFunction(() => document.querySelector('#cap-choice [data-cap="7"]').getAttribute("aria-pressed") === "true", null, { timeout: 5000 });
+    await converge();
+    const split = (await planOf(admin)).alliances.find((a) => a.id === "embr");
+    equal(JSON.stringify(split.caps), '{"1":7}', "the Level 1 cap is kept on its own");
+    equal(capOf(split), 8, "the full plan's cap has not moved");
+    equal(capAt(split, 2), 6, "nor has any other stage's");
+    assert((await admin.textContent("#activity")).includes("EMBR: city cap at the Level 1 unlock set to 7"), "the log says which stage the cap is for");
+    equal((await send({ t: "stage", s: 1, id: spare[room], holder: "embr" })).status, 200, "a seventh city now fits at the Level 1 unlock");
+    equal((await send({ t: "stageCap", id: "embr", s: 1, cap: 6 })).status, 400, "the stage's cap cannot go below what the alliance holds there");
+    for (const bad of [
+      { t: "stageCap", id: "embr", s: 0, cap: 7 },
+      { t: "stageCap", id: "embr", s: 7, cap: 7 },
+      { t: "stageCap", id: "embr", s: 1, cap: 9 },
+      { t: "stageCap", id: "nobody", s: 1, cap: 7 },
+      { t: "stageCap", id: "embr", s: "x", cap: null },
+      { t: "stageCap" },
+    ]) equal((await send(bad)).status, 400, `a malformed stage cap is refused (${JSON.stringify(bad)})`);
+    equal((await send({ t: "stageCap", id: "embr", s: 2, cap: 8 }, tokens.viewer)).status, 403, "someone watching cannot set it");
+    equal((await send({ t: "cap", id: "embr", cap: capOf(embr) })).status, 200, "the full plan's cap goes back, and the Level 1 cap stays");
+    await converge();
+    equal(JSON.stringify((await planOf(admin)).alliances.find((a) => a.id === "embr").caps), '{"1":7}', "each is set on its own");
+    await leaderA.click('.stage-chip[data-stage="7"]');
 
     // Someone watching steps through the stages and the targets.
     await viewer.evaluate(() => document.getElementById("map-frame").scrollIntoView({ block: "start", behavior: "instant" }));

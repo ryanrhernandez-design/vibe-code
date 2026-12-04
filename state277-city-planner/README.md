@@ -37,6 +37,8 @@ Unofficial planning aid made by state 277 players. Not affiliated with Last Z or
   leader sets the cap for their alliance with the 6, 7 and 8 buttons beside the list; it is
   saved with the plan. Nobody can plan more cities for an alliance than its cap, and the
   roster shows each alliance's count against it, such as 5/6. The Capital does not count.
+  All and each unlock stage keep their own cap: the buttons are for the stage on screen,
+  and their label says which (for example `STRY city cap · L2`).
 - **Draft from corners**: gives each alliance with a starting corner the open cities nearest
   its corner, up to its city cap. Every other city is left open.
 - **Finalized cities and plan lock**: the admin can freeze one city or the whole plan.
@@ -75,10 +77,14 @@ published, so the planner does not guess one: the admin types in when each level
   carries on through the later stages until it is set again, and the full plan always has
   the last word at All. With nothing set, the full plan's holder takes a city as soon as
   its level opens.
-- **City cap.** An alliance cannot be given more cities than its cap at the stage being
-  edited. A later stage can still end up over the cap, when a higher city of the full plan
-  opens while the alliance is holding a lower one for now. That stage's button gets a red
-  dot and the roster count turns red: take the lower city off at that stage.
+- **City cap.** Each stage is its own stretch of the season, with the alliance tech of that
+  time, so each has its own cap. It is 6 until a leader sets it: press the stage, then 6, 7
+  or 8. The cap of the full plan (All) does not carry over to the stages, and one stage's
+  cap does not carry over to the next. An alliance cannot be given more cities than the cap
+  of the stage being edited. A stage can still end up over its cap, when a higher city of
+  the full plan opens while the alliance is holding a lower one for now, or when a stage
+  before it was given a higher cap. That stage's button gets a red dot and the roster count
+  turns red: take a city off at that stage, or raise that stage's cap.
 - **Targets.** The line under the stage buttons counts what changes hands when the stage
   starts. The arrows step through those targets one at a time and outline each on the map;
   pressing the line lists them all.

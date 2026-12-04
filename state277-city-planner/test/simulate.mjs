@@ -814,7 +814,7 @@ async function chooseCities(p) {
       const save = document.getElementById("claim-save");
       return {
         on: !!ui.paint,
-        bar: a ? { shown: `${n.dataset.have}/${n.dataset.cap}`, want: `${window.__planner.held(a.id)}/${[6, 7, 8].includes(a.cap) ? a.cap : 6}` } : null,
+        bar: a ? { shown: `${n.dataset.have}/${n.dataset.cap}`, want: `${window.__planner.held(a.id)}/${(() => { const set = ui.stage < 7 ? a.caps?.[ui.stage] : a.cap; return [6, 7, 8].includes(set) ? set : 6; })()}` } : null,
         picks,
         outlined: [...document.querySelectorAll(".marker.picked")].map((m) => m.dataset.id).sort().join(","),
         save: save.textContent.trim(),
@@ -896,7 +896,9 @@ async function cityCap(p, retried = false) {
     const shown = document.getElementById("paint").value;
     const id = shown && shown !== "__clear" ? shown : store.session.alliance;
     const a = store.plan.alliances.find((x) => x.id === id);
-    return a ? { id: a.id, tag: a.tag, cap: [6, 7, 8].includes(a.cap) ? a.cap : 6, label: document.getElementById("cap-label").textContent } : null;
+    // All and each unlock stage keep their own cap: the buttons are for the stage on screen.
+    const set = a && ui.stage < 7 ? a.caps?.[ui.stage] : a?.cap;
+    return a ? { id: a.id, tag: a.tag, cap: [6, 7, 8].includes(set) ? set : 6, label: document.getElementById("cap-label").textContent, stage: ui.stage } : null;
   });
   if (!target) {
     // An admin has no alliance of their own: they pick one in the list first.
@@ -908,7 +910,8 @@ async function cityCap(p, retried = false) {
       if ((await state(p)).paint) await choose(p, "#paint", "");
     }
   }
-  if (!target.label.includes(target.tag)) await anomaly(p, "city cap", `the cap is labelled "${target.label}", it is ${target.tag}'s`);
+  const where = target.stage < 7 ? `L${target.stage}` : "All";
+  if (!target.label.includes(target.tag) || !target.label.endsWith(where)) await anomaly(p, "city cap", `the cap is labelled "${target.label}", it is ${target.tag}'s at ${where}`);
   const button = `#cap-choice [data-cap="${cap}"]`;
   if (await p.page.locator(button).isDisabled().catch(() => true)) return "city cap not on offer";
   const before = await toastCount(p);
@@ -916,7 +919,7 @@ async function cityCap(p, retried = false) {
   if (cap === target.cap) {
     // Pressing the cap an alliance already has changes nothing, and says nothing.
     await sleep(500);
-    return `${target.tag} cap ${cap}: already set`;
+    return `${target.tag} cap ${cap} (${where}): already set`;
   }
   const toast = await nextToast(p, before);
   const outcome = classify(toast);
@@ -932,7 +935,7 @@ async function cityCap(p, retried = false) {
     // Someone else can set the same alliance's cap a moment later; only a lone change must show.
     if (!pressed && (await changesSince(p, Date.now() - 6000)) < 2) await anomaly(p, "city cap", `${cap} was saved for ${target.tag} but the button is not lit`);
   }
-  return `${target.tag} cap ${cap}: ${outcome}`;
+  return `${target.tag} cap ${cap} (${where}): ${outcome}`;
 }
 
 async function editHub(p) {
@@ -2191,6 +2194,7 @@ function planProblems(plan) {
     if (!a.tag || !a.name) out.push(`alliance ${a.id} has no tag or name`);
     if (a.corner && !["tl", "tr", "bl", "br"].includes(a.corner)) out.push(`alliance ${a.id} has corner ${a.corner}`);
     if (a.cap !== undefined && ![6, 7, 8].includes(a.cap)) out.push(`alliance ${a.id} has city cap ${JSON.stringify(a.cap)}`);
+    for (const [stage, cap] of Object.entries(a.caps || {})) if (!/^[1-6]$/.test(stage) || ![7, 8].includes(cap)) out.push(`alliance ${a.id} has city cap ${JSON.stringify(cap)} at stage ${stage}`);
   }
   for (const key of Object.keys(plan)) if (!["meta", "alliances", "cities", "layout", "hubs"].includes(key)) out.push(`unexpected part "${key}" in the plan`);
   for (const [id, c] of Object.entries(plan.cities)) {
@@ -2275,7 +2279,7 @@ async function compareScreen(p, truth) {
   const wantChips = [...active.filter((s) => s === FULL_STAGE), ...active.filter((s) => s !== FULL_STAGE)].map((s) => `${s}${s === dom.stage ? "*" : ""}`).join(",");
   if (dom.chips !== wantChips) out.push(`the stage buttons read ${dom.chips}, the plan says ${wantChips}`);
   const plan = planAt(truth.plan, dom.stage);
-  const stats = planStats(plan);
+  const stats = planStats(plan, dom.stage);
   const hubs = hubsOf(plan);
   const hubsHeld = hubs.filter((h) => h.holder && plan.alliances.some((a) => a.id === h.holder));
   const wantStats = [stats.assigned, stats.unassigned, stats.contested, stats.finalized, stats.alliances, `${hubs.filter((h) => h.holder).length} / ${hubs.length}`].join("|");

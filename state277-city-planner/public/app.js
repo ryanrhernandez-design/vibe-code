@@ -18,7 +18,7 @@ import {
   freeHubId,
   positionOf,
   allianceOf,
-  capOf,
+  capAt,
   CAP_MAX,
   citiesOf,
   FULL_STAGE,
@@ -1272,7 +1272,7 @@ function renderEditor() {
 
 function renderStats() {
   const p = shown();
-  const stats = planStats(p);
+  const stats = planStats(p, ui.stage);
   $("stat-assigned").textContent = stats.assigned;
   $("stat-unassigned").textContent = stats.unassigned;
   $("stat-contested").textContent = stats.contested;
@@ -1286,7 +1286,7 @@ function renderStats() {
   const levels = [1, 2, 3, 4, 5, 6, 7];
   const numCell = (n, extra = "") => h("td", { class: `num${n ? "" : " zero"}${extra}`, text: String(n || 0) });
   const rows = p.alliances.map((a) => {
-    const row = stats.perAlliance[a.id] || { total: 0, cities: 0, cap: capOf(a), levels: {} };
+    const row = stats.perAlliance[a.id] || { total: 0, cities: 0, cap: capAt(a, ui.stage), levels: {} };
     return h(
       "tr",
       { class: ui.filters.alliance === a.id ? "active" : "", "data-alliance": a.id, tabindex: "0" },
@@ -1396,7 +1396,7 @@ function renderStrip(advance = false) {
   $("chip-assign").hidden = !painting;
   if (painting) {
     const a = allianceOf(p, ui.paint);
-    $("chip-assign").textContent = ui.paint === "__clear" ? "Clearing cities" : `Choosing: ${a?.tag || "?"} ${a ? `${heldNow(a.id)}/${capOf(a)}` : ""}`;
+    $("chip-assign").textContent = ui.paint === "__clear" ? "Clearing cities" : `Choosing: ${a?.tag || "?"} ${a ? `${heldNow(a.id)}/${capAt(a, ui.stage)}` : ""}`;
   }
   $("map-frame").classList.toggle("painting", painting);
   const messages = stripMessages();
@@ -1431,7 +1431,7 @@ function openStatus() {
       "Choosing cities",
       ui.paint === "__clear" || !a
         ? "Every city you tap is cleared."
-        : `Every city you tap is picked for ${a.tag}, or taken off if it already has it. Nothing is saved until you press Save. ${heldNow(a.id)} of ${capOf(a)} chosen${staged() ? ` at ${stageUnlock(ui.stage)}` : ""}.`,
+        : `Every city you tap is picked for ${a.tag}, or taken off if it already has it. Nothing is saved until you press Save. ${heldNow(a.id)} of ${capAt(a, ui.stage)} chosen${staged() ? ` at ${stageUnlock(ui.stage)}` : ""}.`,
     ]);
   }
   if (p.meta.note) rows.push(["Notice", p.meta.note]);
@@ -1547,14 +1547,16 @@ function renderClaim() {
   if ($("paint").value !== value) $("paint").value = value;
   const target = canEdit() ? claimTarget() : null;
   const have = target ? heldNow(target.id) : 0;
-  const cap = target ? capOf(target) : 0;
+  const cap = target ? capAt(target, ui.stage) : 0; // each unlock stage has its own cap
   const n = picks.size;
   // At an earlier unlock stage the count, and every tap, is about that stage only.
   const when = staged() ? ` at ${stageUnlock(ui.stage)}` : "";
   $("claim").classList.toggle("on", painting);
   // While choosing, messages go to the top of the screen: at the bottom they would sit on Save.
   document.body.classList.toggle("choosing", painting);
-  $("cap-label").textContent = target ? `${target.tag} city cap` : "City cap";
+  // The cap belongs to the stage on screen: All and each of L1 to L6 keep their own.
+  const capFor = staged() ? `L${ui.stage}` : "All";
+  $("cap-label").textContent = target ? `${target.tag} city cap · ${capFor}` : `City cap · ${capFor}`;
   for (const button of $("cap-choice").children) {
     button.setAttribute("aria-pressed", String(!!target && Number(button.dataset.cap) === cap));
     button.disabled = !may || !target;
@@ -2238,7 +2240,7 @@ function bindExport() {
     try {
       // The picture is of the stage on screen, and says so.
       const stageNote = staged() ? `${stageOpen(ui.stage)} open` : "";
-      const canvas = await renderPlanImage(shown(), { cellRings, colorBy: ui.colorBy, showHubs: ui.hubs, showRoutes: ui.routes, stageNote });
+      const canvas = await renderPlanImage(shown(), { cellRings, colorBy: ui.colorBy, showHubs: ui.hubs, showRoutes: ui.routes, stageNote, stage: ui.stage });
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
       if (!blob) throw new Error("no image");
       await saveFile(`state-${STATE_NUMBER}-city-plan-${day()}.png`, blob, "");
@@ -2392,8 +2394,9 @@ function bindForms() {
     const target = claimTarget();
     if (!button || !target || !canEdit()) return;
     const cap = Number(button.dataset.cap);
-    if (cap === capOf(target)) return;
-    send({ t: "cap", id: target.id, cap }, `${target.tag} can now hold ${cap} cities.`);
+    if (cap === capAt(target, ui.stage)) return;
+    if (staged()) send({ t: "stageCap", id: target.id, s: ui.stage, cap }, `${target.tag} can now hold ${cap} cities at ${stageUnlock(ui.stage)}.`);
+    else send({ t: "cap", id: target.id, cap }, `${target.tag} can now hold ${cap} cities in the full plan.`);
   });
   const bindToggle = (id, key) =>
     $(id).addEventListener("click", (e) => {
