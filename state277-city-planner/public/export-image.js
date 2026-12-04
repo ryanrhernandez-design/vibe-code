@@ -226,6 +226,20 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
       g.arc(cx + w / 2, cy - hgt / 2, 5.5, 0, Math.PI * 2);
       g.fill();
     }
+    // Whose colour this is, in words under the label, as on the map.
+    const who = allianceOf(plan, colorBy === "owner" ? c.owner : c.planned);
+    if (who) {
+      let ty = cy + hgt / 2 + 11;
+      if (ty + 8 > oy + mapH) ty = cy - hgt / 2 - 10; // on the bottom edge: over the label
+      g.font = `700 13px ${MONO}`;
+      g.lineJoin = "round";
+      g.lineWidth = 4;
+      g.strokeStyle = "#0c0f12";
+      g.strokeText(who.tag, cx, ty);
+      g.fillStyle = "#ffffff";
+      g.fillText(who.tag, cx, ty);
+      g.lineJoin = "miter";
+    }
     g.globalAlpha = 1;
   }
   g.restore();

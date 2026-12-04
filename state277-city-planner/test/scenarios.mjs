@@ -1578,11 +1578,11 @@ async function main() {
     const top = await mapTop(viewer);
     equal(await viewer.locator(".tip, #guide-tips").count(), 0, "the page itself carries no tips: the Guide is one button at the top");
     await openGuide(viewer, true);
-    equal(await viewer.locator("#guide-dialog .guide-item").count(), 7, "the Guide has seven short sections");
+    equal(await viewer.locator("#guide-dialog .guide-item").count(), 8, "the Guide has eight short sections");
     const words = await viewer.textContent("#guide-dialog");
-    for (const word of ["Unlock stages", "Step through the targets", "Choose cities", "City cap", "Save"]) assert(words.includes(word), `the Guide covers: ${word}`);
+    for (const word of ["Who is who", "Unlock stages", "Step through the targets", "Choose cities", "City cap", "Save"]) assert(words.includes(word), `the Guide covers: ${word}`);
     const spots = await viewer.evaluate(() => [...document.querySelectorAll("#guide-dialog .guide-show")].map((b) => b.dataset.spot));
-    equal(spots.join(" "), "map-key stage-chips stage-caption claim-start cap-choice presence-button account-button", "each section has a Show me");
+    equal(spots.join(" "), "map-key legend stage-chips stage-caption claim-start cap-choice presence-button account-button", "each section has a Show me");
     for (const [i, spot] of spots.entries()) {
       if (i) await openGuide(viewer, true);
       const hit = await showMe(viewer, spot, true);
@@ -1627,6 +1627,152 @@ async function main() {
     await admin.click("#sync");
     equal(await admin.locator(".spot").count(), 0, "a click takes the outline off");
     await converge();
+  });
+
+  await scenario("who is who: each held territory carries its alliance's tag, and a strip under the map lists every colour", async () => {
+    const mapTop = (page) => page.evaluate(() => Math.round(document.getElementById("map-frame").getBoundingClientRect().top + scrollY));
+    /** What the map and the strip under it say, for the stage on screen. */
+    const read = (page) =>
+      page.evaluate(() => {
+        const box = (el) => {
+          const r = el.getBoundingClientRect();
+          return { top: Math.round(r.top + scrollY), h: Math.round(r.height) };
+        };
+        const whos = [...document.querySelectorAll('#map .marker[data-kind="city"] text.who')];
+        return {
+          tags: Object.fromEntries(whos.map((el) => [el.closest(".marker").dataset.id, el.textContent])),
+          quiet: whos.every((el) => getComputedStyle(el).animationName === "none" && getComputedStyle(el).pointerEvents === "none"),
+          tall: Math.max(0, ...whos.filter((el) => el.textContent).map((el) => el.getBoundingClientRect().height)),
+          chips: [...document.querySelectorAll("#legend .legend-chip")].map((c) => `${c.dataset.alliance}:${c.querySelector("b").textContent}:${c.querySelector("span").textContent}`),
+          legend: box(document.getElementById("legend")),
+          bar: box(document.getElementById("stage-bar")),
+          fits: document.documentElement.scrollWidth <= innerWidth,
+        };
+      });
+    const expected = (plan, stage) => {
+      const tagOf = Object.fromEntries(plan.alliances.map((a) => [a.id, a.tag]));
+      return {
+        tags: Object.fromEntries(CITIES.map((c) => [c.id, tagOf[holderAt(plan, c.id, stage)] || ""])),
+        chips: plan.alliances.map((a) => `${a.id}:${a.tag}:${citiesAt(plan, a.id, stage)}`),
+      };
+    };
+    const wrong = (got, want) => CITIES.filter((c) => got.tags[c.id] !== want.tags[c.id]).map((c) => `${c.id}=${got.tags[c.id]}`).join(" ");
+    const toStage = async (page, n, touch) => {
+      const chip = page.locator(`.stage-chip[data-stage="${n}"]`);
+      if (touch) await chip.tap();
+      else await chip.click();
+      await page.waitForFunction((s) => window.__planner.ui.stage === s, n, { timeout: 3000 });
+    };
+    const send = (op) => api(server.url, "/api/op", { method: "POST", token: tokens.admin, body: { op } });
+
+    await converge();
+    let { plan } = await serverState(server.url, tokens.admin);
+    await toStage(viewer, 7, true);
+    const top = await mapTop(viewer);
+
+    // Someone watching on a phone, with the full plan on screen.
+    let want = expected(plan, 7);
+    let got = await read(viewer);
+    equal(wrong(got, want), "", "every territory with a colour carries that alliance's tag, and an open one carries none");
+    equal(got.chips.join(" "), want.chips.join(" "), "the strip under the map lists each alliance in roster order, with its tag and its city count");
+    assert(got.quiet, "the tags stay still and never take a tap");
+    assert(got.fits, "nothing reaches past the side of the phone's screen");
+    const first = got;
+
+    // A city gains an alliance: its tag and the count follow, and nothing on the page moves.
+    const roomy = plan.alliances.find((a) => citiesOf(plan, a.id) < capOf(a));
+    const open = CITIES.find((c) => c.level === 1 && !plan.cities[c.id]?.planned && !plan.cities[c.id]?.locked);
+    assert(roomy && open, "there is an open Level 1 city and an alliance with room for it");
+    equal((await send({ t: "city", id: open.id, patch: { planned: roomy.id, status: "Proposed" } })).status, 200, `${open.id} is planned for ${roomy.tag}`);
+    await converge();
+    await viewer.waitForFunction(([id, tag]) => document.querySelector(`.marker[data-id="${id}"] text.who`).textContent === tag, [open.id, roomy.tag], { timeout: 4000 });
+    ({ plan } = await serverState(server.url, tokens.admin));
+    want = expected(plan, 7);
+    got = await read(viewer);
+    equal(wrong(got, want), "", `${open.id} now reads ${roomy.tag}, and no other tag changed`);
+    equal(got.chips.join(" "), want.chips.join(" "), "and the strip counts one more city for it");
+    assert(got.tall > 0 && got.tall <= 16, `a tag is small type (${Math.round(got.tall)} px tall)`);
+    equal(got.legend.h, first.legend.h, "the strip is as tall as it was");
+    equal(got.bar.top, first.bar.top, "so the stage buttons under it did not move");
+
+    // An earlier stage: the tags are that stage's holders, and a level still locked has none.
+    await toStage(viewer, 1, true);
+    want = expected(plan, 1);
+    got = await read(viewer);
+    equal(wrong(got, want), "", "at the Level 1 unlock the tags say who holds each city then");
+    assert(CITIES.filter((c) => c.level > 1).every((c) => got.tags[c.id] === ""), "a territory still locked at that stage carries no tag");
+    equal(got.tags[open.id], roomy.tag, `${open.id} is ${roomy.tag}'s at that stage too`);
+    equal(got.chips.join(" "), want.chips.join(" "), "and the strip counts the cities held at that stage");
+    equal(got.legend.h, first.legend.h, "the strip keeps its height from stage to stage");
+    equal(got.bar.top, first.bar.top, "and the stage buttons stay put");
+    await toStage(viewer, 7, true);
+
+    // A tap on the strip picks one alliance out; a second tap shows everyone again.
+    const lit = () =>
+      viewer.evaluate(() => {
+        const cities = [...document.querySelectorAll('#map .marker[data-kind="city"]')];
+        return {
+          filter: window.__planner.ui.filters.alliance,
+          select: document.getElementById("filter-alliance").value,
+          pressed: [...document.querySelectorAll('#legend [aria-pressed="true"]')].map((c) => c.dataset.alliance).join(","),
+          bright: cities.filter((m) => !m.classList.contains("dim")).map((m) => m.dataset.id).sort().join(","),
+          count: cities.length,
+        };
+      });
+    await viewer.locator(`#legend [data-alliance="${roomy.id}"]`).tap();
+    await viewer.waitForFunction((id) => window.__planner.ui.filters.alliance === id, roomy.id, { timeout: 3000 });
+    let state = await lit();
+    equal(state.pressed, roomy.id, "the tapped alliance is marked in the strip");
+    equal(state.select, roomy.id, "and in the filter above the map");
+    equal(state.bright, CITIES.filter((c) => plan.cities[c.id]?.planned === roomy.id).map((c) => c.id).sort().join(","), "only its territories stay lit");
+    await viewer.locator(`#legend [data-alliance="${roomy.id}"]`).tap();
+    await viewer.waitForFunction(() => window.__planner.ui.filters.alliance === "", null, { timeout: 3000 });
+    state = await lit();
+    equal(state.pressed, "", "a second tap lets go of it");
+    equal(state.bright.split(",").length, state.count, "and every territory is lit again");
+    equal(await mapTop(viewer), top, "none of that moved the map");
+
+    // A leader choosing on a phone: the tag follows each pick at once, before anything is saved.
+    await toStage(leaderB, 7, true);
+    const mine = plan.alliances.find((a) => a.id === "nmvm"); // leader B signed in with NMVM
+    equal(await leaderB.inputValue("#paint"), mine.id, "the leader's own alliance is the one being chosen for");
+    await leaderB.locator("#claim-start").tap();
+    await leaderB.waitForFunction(() => document.body.classList.contains("choosing"), null, { timeout: 3000 });
+    const room = citiesOf(plan, mine.id) < capOf(mine);
+    const candidates = CITIES.filter((c) => c.level !== 7 && !plan.cities[c.id]?.locked && (plan.cities[c.id]?.planned === mine.id || (room && !plan.cities[c.id]?.planned))).map((c) => c.id);
+    // One whose label is not under a trade hub, so the tap is the city's.
+    const pick = await leaderB.evaluate((ids) => {
+      for (const id of ids) {
+        const pill = document.querySelector(`.marker[data-id="${id}"] .pill`);
+        pill.scrollIntoView({ block: "center", behavior: "instant" });
+        const b = pill.getBoundingClientRect();
+        if (document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest(".marker")?.dataset.id === id) return id;
+      }
+      return "";
+    }, candidates);
+    assert(pick, "there is a city the leader can tap");
+    await tapMarker(leaderB, pick);
+    await leaderB.waitForFunction((id) => id in window.__planner.picks(), pick, { timeout: 3000 });
+    const tagOf = Object.fromEntries(plan.alliances.map((a) => [a.id, a.tag]));
+    const during = await leaderB.evaluate((id) => ({ shown: window.__planner.heldBy(id), saved: window.__planner.savedBy(id), tag: document.querySelector(`.marker[data-id="${id}"] text.who`).textContent }), pick);
+    assert(during.shown !== during.saved, "the pick is on the map and not saved yet");
+    equal(during.tag, tagOf[during.shown] || "", "and the tag already says what the pick would make it");
+    await leaderB.tap("#claim-done");
+    await leaderB.waitForFunction(() => !document.body.classList.contains("choosing") && !Object.keys(window.__planner.picks()).length, null, { timeout: 3000 });
+    equal(await leaderB.evaluate((id) => document.querySelector(`.marker[data-id="${id}"] text.who`).textContent, pick), tagOf[during.saved] || "", "Cancel puts the saved tag back");
+
+    // A wide screen: the same tags, and the strip is one row.
+    await toStage(admin, 7, false);
+    const wide = await read(admin);
+    want = expected(plan, 7);
+    equal(wrong(wide, want), "", "the admin's wide screen carries the same tags");
+    equal(wide.chips.join(" "), want.chips.join(" "), "and the same strip");
+    assert(wide.legend.h < first.legend.h, `in one row there (${wide.legend.h} px against ${first.legend.h} on the phone)`);
+
+    // Tidy up.
+    equal((await send({ t: "city", id: open.id, patch: { planned: "", status: "Unassigned" } })).status, 200, `${open.id} is open again`);
+    await converge();
+    await viewer.waitForFunction((id) => document.querySelector(`.marker[data-id="${id}"] text.who`).textContent === "", open.id, { timeout: 4000 });
   });
 
   await scenario("hostile text is shown as text, never run", async () => {

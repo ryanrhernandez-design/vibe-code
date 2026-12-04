@@ -114,6 +114,8 @@ const stage = $("map-stage");
 const layer = {};
 const cellEls = {};
 const markerEls = {};
+const whoEls = {}; // under each city's label: the tag of the alliance whose colour the territory has
+const whoAbove = new Set(); // cities on the bottom edge of the map, whose tag goes over the label instead
 const labelParts = {}; // city id -> the pieces of its label
 let labelsCompact = null;
 const hubEls = {};
@@ -179,6 +181,7 @@ function buildMap() {
       const label = s("text", { y: 0.5 });
       label.textContent = "CAP";
       marker.append(label, s("circle", { class: "lock", cx: 13, cy: -13, r: 3.4 }));
+      whoEls[city.id] = s("text", { class: "who", y: 31.5 });
     } else {
       // The level leads, because it is what people plan by; the id (A7, B4) follows where there is room.
       const pill = s("rect", { class: "pill", y: -8, height: 16, rx: 2 });
@@ -189,7 +192,10 @@ function buildMap() {
       const lock = s("circle", { class: "lock", cy: -8, r: 3.2 });
       marker.append(pill, s("circle", { class: "dot", r: 4.2 }), level, name, lock);
       labelParts[city.id] = { pill, level, name, lock };
+      whoEls[city.id] = s("text", { class: "who", y: 15 });
     }
+    // Whose colour this is, in words. Small and still, and it never takes a tap.
+    marker.append(whoEls[city.id]);
     markerEls[city.id] = marker;
     layer.markers.append(marker);
   }
@@ -300,6 +306,13 @@ function placeMarkers() {
   for (const city of CITIES) {
     const p = cityPoint(city.id);
     markerEls[city.id].setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${k})`);
+    if (city.level === 7) continue;
+    // A tag under a label on the bottom edge would be cut off by the edge of the map.
+    const above = p.y + 20 * Number(k) > MAP_H;
+    if (above === whoAbove.has(city.id)) continue;
+    if (above) whoAbove.add(city.id);
+    else whoAbove.delete(city.id);
+    whoEls[city.id].setAttribute("y", above ? "-14" : "15");
   }
   placeHubs();
   renderWatchers();
@@ -347,6 +360,7 @@ function renderMap() {
     const marker = markerEls[city.id];
     const visible = matchesFilters(city.id);
     cell.style.fill = a ? safeColor(a.color) : "";
+    if (whoEls[city.id].textContent !== (a ? a.tag : "")) whoEls[city.id].textContent = a ? a.tag : "";
     cell.style.fillOpacity = a ? String(ui.colorBy === "owner" ? 0.85 : STATUS_OPACITY[c.status] ?? 0.6) : "";
     cell.classList.toggle("dim", !visible);
     // An earlier unlock stage: levels not open yet are hatched out, and a city someone holds
@@ -483,7 +497,7 @@ function renderWatchers() {
     // Over the left end of the label, clear of the finalized dot on its right.
     let at = [-15, -21];
     if (!city) at = [-hubRadius(hubOf(plan(), id).level) * 0.5, -hubRadius(hubOf(plan(), id).level) - 4.5];
-    else if (city.level !== 7) at = [-labelWidth(id, labelsCompact) / 2 + 6.5, -14.5];
+    else if (city.level !== 7) at = [-labelWidth(id, labelsCompact) / 2 + 6.5, whoAbove.has(id) ? 14.5 : -14.5]; // clear of the alliance's tag
     const g = s("g", {
       class: "watch",
       "data-id": id,
@@ -1364,12 +1378,47 @@ function renderStats() {
   );
   body.replaceChildren(...rows);
 
+  renderLegend(p, stats);
+
   for (const corner of Object.keys(CORNERS)) {
     const a = p.alliances.find((x) => x.corner === corner);
     const node = $(`corner-${corner}`);
     node.replaceChildren();
     if (a) node.append(h("i", { style: { "--c": safeColor(a.color) } }), h("span", { text: a.tag }), h("small", { text: "starts here" }));
   }
+}
+
+/**
+ * Who is who: one chip for each alliance under the map, with its colour, its tag and how many
+ * cities it has at the stage on screen. A tap picks that alliance out on the map; a second tap
+ * shows everyone again. The strip keeps its height whatever the roster holds.
+ */
+function renderLegend(p, stats) {
+  const box = $("legend");
+  const n = p.alliances.length;
+  box.style.setProperty("--cols", String(Math.max(8, n)));
+  box.style.setProperty("--cols-phone", String(Math.max(4, Math.ceil(n / 2))));
+  const when = staged() ? ` at ${stageUnlock(ui.stage)}` : "";
+  box.replaceChildren(
+    ...p.alliances.map((a) => {
+      const row = stats.perAlliance[a.id] || { cities: 0, cap: capAt(a, ui.stage) };
+      const on = ui.filters.alliance === a.id;
+      return h(
+        "button",
+        {
+          type: "button",
+          class: `legend-chip${row.cities > row.cap ? " over" : ""}`,
+          "data-alliance": a.id,
+          "aria-pressed": String(on),
+          "aria-label": `${a.tag}, ${a.name}: ${row.cities} of ${row.cap} cities${when}. ${on ? "Tap to show every alliance again." : "Tap to pick it out on the map."}`,
+          title: `${a.tag} · ${a.name}: ${row.cities} of ${row.cap} cities${when}`,
+        },
+        h("i", { style: { "--c": safeColor(a.color) } }),
+        h("b", { text: a.tag }),
+        h("span", { text: String(row.cities) }),
+      );
+    }),
+  );
 }
 
 let lastLogKey = "";
@@ -2009,6 +2058,16 @@ function bindAlliances() {
     ui.filters.alliance = ui.filters.alliance === id ? "" : id;
     $("filter-alliance").value = ui.filters.alliance;
     render();
+  });
+  $("legend").addEventListener("click", (e) => {
+    const chip = e.target.closest("button[data-alliance]");
+    if (!chip) return;
+    const id = chip.dataset.alliance;
+    ui.filters.alliance = ui.filters.alliance === id ? "" : id;
+    $("filter-alliance").value = ui.filters.alliance;
+    render();
+    // The strip was drawn again: keep the keyboard on the chip that was pressed.
+    [...$("legend").children].find((el) => el.dataset.alliance === id)?.focus({ preventScroll: true });
   });
   $("roster-body").addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
