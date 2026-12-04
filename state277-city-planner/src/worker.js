@@ -3,17 +3,25 @@
 // The Worker serves the page from ./public and forwards /api/* to a single
 // Durable Object, which holds the shared plan, checks passcodes, applies every
 // change in order and pushes it to everyone connected over WebSocket.
+//
+// Nobody sees the plan before saying who they are: a name and an alliance, plus a
+// passcode for leaders and admins. Every sign-in is written to a log only an admin reads.
 
 import { DurableObject } from "cloudflare:workers";
-import { defaultPlan, checkOp, applyOp, describeOp, allianceOf, upgradeHubs, HUB_SEED, CITY_BY_ID, HUB_BY_ID } from "../public/core.js";
+import { defaultPlan, checkOp, applyOp, describeOp, allianceOf, upgradeHubs, HUB_SEED, upgradePower, POWER_SEED, CITY_BY_ID, HUB_BY_ID } from "../public/core.js";
 
 const ROOM_NAME = "state-277";
 const SESSION_DAYS = 30;
 const LOG_LIMIT = 200;
+const BATCH_LIMIT = 120; // changes saved together: more than every city, taken off and given to someone else
 const MAX_BODY = 600 * 1024;
 const LOGIN_WINDOW_MS = 10 * 60 * 1000;
 const LOGIN_MAX_FAILS = 8;
 const RANK = { guest: 0, viewer: 1, editor: 2, admin: 3 };
+const SIGNIN_LOG_LIMIT = 2000; // rows kept in the sign-in log
+const SIGNIN_LOG_PAGE = 500; // rows an admin is shown
+const VISIT_GAP_MS = 30 * 60 * 1000; // a return visit is logged once per half hour
+const NOBODY = { name: "", alliance: "", team: "", role: "guest" };
 
 export default {
   async fetch(request, env) {
@@ -102,6 +110,31 @@ const oneLine = (v, max) =>
 
 const normalizeCode = (v) => String(v ?? "").trim().slice(0, 64);
 
+// "iPhone · Safari": enough for an admin to tell two devices apart, nothing more.
+const DEVICES = [
+  [/iPhone/, "iPhone"],
+  [/iPad/, "iPad"],
+  [/Android/, "Android"],
+  [/Windows/, "Windows"],
+  [/Macintosh|Mac OS X/, "Mac"],
+  [/CrOS/, "Chromebook"],
+  [/Linux/, "Linux"],
+];
+const BROWSERS = [
+  [/Edg\w*\//, "Edge"],
+  [/OPR\/|Opera/, "Opera"],
+  [/SamsungBrowser/, "Samsung Internet"],
+  [/Firefox\/|FxiOS/, "Firefox"],
+  [/CriOS|Chrome\//, "Chrome"],
+  [/Safari\//, "Safari"],
+];
+function deviceOf(userAgent) {
+  const s = String(userAgent || "");
+  if (!s) return "Unknown device";
+  const pick = (list, other) => list.find(([re]) => re.test(s))?.[1] || other;
+  return `${pick(DEVICES, "Other device")} · ${pick(BROWSERS, "other browser")}`;
+}
+
 // --------------------------------------------------------------- the room
 
 export class PlannerRoom extends DurableObject {
@@ -128,21 +161,43 @@ export class PlannerRoom extends DurableObject {
         adminHash: "",
         adminSalt: "",
         hubSeed: HUB_SEED,
+        powerSeed: POWER_SEED,
       };
       await this.ctx.storage.put("config", this.config);
     }
+    try {
+      this.ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS signins (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, team TEXT NOT NULL, role TEXT NOT NULL, device TEXT NOT NULL, net TEXT NOT NULL, country TEXT NOT NULL)",
+      );
+    } catch (err) {
+      console.error("sign-in log", err?.stack || err); // the planner itself must still open
+    }
     if ((this.config.hubSeed || 1) < HUB_SEED) {
-      // The hub list grew. A plan saved with the first list is brought up to date, once. Either
+      // The hub list changed. A plan saved with an earlier list is brought up to date, once. Either
       // way the version moves on, so a screen that is open reloads the plan when it reconnects.
-      if (saved) upgradeHubs(this.plan);
+      if (saved) upgradeHubs(this.plan, this.config.hubSeed || 1);
       this.version += 1;
       this.config.hubSeed = HUB_SEED;
+      await this.ctx.storage.put({ plan: this.plan, version: this.version, config: this.config });
+    }
+    if ((this.config.powerSeed || 1) < POWER_SEED) {
+      // The Alliance Power board moved on. A saved roster is brought up to it once, and only where
+      // nobody has typed a power of their own. If anything changed the version moves on, so a
+      // screen that is open reloads the plan when it reconnects.
+      if (saved && upgradePower(this.plan)) this.version += 1;
+      this.config.powerSeed = POWER_SEED;
       await this.ctx.storage.put({ plan: this.plan, version: this.version, config: this.config });
     }
   }
 
   get envAdminCode() {
     return normalizeCode(this.env.ADMIN_CODE);
+  }
+
+  /** How long someone must be away before opening the planner again is logged as a return visit. */
+  get visitGap() {
+    const minutes = this.env.VISIT_GAP_MINUTES === undefined || this.env.VISIT_GAP_MINUTES === "" ? NaN : Number(this.env.VISIT_GAP_MINUTES);
+    return Number.isFinite(minutes) && minutes >= 0 ? minutes * 60000 : VISIT_GAP_MS;
   }
 
   get setupNeeded() {
@@ -161,6 +216,7 @@ export class PlannerRoom extends DurableObject {
         JSON.stringify({
           n: who.name,
           a: who.alliance,
+          t: who.team,
           r: who.role,
           k: this.config.epoch,
           e: Date.now() + SESSION_DAYS * 86400000,
@@ -182,17 +238,79 @@ export class PlannerRoom extends DurableObject {
       return null;
     }
     if (!data || data.k !== this.config.epoch || !(data.e > Date.now()) || !Object.hasOwn(RANK, data.r)) return null;
-    return { name: String(data.n || ""), alliance: String(data.a || ""), role: data.r };
+    const name = oneLine(data.n, 24);
+    const alliance = String(data.a || "");
+    // The alliance as this person gave it. A session from before an alliance was required
+    // carries none: it ends here and the person signs in again.
+    const team = oneLine(data.t, 24) || allianceOf(this.plan, alliance)?.tag || "";
+    if (!name || !team) return null;
+    return { name, alliance, team, role: data.r };
   }
 
   async whoIs(request) {
     const header = request.headers.get("authorization") || "";
     const who = header.startsWith("Bearer ") ? await this.readToken(header.slice(7)) : null;
-    return who || { name: "", alliance: "", role: "guest" };
+    return who || { ...NOBODY };
   }
 
+  /** The plan is for people who said who they are; a private plan also needs a passcode. */
   canView(who) {
+    if (!who.name) return false;
     return !this.viewLocked || RANK[who.role] >= RANK.viewer;
+  }
+
+  /** The alliance a person signs in for: one on the roster, or a name they type. */
+  teamOf(data) {
+    const typed = oneLine(data.other, 24);
+    const listed = allianceOf(this.plan, data.alliance) || (typed ? this.plan.alliances.find((a) => a.tag.toLowerCase() === typed.toLowerCase()) : null);
+    return listed ? { alliance: listed.id, team: listed.tag } : { alliance: "", team: typed };
+  }
+
+  // ---- the sign-in log, for admins only
+
+  /** Where a request comes from, without keeping the address itself. */
+  async caller(request) {
+    const ip = request.headers.get("cf-connecting-ip") || "unknown";
+    const digest = await sha256(`${this.config.secret}|net|${ip}`);
+    return {
+      device: deviceOf(request.headers.get("user-agent")),
+      // The same network always gets the same tag, and the tag cannot be turned back into an address.
+      net: [...digest.slice(0, 3)].map((b) => b.toString(16).padStart(2, "0")).join(""),
+      country: oneLine(request.headers.get("cf-ipcountry"), 2).toUpperCase(),
+    };
+  }
+
+  note(kind, who, from) {
+    try {
+      const sql = this.ctx.storage.sql;
+      sql.exec(
+        "INSERT INTO signins (at, kind, name, team, role, device, net, country) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        Date.now(),
+        kind,
+        who.name || "",
+        who.team || "",
+        who.role || "",
+        from?.device || "",
+        from?.net || "",
+        from?.country || "",
+      );
+      sql.exec("DELETE FROM signins WHERE id <= (SELECT MAX(id) FROM signins) - ?", SIGNIN_LOG_LIMIT);
+    } catch (err) {
+      console.error("sign-in log", err?.stack || err); // the log must never stop a sign-in
+    }
+  }
+
+  /** Someone already signed in opened the planner again. */
+  noteVisit(who, from) {
+    try {
+      const last = this.ctx.storage.sql
+        .exec("SELECT at FROM signins WHERE name = ? AND team = ? AND net = ? AND kind != 'refused' ORDER BY id DESC LIMIT 1", who.name, who.team, from?.net || "")
+        .toArray()[0];
+      if (last && Date.now() - last.at < this.visitGap) return;
+    } catch {
+      return;
+    }
+    this.note("visit", who, from);
   }
 
   async roleForCode(code) {
@@ -231,13 +349,14 @@ export class PlannerRoom extends DurableObject {
     const url = new URL(request.url);
     const path = url.pathname;
     try {
-      if (path === "/api/ws") return this.openSocket(request);
+      if (path === "/api/ws") return await this.openSocket(request);
       if (path === "/api/state" && request.method === "GET") return await this.getState(request);
       if (path === "/api/login" && request.method === "POST") return await this.login(request);
       if (path === "/api/setup" && request.method === "POST") return await this.setup(request);
       if (path === "/api/op" && request.method === "POST") return await this.postOp(request);
       if (path === "/api/admin" && request.method === "GET") return await this.getAdmin(request);
       if (path === "/api/admin" && request.method === "POST") return await this.postAdmin(request);
+      if (path === "/api/admin/signins" && request.method === "GET") return await this.getSignins(request);
       return fail(404, "Not found.");
     } catch (err) {
       if (err instanceof BadRequest) return fail(err.status, err.message);
@@ -264,7 +383,11 @@ export class PlannerRoom extends DurableObject {
 
   async getState(request) {
     const who = await this.whoIs(request);
-    if (!this.canView(who)) return fail(401, "Enter the passcode to open the plan.", { access: this.access() });
+    if (!this.canView(who)) {
+      // Enough to sign in with: the alliances to choose from, and nothing of the plan.
+      const roster = this.plan.alliances.map((a) => ({ id: a.id, tag: a.tag, name: a.name }));
+      return fail(401, who.name ? "Enter the passcode to open the plan." : "Sign in to open the plan.", { access: this.access(), roster });
+    }
     return json({
       version: this.version,
       plan: this.plan,
@@ -281,16 +404,25 @@ export class PlannerRoom extends DurableObject {
     if (wait) return fail(429, `Too many wrong passcodes. Try again in ${wait} minute${wait === 1 ? "" : "s"}.`);
     const data = await this.body(request);
     const name = oneLine(data.name, 24);
-    const alliance = allianceOf(this.plan, data.alliance) ? data.alliance : "";
+    const { alliance, team } = this.teamOf(data);
     const code = normalizeCode(data.code);
     if (!name) return fail(400, "Enter the name people know you by in game.");
     if (this.setupNeeded) return fail(409, "This planner has not been set up yet.", { access: this.access() });
-    const role = await this.roleForCode(code);
-    if (!role) {
-      this.noteFailure(ip);
-      return fail(403, "That passcode is not right. Check with your state leadership.");
+    if (!team) return fail(400, "Choose your alliance. If it is not listed, pick Other and type its name.");
+    const from = await this.caller(request);
+    let role = "guest"; // no passcode: here to watch
+    if (code) {
+      role = await this.roleForCode(code);
+      if (!role) {
+        this.noteFailure(ip);
+        this.note("refused", { name, team, role: "" }, from);
+        return fail(403, "That passcode is not right. Check with your state leadership.");
+      }
+    } else if (this.viewLocked) {
+      return fail(403, "This plan is private. Enter the passcode from your state leadership.");
     }
-    const you = { name, alliance, role };
+    const you = { name, alliance, team, role };
+    this.note("signin", you, from);
     return json({ token: await this.issueToken(you), you });
   }
 
@@ -299,19 +431,23 @@ export class PlannerRoom extends DurableObject {
     if (!this.setupNeeded) return fail(409, "This planner already has an admin passcode.");
     const data = await this.body(request);
     const name = oneLine(data.name, 24);
+    const { alliance, team } = this.teamOf(data);
     const code = normalizeCode(data.code);
     if (!name) return fail(400, "Enter your name.");
+    if (!team) return fail(400, "Choose your alliance. If it is not listed, pick Other and type its name.");
     if (code.length < 8) return fail(400, "Choose an admin passcode of at least 8 characters.");
     this.config.adminSalt = randomHex(16);
     this.config.adminHash = await hashPasscode(code, this.config.adminSalt);
     await this.ctx.storage.put("config", this.config);
-    const you = { name, alliance: "", role: "admin" };
+    const you = { name, alliance, team, role: "admin" };
+    this.note("setup", you, await this.caller(request));
     return json({ token: await this.issueToken(you), you });
   }
 
   async postOp(request) {
     const who = await this.whoIs(request);
     const data = await this.body(request);
+    if ("ops" in data) return await this.postOps(who, data.ops);
     const checked = checkOp(data.op, this.plan, who.role);
     if (checked.error) return fail(RANK[who.role] >= RANK.editor ? 400 : 403, checked.error);
     const op = checked.op;
@@ -319,7 +455,7 @@ export class PlannerRoom extends DurableObject {
     const entry = {
       at,
       by: who.name,
-      alliance: allianceOf(this.plan, who.alliance)?.tag || "",
+      alliance: allianceOf(this.plan, who.alliance)?.tag || who.team || "",
       text: describeOp(this.plan, op),
     };
     applyOp(this.plan, op, { by: who.name, at });
@@ -331,10 +467,59 @@ export class PlannerRoom extends DurableObject {
     return json({ version: this.version, op, entry });
   }
 
+  /**
+   * Several changes saved together, such as every city a leader picked before pressing Save.
+   * Each is checked against the plan as the ones before it leave it; if any is refused,
+   * none is saved. They go out as ordinary single changes, so every open page follows.
+   */
+  async postOps(who, raw) {
+    const refuse = (message) => fail(RANK[who.role] >= RANK.editor ? 400 : 403, message);
+    if (!Array.isArray(raw) || !raw.length) return refuse("Nothing to save.");
+    if (raw.length > BATCH_LIMIT) return refuse(`That is more than ${BATCH_LIMIT} changes at once.`);
+    const trial = structuredClone(this.plan);
+    const ops = [];
+    for (const one of raw) {
+      const checked = checkOp(one, trial, who.role);
+      if (checked.noop) continue; // someone else made that very change a moment ago
+      if (checked.error) return refuse(checked.error);
+      applyOp(trial, checked.op);
+      ops.push(checked.op);
+    }
+    if (!ops.length) return refuse("Nothing to change.");
+    const at = Date.now();
+    const alliance = allianceOf(this.plan, who.alliance)?.tag || who.team || "";
+    const applied = [];
+    for (const op of ops) {
+      const entry = { at, by: who.name, alliance, text: describeOp(this.plan, op) };
+      applyOp(this.plan, op, { by: who.name, at });
+      this.version += 1;
+      this.log.unshift(entry);
+      applied.push({ version: this.version, op, entry });
+    }
+    if (this.log.length > LOG_LIMIT) this.log.length = LOG_LIMIT;
+    await this.ctx.storage.put({ plan: this.plan, version: this.version, log: this.log });
+    for (const one of applied) this.broadcast({ type: "op", ...one });
+    return json({ version: this.version, applied });
+  }
+
   async getAdmin(request) {
     const who = await this.whoIs(request);
     if (who.role !== "admin") return fail(403, "Only an admin can see the passcodes.");
     return json(this.adminView());
+  }
+
+  async getSignins(request) {
+    const who = await this.whoIs(request);
+    if (who.role !== "admin") return fail(403, "Only an admin can see who has signed in.");
+    try {
+      const sql = this.ctx.storage.sql;
+      const entries = sql.exec("SELECT at, kind, name, team, role, device, net, country FROM signins ORDER BY id DESC LIMIT ?", SIGNIN_LOG_PAGE).toArray();
+      const total = sql.exec("SELECT COUNT(*) AS n FROM signins").toArray()[0]?.n || 0;
+      return json({ entries, total });
+    } catch (err) {
+      console.error("sign-in log", err?.stack || err);
+      return fail(500, "The sign-in log could not be read. Try again in a moment.");
+    }
   }
 
   adminView() {
@@ -396,7 +581,7 @@ export class PlannerRoom extends DurableObject {
 
   // ---- live connections
 
-  openSocket(request) {
+  async openSocket(request) {
     if (request.headers.get("upgrade") !== "websocket") return fail(426, "Expected a WebSocket.");
     const origin = request.headers.get("origin");
     if (origin) {
@@ -411,7 +596,7 @@ export class PlannerRoom extends DurableObject {
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
     // The page introduces itself with an "auth" message next and is answered there.
-    pair[1].serializeAttachment({ role: "guest", name: "", alliance: "" });
+    pair[1].serializeAttachment({ ...NOBODY, from: await this.caller(request) });
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -433,13 +618,15 @@ export class PlannerRoom extends DurableObject {
       return;
     }
     if (data?.type === "auth") {
-      const who = (await this.readToken(data.token)) || { role: "guest", name: "", alliance: "" };
-      ws.serializeAttachment(who);
+      const from = (ws.deserializeAttachment() || {}).from;
+      const who = (await this.readToken(data.token)) || { ...NOBODY };
+      ws.serializeAttachment({ ...who, from });
       if (this.canView(who)) {
+        this.noteVisit(who, from);
         ws.send(JSON.stringify({ type: "hello", version: this.version, presence: this.presence() }));
         this.broadcast({ type: "presence", presence: this.presence() });
       } else {
-        // Connected, but the plan needs a passcode this person does not hold.
+        // Connected, but not signed in, or the plan needs a passcode this person does not hold.
         ws.send(JSON.stringify({ type: "locked" }));
       }
     }
@@ -459,25 +646,22 @@ export class PlannerRoom extends DurableObject {
   }
 
   presence(except) {
+    // Everyone here has signed in, so the count is people: someone on two screens counts once.
     const people = new Map();
-    let count = 0;
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === except) continue;
       const who = ws.deserializeAttachment() || {};
       if (!this.canView(who)) continue;
-      count += 1;
-      if (who.name) {
-        const key = `${who.name}|${who.alliance}`;
-        people.set(key, {
-          name: who.name,
-          alliance: allianceOf(this.plan, who.alliance)?.tag || "",
-          color: allianceOf(this.plan, who.alliance)?.color || "",
-          role: who.role,
-          focus: who.focus || people.get(key)?.focus || "",
-        });
-      }
+      const key = `${who.name}|${who.team}`;
+      people.set(key, {
+        name: who.name,
+        alliance: allianceOf(this.plan, who.alliance)?.tag || who.team || "",
+        color: allianceOf(this.plan, who.alliance)?.color || "",
+        role: who.role,
+        focus: who.focus || people.get(key)?.focus || "",
+      });
     }
-    return { count, people: [...people.values()].slice(0, 40) };
+    return { count: people.size, people: [...people.values()].slice(0, 40) };
   }
 
   broadcast(message, except) {

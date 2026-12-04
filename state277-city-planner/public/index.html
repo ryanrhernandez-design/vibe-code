@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&amp;family=Barlow+Semi+Condensed:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="guide.css">
 </head>
 <body>
 
@@ -22,6 +23,7 @@
     </div>
   </div>
   <div class="session">
+    <button type="button" class="chip-button" id="open-guide" aria-label="Guide: how this planner works">?</button>
     <span class="sync" id="sync" data-state="loading"><i aria-hidden="true"></i><span id="sync-text">Loading</span></span>
     <button type="button" class="chip-button" id="presence-button" hidden></button>
     <button type="button" class="button" id="account-button" hidden>Sign in to edit</button>
@@ -104,8 +106,8 @@
         <svg id="map" role="group" aria-label="State 277 map. Each territory is one city."></svg>
         <div class="map-mode" id="map-mode" hidden></div>
         <div class="map-blocked" id="map-blocked" hidden>
-          <p>This plan is private to state 277.</p>
-          <button type="button" class="button primary" id="blocked-signin">Enter passcode</button>
+          <p id="blocked-text">Sign in to open the plan.</p>
+          <button type="button" class="button primary" id="blocked-signin">Sign in</button>
         </div>
       </div>
       <div class="corner-row">
@@ -116,6 +118,21 @@
           <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
         </div>
         <span class="corner right" id="corner-br"></span>
+      </div>
+      <!-- Who is who: every alliance's colour, tag and city count for the stage on screen. Always this tall. -->
+      <div class="legend" id="legend" role="group" aria-label="Alliances on the map"></div>
+      <!-- Always here and always this tall, whoever is looking: the map above it never moves. -->
+      <div class="stage-bar" id="stage-bar">
+        <div class="stage-row">
+          <span class="eyebrow" id="stage-label">Unlocked</span>
+          <div class="stage-chips" id="stage-chips" role="group" aria-labelledby="stage-label"></div>
+          <button type="button" class="stage-play" id="stage-play" aria-label="Play through the unlock stages" aria-pressed="false"><span aria-hidden="true"></span></button>
+        </div>
+        <div class="stage-row">
+          <button type="button" class="stage-step" id="target-prev" aria-label="Previous target">&lsaquo;</button>
+          <button type="button" class="stage-caption" id="stage-caption" aria-live="polite"></button>
+          <button type="button" class="stage-step" id="target-next" aria-label="Next target">&rsaquo;</button>
+        </div>
       </div>
     </div>
     <!-- Under the map, never above it: what it shows changes with the person and the plan. -->
@@ -133,8 +150,14 @@
         </div>
       </div>
       <p class="claim-count" id="claim-count" aria-live="polite"></p>
-      <button type="button" class="button primary" id="claim-done" hidden>Done</button>
     </section>
+    <!-- Start, then Save and Cancel. While choosing, this bar stays at the bottom of the screen for as long as the map is in view. -->
+    <div class="claim-actions" id="claim-actions" hidden>
+      <p class="claim-now" id="claim-now" hidden></p>
+      <button type="button" class="button primary big" id="claim-start">Choose cities</button>
+      <button type="button" class="button primary big" id="claim-save" hidden>Save</button>
+      <button type="button" class="button big" id="claim-done" hidden>Done</button>
+    </div>
     <ul class="map-key" id="map-key">
       <li><i class="key key-proposed"></i>Proposed</li>
       <li><i class="key key-confirmed"></i>Confirmed</li>
@@ -143,6 +166,9 @@
       <li><i class="key key-final"></i>Finalized</li>
       <li><i class="key key-hub"></i>Trade hub</li>
       <li><i class="key key-route"></i>Advance route</li>
+      <li><i class="key key-interim"></i>Held for now</li>
+      <li><i class="key key-sealed"></i>Still locked</li>
+      <li><svg class="key key-watch" viewBox="-9 -6 18 12" aria-hidden="true"><path d="M-8 0Q0 -7 8 0Q0 7 -8 0Z"/><circle r="3"/><circle r="1.2"/></svg>Someone has it open</li>
     </ul>
     <p class="map-help" id="map-help">Tap a territory to open its record. Pinch, or use the &minus; and + buttons under the map, to zoom.</p>
     <p class="map-help" id="hub-help" hidden></p>
@@ -166,13 +192,14 @@
             <p class="eyebrow" id="city-eyebrow">Selected territory</p>
             <h2><span id="city-name">A1</span> <span class="level-badge" id="city-level">Level 1</span></h2>
             <p class="stamp" id="city-stamp"></p>
+            <p class="stamp also" id="city-also"></p>
           </div>
           <button type="button" class="icon-button" id="close-editor" aria-label="Close">&times;</button>
         </div>
         <p class="form-hint" id="form-hint"></p>
         <fieldset id="city-fields">
           <div class="field">
-            <label for="city-planned">Planned alliance</label>
+            <label for="city-planned" id="city-planned-label">Planned alliance</label>
             <select id="city-planned"></select>
           </div>
           <div class="field-row">
@@ -230,6 +257,7 @@
             <p class="eyebrow">Trade hub</p>
             <h2><span id="hub-name">H1</span> <span class="level-badge" id="hub-level">Lv.3</span></h2>
             <p class="stamp" id="hub-stamp"></p>
+            <p class="stamp also" id="hub-also"></p>
           </div>
           <button type="button" class="icon-button" id="close-hub" aria-label="Close">&times;</button>
         </div>
@@ -304,20 +332,25 @@
   <form id="login-form" novalidate>
     <div class="dialog-head">
       <h2 id="login-title">Sign in</h2>
-      <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
+      <button type="button" class="icon-button" id="login-close" data-close aria-label="Close">&times;</button>
     </div>
-    <p class="dialog-lead" id="login-lead">Leaders sign in with the passcode shared by state leadership. Your name is shown next to your changes.</p>
+    <p class="dialog-lead" id="login-lead">Say who you are to open the plan.</p>
     <div class="field">
       <label for="login-name">Your in-game name</label>
       <input type="text" id="login-name" maxlength="24" autocomplete="nickname" required>
     </div>
     <div class="field" id="login-alliance-field">
       <label for="login-alliance">Your alliance</label>
-      <select id="login-alliance"></select>
+      <select id="login-alliance" required></select>
+    </div>
+    <div class="field" id="login-other-field" hidden>
+      <label for="login-other">Alliance name or tag</label>
+      <input type="text" id="login-other" maxlength="24" autocomplete="off" autocapitalize="characters">
     </div>
     <div class="field">
       <label for="login-code" id="login-code-label">Passcode</label>
-      <input type="password" id="login-code" maxlength="64" autocomplete="current-password" required>
+      <input type="password" id="login-code" maxlength="64" autocomplete="current-password" aria-describedby="login-code-hint">
+      <p class="field-hint" id="login-code-hint">Leaders and admins only. Leave it empty to watch.</p>
     </div>
     <p class="form-error" id="login-error" role="alert" hidden></p>
     <div class="form-actions">
@@ -334,6 +367,8 @@
   </div>
   <p class="dialog-lead" id="account-lead"></p>
   <div class="form-actions">
+    <button type="button" class="button primary" id="account-admin" hidden>Admin: passcodes and settings</button>
+    <button type="button" class="button primary" id="account-code" hidden>Enter a passcode</button>
     <button type="button" class="button ghost" id="sign-out">Sign out</button>
   </div>
 </dialog>
@@ -345,6 +380,101 @@
     <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
   </div>
   <ul class="people" id="presence-list"></ul>
+</dialog>
+
+<dialog id="targets-dialog" aria-labelledby="targets-title">
+  <div class="dialog-head">
+    <h2 id="targets-title">Targets</h2>
+    <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
+  </div>
+  <p class="dialog-lead" id="targets-lead"></p>
+  <p class="form-error" id="targets-over" hidden></p>
+  <ol class="targets" id="targets-list"></ol>
+</dialog>
+
+<!-- Guide: how the planner works. "Show me" outlines the real control on the page. -->
+<dialog id="guide-dialog" class="wide-dialog" aria-labelledby="guide-title">
+  <div class="dialog-head">
+    <h2 id="guide-title">Guide</h2>
+    <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
+  </div>
+  <p class="dialog-lead">How this planner works. Show me closes the guide and outlines the control on the page.</p>
+  <div class="guide-list">
+    <section class="guide-item">
+      <div>
+        <h3>The map</h3>
+        <p>Each territory is one city. The label is its level: L1 to L6, and CAP is the Capital. The colour is the alliance planned to take it. Tap a territory to open its record. Pinch, or use the minus, Fit and plus buttons under the map, to zoom.</p>
+      </div>
+      <button type="button" class="button ghost small guide-show" data-spot="map-key" aria-label="Show me: the map key">Show me</button>
+    </section>
+    <section class="guide-item">
+      <div>
+        <h3>Who is who</h3>
+        <p>Under each city's label is the tag of the alliance whose colour the territory has. The strip under the map lists every alliance with its colour, its power and how many cities it has at the stage on screen. Tap an alliance there to pick it out on the map, and tap it again to show everyone.</p>
+      </div>
+      <button type="button" class="button ghost small guide-show" data-spot="legend" aria-label="Show me: the alliance colours">Show me</button>
+    </section>
+    <section class="guide-item">
+      <div>
+        <h3>Unlock stages</h3>
+        <p>Cities open by level as the season goes on. The stage buttons under the map show the plan at each stage: All is the full plan, and L1 to L6 show who holds what while the higher levels are still locked. Locked levels are hatched. A dashed label means held for now.</p>
+      </div>
+      <button type="button" class="button ghost small guide-show" data-spot="stage-chips" aria-label="Show me: the stage buttons">Show me</button>
+    </section>
+    <section class="guide-item">
+      <div>
+        <h3>Step through the targets</h3>
+        <p>The line under the stage buttons counts what changes hands when that stage starts. The arrows step through the targets one at a time and outline each on the map. Tap the line for the whole list. The play button runs through every stage.</p>
+      </div>
+      <button type="button" class="button ghost small guide-show" data-spot="stage-caption" aria-label="Show me: the targets line">Show me</button>
+    </section>
+    <section class="guide-item">
+      <div>
+        <h3>Choose cities (leaders)</h3>
+        <p>Under the map your alliance is already filled in. Press Choose cities, tap each city your alliance takes (tap again to take it off), then press Save. Do it on All for the full plan, or on L1 to L6 for who holds a city from that stage. A city's own record works the same way: on L1 to L6 its alliance is saved for that stage only.</p>
+      </div>
+      <button type="button" class="button ghost small guide-show" data-spot="claim-start" data-fallback="claim" aria-label="Show me: where to choose cities">Show me</button>
+    </section>
+    <section class="guide-item">
+      <div>
+        <h3>City cap</h3>
+        <p>An alliance holds 6 cities. Alliance tech raises that to 7 or 8. Leaders set it with the 6, 7 and 8 buttons next to Choose cities. All and each of L1 to L6 keep their own cap, because tech grows over the season: press the stage first, then set its cap. Nobody can choose more cities than the cap. A red dot on a stage button means the alliance is over its cap at that stage.</p>
+      </div>
+      <button type="button" class="button ghost small guide-show" data-spot="cap-choice" aria-label="Show me: the city cap buttons">Show me</button>
+    </section>
+    <section class="guide-item">
+      <div>
+        <h3>Who is online</h3>
+        <p>The online button at the top lists who is here and what each person has open. A small eye on the map marks a territory someone else has open.</p>
+      </div>
+      <button type="button" class="button ghost small guide-show" data-spot="presence-button" aria-label="Show me: the online button">Show me</button>
+    </section>
+    <section class="guide-item">
+      <div>
+        <h3>Watching or leading</h3>
+        <p>With no passcode you are watching. Leaders get a passcode from state leadership: tap your name at the top, then Enter a passcode.</p>
+      </div>
+      <button type="button" class="button ghost small guide-show" data-spot="account-button" aria-label="Show me: your name at the top">Show me</button>
+    </section>
+  </div>
+</dialog>
+
+<!-- Who has signed in: admins only -->
+<dialog id="signins-dialog" class="wide-dialog" aria-labelledby="signins-title">
+  <div class="dialog-head">
+    <h2 id="signins-title">Sign-in log</h2>
+    <button type="button" class="icon-button" data-close aria-label="Close">&times;</button>
+  </div>
+  <p class="dialog-lead" id="signins-lead"></p>
+  <div class="signins-tools">
+    <label class="check">
+      <input type="checkbox" id="signins-visits" checked>
+      <span>Show return visits</span>
+    </label>
+    <button type="button" class="button ghost small" id="signins-refresh">Refresh</button>
+    <button type="button" class="button ghost small" id="signins-save">Save as a file</button>
+  </div>
+  <ul class="signins" id="signins-list"></ul>
 </dialog>
 
 <dialog id="status-dialog" aria-labelledby="status-title">
@@ -386,14 +516,15 @@
     <h3>Passcodes</h3>
     <p class="dialog-lead">Share the leader passcode only with people who may change the plan. Changing any passcode signs everyone out.</p>
     <div class="field">
-      <label for="admin-edit-code">Leader passcode (can edit)</label>
+      <label for="admin-edit-code">Leader passcode</label>
       <div class="input-row">
         <input type="text" id="admin-edit-code" maxlength="64" autocomplete="off" spellcheck="false">
         <button type="button" class="button ghost small" id="copy-edit-code">Copy</button>
       </div>
+      <p class="field-hint">Leaders type this when they sign in, to change the plan. To set your own, type it here (6 or more characters) and press Save passcodes.</p>
     </div>
     <div class="field">
-      <label for="admin-view-code">Viewing passcode (leave empty so anyone with the link can view)</label>
+      <label for="admin-view-code">Viewing passcode (empty: anyone who signs in can watch)</label>
       <input type="text" id="admin-view-code" maxlength="64" autocomplete="off" spellcheck="false">
     </div>
     <div class="field">
@@ -405,6 +536,14 @@
       <button type="button" class="button primary small" id="save-codes">Save passcodes</button>
       <button type="button" class="button ghost small" id="new-edit-code">Generate a new leader passcode</button>
       <button type="button" class="button ghost small" id="sign-out-all">Sign everyone out</button>
+    </div>
+  </section>
+
+  <section class="admin-block" id="admin-people" hidden>
+    <h3>Who has signed in</h3>
+    <p class="dialog-lead">Everyone gives a name and an alliance before the plan opens. Each sign-in, each wrong passcode and each return visit is kept in a log that only admins can open.</p>
+    <div class="form-actions">
+      <button type="button" class="button ghost small" id="open-signins">Open the sign-in log</button>
     </div>
   </section>
 
@@ -427,9 +566,20 @@
     </div>
   </section>
 
+  <section class="admin-block" id="admin-unlock">
+    <h3>Unlock schedule</h3>
+    <p class="dialog-lead">The game opens cities level by level. Note when each level opens in state 277, as the season screen shows it ("Current attackable cities"). If two levels open together, tick the lower one and they share a stage.</p>
+    <div class="unlock-rows" id="unlock-rows"></div>
+    <div class="form-actions">
+      <button type="button" class="button primary small" id="save-unlock">Save unlock schedule</button>
+      <button type="button" class="button danger small" id="clear-stages">Clear every stage plan</button>
+    </div>
+    <p class="panel-note">Clearing the stage plans takes off everything set for the earlier stages. The full plan stays as it is.</p>
+  </section>
+
   <section class="admin-block">
     <h3>Map</h3>
-    <p class="dialog-lead">The map starts with the three trade hubs seen in one in-game screenshot, at approximate positions. Choose Move, then Add hub for each hub the game shows, drag it into place and tap it to set its level. A city that sits in the wrong place for state 277 can be dragged the same way; territories redraw around it.</p>
+    <p class="dialog-lead">The map starts with the ten trade hubs read off in-game screenshots, so one can be a little out. Choose Move to drag a hub into place and tap it to set its level, or use Add hub for another. A city that sits in the wrong place for state 277 can be dragged the same way; territories redraw around it.</p>
     <div class="form-actions">
       <button type="button" class="button ghost small" id="toggle-move">Move cities and hubs on the map</button>
       <button type="button" class="button ghost small" id="reset-layout">Restore standard positions</button>

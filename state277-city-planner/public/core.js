@@ -61,15 +61,35 @@ export const CITY_BY_ID = lookup(CITIES);
 
 // State 277 roster. Power figures are from the in-game Alliance Power board and are editable.
 export const DEFAULT_ALLIANCES = [
-  { id: "sa01", tag: "SA01", name: "Strong Alliance", color: "#8fc1f2", power: 33428039443, corner: "br" },
-  { id: "embr", tag: "EMBR", name: "House Phoenix", color: "#d8412f", power: 32005321687, corner: "tl" },
-  { id: "stry", tag: "STRY", name: "SA Royal", color: "#2346c4", power: 31542725749, corner: "tr" },
-  { id: "nmvm", tag: "NMVM", name: "Nemovavadem", color: "#d3c7a0", power: 26643507355, corner: "bl" },
-  { id: "st3m", tag: "ST3M", name: "CELESTIAL FIRE", color: "#8e5bd8", power: 24779374622, corner: "" },
-  { id: "pyr0", tag: "PyR0", name: "BloodBound", color: "#cf3f97", power: 23372940125, corner: "" },
-  { id: "sa03", tag: "SA03", name: "Hunters of SVS", color: "#f08a24", power: 23113099687, corner: "" },
-  { id: "sdk1", tag: "SDK1", name: "Simons Army", color: "#2fa7a0", power: 17827768746, corner: "" },
+  { id: "sa01", tag: "SA01", name: "Strong Alliance", color: "#8fc1f2", power: 33438225762, corner: "br" },
+  { id: "embr", tag: "EMBR", name: "House Phoenix", color: "#d8412f", power: 32361451012, corner: "tl" },
+  { id: "stry", tag: "STRY", name: "SA Royal", color: "#2346c4", power: 32003978747, corner: "tr" },
+  { id: "nmvm", tag: "NMVM", name: "Nemovavadem", color: "#d3c7a0", power: 27388800897, corner: "bl" },
+  { id: "st3m", tag: "ST3M", name: "CELESTIAL FIRE", color: "#8e5bd8", power: 24899026953, corner: "" },
+  { id: "pyr0", tag: "PyR0", name: "BloodBound", color: "#cf3f97", power: 23785679240, corner: "" },
+  { id: "sa03", tag: "SA03", name: "Hunters of SVS", color: "#f08a24", power: 23700464882, corner: "" },
+  { id: "sdk1", tag: "SDK1", name: "Simons Army", color: "#2fa7a0", power: 18105681172, corner: "" },
 ];
+
+// The power the roster was first built in with, from an earlier reading of the Alliance Power board.
+const FIRST_POWER = { sa01: 33428039443, embr: 32005321687, stry: 31542725749, nmvm: 26643507355, st3m: 24779374622, pyr0: 23372940125, sa03: 23113099687, sdk1: 17827768746 };
+export const POWER_SEED = 2; // goes up whenever the power in DEFAULT_ALLIANCES is brought up to date
+
+/**
+ * Brings the power in a saved roster up to the board as DEFAULT_ALLIANCES has it, without
+ * undoing anything an admin typed: only a value still equal to the one first built in is
+ * replaced. Returns true if the plan changed.
+ */
+export function upgradePower(plan) {
+  let changed = false;
+  for (const a of plan.alliances || []) {
+    const now = DEFAULT_ALLIANCES.find((d) => d.id === a.id);
+    if (!now || a.power !== FIRST_POWER[a.id] || a.power === now.power) continue;
+    a.power = now.power;
+    changed = true;
+  }
+  return changed;
+}
 
 // How many cities one alliance can hold. Every alliance starts at 6 and alliance tech raises
 // it, to 8 at most. The Capital is won separately and does not use up a place.
@@ -80,6 +100,28 @@ export const CAPS = [6, 7, 8];
 export function capOf(alliance) {
   const n = Math.round(Number(alliance?.cap));
   return Number.isFinite(n) && n >= CAP_MIN && n <= CAP_MAX ? n : CAP_MIN;
+}
+
+/**
+ * The city cap at an unlock stage. Each stage is its own stretch of the season, with the
+ * alliance tech of that time, so it has its own cap: 6 until someone sets it, whatever the
+ * cap of the full plan is. Kept on the alliance as `caps`, e.g. { "2": 7 }, sparse.
+ */
+export function capAt(alliance, stage) {
+  if (!(stage >= 1 && stage < FULL_STAGE)) return capOf(alliance);
+  const n = Math.round(Number(alliance?.caps?.[stage]));
+  return Number.isFinite(n) && n >= CAP_MIN && n <= CAP_MAX ? n : CAP_MIN;
+}
+
+/** `caps` as it may be stored: stages 1 to 6, values above 6 only. Null when nothing is left. */
+function cleanCaps(caps) {
+  if (!caps || typeof caps !== "object" || Array.isArray(caps)) return null;
+  const out = {};
+  for (let stage = 1; stage < FULL_STAGE; stage++) {
+    const n = Math.round(Number(caps[stage]));
+    if (Number.isFinite(n) && n > CAP_MIN && n <= CAP_MAX) out[stage] = n;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 // Trade hubs. No public map shows where a state's hubs are, so the plan keeps its own list:
@@ -97,7 +139,7 @@ const SEED_HUBS = {
   H1: { level: 1, x: 73.1, y: 51.2 }, // east: between D3 and C6
   H2: { level: 1, x: 73.9, y: 68.6 }, // south-east: between C9 and B12
   H3: { level: 2, x: 61.5, y: 64.4 }, // south-east of the Capital: between F3 and C8
-  H4: { level: 3, x: 45.3, y: 59.6 }, // south of the Capital, beside E4
+  H4: { level: 3, x: 45.1, y: 56.7 }, // just under the Capital's lower-left side, on the corner where F2, D6 and E4 meet
   H5: { level: 2, x: 56.3, y: 46.2 }, // north-east of the Capital: between F1, E2 and F3
   H6: { level: 2, x: 35.2, y: 58.0 }, // west: between E3, F2, D6 and C7
   H7: { level: 1, x: 54.4, y: 30.0 }, // north: above D1, between B5 and C1
@@ -107,27 +149,48 @@ const SEED_HUBS = {
 };
 
 // Plans saved before all ten were known hold the first list: three hubs, marked approximate.
-export const HUB_SEED = 2; // goes up whenever SEED_HUBS changes
+// The second list had the level 3 hub too low, level with E4 and D6.
+export const HUB_SEED = 3; // goes up whenever SEED_HUBS changes
 const FIRST_SEED = { H1: [73.5, 51.6], H2: [74.1, 68.9], H3: [62.7, 64.2] };
 
 /**
- * Brings the hubs of a plan saved with the first list up to the current one, without undoing
- * anything an admin did: a hub they moved, re-levelled or removed stays as they left it, and
- * a hub they already added where a new one belongs is kept. Returns true if the plan changed.
+ * Brings the hubs of a saved plan up to the current list. `from` is the list the plan was saved
+ * with. Returns true if the plan changed.
+ *
+ * From the first list: nothing an admin did is undone. A hub they moved, re-levelled or removed
+ * stays as they left it, and a hub they already added where a new one belongs is kept.
+ *
+ * From the second list: the level 3 hub goes to its corrected place under the Capital, wherever
+ * it is now, because the plan's owner reported it as misplaced. What is planned for it stays.
+ * Nothing else is touched, so a hub an admin removed since is not brought back.
  */
-export function upgradeHubs(plan) {
+export function upgradeHubs(plan, from = 1) {
   let changed = false;
   plan.hubs ||= {};
-  for (const [id, seed] of Object.entries(SEED_HUBS)) {
-    const saved = plan.hubs[id];
-    const first = FIRST_SEED[id];
-    if (first) {
-      if (!saved || !saved.approx || saved.x !== first[0] || saved.y !== first[1]) continue;
-      const { approx, ...rest } = saved;
-      plan.hubs[id] = { ...rest, x: seed.x, y: seed.y, level: saved.level || seed.level };
-      changed = true;
-    } else if (!saved && !Object.values(plan.hubs).some((h) => Math.hypot(h.x - seed.x, h.y - seed.y) < 3)) {
-      plan.hubs[id] = { ...seed };
+  if (from < 2) {
+    for (const [id, seed] of Object.entries(SEED_HUBS)) {
+      const saved = plan.hubs[id];
+      const first = FIRST_SEED[id];
+      if (first) {
+        if (!saved || !saved.approx || saved.x !== first[0] || saved.y !== first[1]) continue;
+        const { approx, ...rest } = saved;
+        plan.hubs[id] = { ...rest, x: seed.x, y: seed.y, level: saved.level || seed.level };
+        changed = true;
+      } else if (!saved && !Object.values(plan.hubs).some((h) => Math.hypot(h.x - seed.x, h.y - seed.y) < 3)) {
+        plan.hubs[id] = { ...seed };
+        changed = true;
+      }
+    }
+  }
+  if (from < 3) {
+    const seed = SEED_HUBS.H4;
+    const threes = Object.keys(plan.hubs).filter((id) => plan.hubs[id].level === 3);
+    // H4 if it is still the level 3 hub; otherwise the only level 3 hub on the map, if there is just one.
+    const id = plan.hubs.H4?.level === 3 ? "H4" : threes.length === 1 ? threes[0] : "";
+    const hub = id && plan.hubs[id];
+    if (hub && (hub.x !== seed.x || hub.y !== seed.y)) {
+      const { approx, ...rest } = hub;
+      plan.hubs[id] = { ...rest, x: seed.x, y: seed.y };
       changed = true;
     }
   }
@@ -228,9 +291,125 @@ export function citiesOf(plan, allianceId) {
 
 const fullMessage = (a, have) => `${a.tag} already has ${have} of ${capOf(a)} cities. Take one off first, or raise its city cap.`;
 
+// ------------------------------------------------------------ unlock stages
+//
+// The game opens cities by level as a season goes on, so an alliance holds lower cities for a
+// while and trades up when the next level opens. A stage is named by the highest city level
+// that is open: 1 to 6, and 7 once the Capital is open too. Stage 7 is the full plan, the
+// `planned` field of every city. An earlier stage shows the full plan's cities that are open
+// by then, changed by what was set for that stage or an earlier one: `stages` on a city's
+// record, { "3": "stry", "5": "" }, reads "STRY holds it from the Level 3 unlock, nobody from
+// the Level 5 unlock". A setting lasts through the later stages until another one replaces
+// it; the full plan always has the last word.
+
+export const FULL_STAGE = 7;
+export const STAGES = [1, 2, 3, 4, 5, 6, 7];
+
+/** The stages in use. Levels that open together share one: the admin switches the lower one off. */
+export function stagesOf(plan) {
+  return STAGES.filter((s) => s === FULL_STAGE || !plan.meta.unlock?.[s]?.off);
+}
+
+/** "Level 1", "Levels 1 to 3", "Everything": what is open at a stage. */
+export const stageOpen = (s) => (s >= FULL_STAGE ? "Everything" : s === 1 ? "Level 1" : `Levels 1 to ${s}`);
+/** "the Level 3 unlock": the moment a stage starts. */
+export const stageUnlock = (s) => (s >= FULL_STAGE ? "the Capital unlock" : `the Level ${s} unlock`);
+
+/** Who holds a city at a stage: an alliance id, or "" for nobody (or still locked). */
+export function holderAt(plan, id, stage) {
+  const record = plan.cities[id];
+  if (stage >= FULL_STAGE) return record?.planned || "";
+  const level = CITY_BY_ID[id].level;
+  if (level > stage) return "";
+  const set = record?.stages;
+  if (set) {
+    for (let s = stage; s >= level; s--) {
+      if (typeof set[s] !== "string" || plan.meta.unlock?.[s]?.off) continue;
+      return set[s] && allianceOf(plan, set[s]) ? set[s] : "";
+    }
+  }
+  return record?.planned || "";
+}
+
+/** How many cities an alliance holds at a stage, the Capital aside. */
+export function citiesAt(plan, allianceId, stage) {
+  let n = 0;
+  for (const city of CITIES) if (city.level !== 7 && holderAt(plan, city.id, stage) === allianceId) n += 1;
+  return n;
+}
+
+/**
+ * The plan as it stands at a stage, in the shape of a plan: `planned` is who holds each city
+ * then. A city whose level is still locked is `sealed`; one held by someone other than the
+ * full plan's alliance is `interim`. Stage 7 is the plan itself.
+ */
+export function planAt(plan, stage) {
+  if (stage >= FULL_STAGE) return plan;
+  const cities = {};
+  for (const city of CITIES) {
+    const record = cityOf(plan, city.id);
+    const holder = holderAt(plan, city.id, stage);
+    if (city.level > stage) cities[city.id] = { ...record, planned: "", status: "Unassigned", priority: "normal", sealed: true };
+    else if (holder === record.planned) cities[city.id] = record;
+    else cities[city.id] = { ...record, planned: holder, status: holder ? "Proposed" : "Unassigned", priority: "normal", interim: true };
+  }
+  return { ...plan, cities };
+}
+
+/**
+ * What changes hands when a stage starts: every city whose holder differs from the stage
+ * before. Returns [{ id, level, from, to }] with alliance ids, highest level first.
+ */
+export function stageTargets(plan, stage) {
+  const list = stagesOf(plan);
+  const before = list[list.indexOf(stage) - 1] || 0;
+  const out = [];
+  for (const city of CITIES) {
+    const from = before ? holderAt(plan, city.id, before) : "";
+    const to = holderAt(plan, city.id, stage);
+    if (from !== to) out.push({ id: city.id, level: city.level, from, to });
+  }
+  return out.sort((a, b) => b.level - a.level || a.id.localeCompare(b.id, "en", { numeric: true }));
+}
+
+/** The alliances that hold more than their city cap at a stage: [{ id, have, cap }]. */
+export function overCapAt(plan, stage) {
+  const out = [];
+  for (const a of plan.alliances) {
+    const have = citiesAt(plan, a.id, stage);
+    if (have > capAt(a, stage)) out.push({ id: a.id, have, cap: capAt(a, stage) });
+  }
+  return out;
+}
+
+/** The admin's notes on when each level opens: { "3": { when: "Day 11", off: true } }, kept sparse. */
+function cleanUnlock(raw) {
+  const out = {};
+  if (!isRecord(raw)) return out;
+  for (const s of STAGES) {
+    const row = isRecord(raw[s]) ? raw[s] : {};
+    const when = oneLine(row.when, 24);
+    const off = s !== FULL_STAGE && !!row.off;
+    if (when || off) out[s] = { ...(when ? { when } : {}), ...(off ? { off: true } : {}) };
+  }
+  return out;
+}
+
+/** A city's stage settings from a file: only real stages the city is open at, only roster alliances. */
+function cleanStages(raw, level, ids) {
+  const out = {};
+  if (!isRecord(raw)) return out;
+  for (const s of STAGES) {
+    if (s >= FULL_STAGE || s < level || typeof raw[s] !== "string") continue;
+    const v = raw[s].toLowerCase();
+    if (!v || ids.has(v)) out[s] = v;
+  }
+  return out;
+}
+
 export function isEmptyCity(c) {
   const e = emptyCity();
-  return Object.keys(e).every((k) => c[k] === e[k]);
+  return Object.keys(e).every((k) => c[k] === e[k]) && !Object.keys(c.stages || {}).length;
 }
 
 // ---------------------------------------------------------------- sanitising
@@ -293,6 +472,8 @@ function cleanAlliance(a, errors) {
   const corner = typeof a.corner === "string" && Object.hasOwn(CORNERS, a.corner) ? a.corner : "";
   const out = { id: a.id, tag, name, color: String(a.color).toLowerCase(), power, corner };
   if (isNumber(a.cap)) out.cap = capOf(a); // left out when the caller is not changing it
+  const caps = cleanCaps(a.caps); // the same for the caps of the unlock stages
+  if (caps) out.caps = caps;
   return out;
 }
 
@@ -345,6 +526,33 @@ export function checkOp(op, plan, role) {
       }
       return { op: { t: "cities", patches, label: oneLine(op.label, 80) || "Updated several cities" } };
     }
+    case "stage": {
+      if (!isCity(op.id)) return { error: "Unknown city." };
+      const s = Math.round(Number(op.s));
+      if (!isNumber(op.s) || s < 1 || s >= FULL_STAGE) return { error: "Unknown unlock stage." };
+      if (plan.meta.unlock?.[s]?.off) return { error: "That unlock stage is switched off." };
+      const city = CITY_BY_ID[op.id];
+      if (city.level > s) return { error: `${op.id} is ${city.level === 7 ? "the Capital" : `a Level ${city.level} city`}: still locked at ${stageUnlock(s)}.` };
+      if (plan.meta.locked && !admin) return { error: "The plan is locked. Ask an admin to unlock it." };
+      if (cityOf(plan, op.id).locked && !admin) return { error: `${op.id} is finalized. Only an admin can change it.` };
+      const holder = op.holder ?? "";
+      if (typeof holder !== "string" || (holder && !allianceOf(plan, holder))) return { error: "That alliance is no longer on the roster." };
+      if (holder === holderAt(plan, op.id, s)) return { error: "Nothing to change.", noop: true };
+      if (holder) {
+        const a = allianceOf(plan, holder);
+        const have = citiesAt(plan, a.id, s);
+        if (have >= capAt(a, s)) return { error: `${a.tag} already holds ${have} of ${capAt(a, s)} cities at ${stageUnlock(s)}. Take one off there first, or raise its city cap for that stage.` };
+      }
+      return { op: { t: "stage", s, id: op.id, holder } };
+    }
+    case "stageClear": {
+      if (!admin) return adminOnly();
+      const s = Math.round(Number(op.s));
+      if (!isNumber(op.s) || s < 0 || s >= FULL_STAGE) return { error: "Unknown unlock stage." };
+      const any = Object.values(plan.cities).some((c) => (s ? typeof c.stages?.[s] === "string" : Object.keys(c.stages || {}).length));
+      if (!any) return { error: "Nothing is set there." };
+      return { op: { t: "stageClear", s } };
+    }
     case "alliance": {
       if (!admin) return adminOnly();
       const a = cleanAlliance(op.a, errors);
@@ -368,6 +576,21 @@ export function checkOp(op, plan, role) {
       const have = citiesOf(plan, a.id);
       if (cap < have && cap < capOf(a)) return { error: `${a.tag} has ${have} cities planned. Take some off before lowering its cap to ${cap}.` };
       return { op: { t: "cap", id: op.id, cap } };
+    }
+    case "stageCap": {
+      // The cap of one unlock stage. The full plan's cap is the "cap" operation above.
+      const a = typeof op.id === "string" ? allianceOf(plan, op.id) : null;
+      if (!a) return { error: "That alliance is no longer on the roster." };
+      const s = Math.round(Number(op.s));
+      if (!isNumber(op.s) || s < 1 || s >= FULL_STAGE) return { error: "Unknown unlock stage." };
+      if (plan.meta.unlock?.[s]?.off) return { error: "That unlock stage is switched off." };
+      if (plan.meta.locked && !admin) return { error: "The plan is locked. Ask an admin to unlock it." };
+      const cap = Math.round(Number(op.cap));
+      if (!isNumber(op.cap) || cap < CAP_MIN || cap > CAP_MAX) return { error: `A city cap is ${CAP_MIN} to ${CAP_MAX}.` };
+      if (cap === capAt(a, s)) return { error: "Nothing to change.", noop: true };
+      const have = citiesAt(plan, a.id, s);
+      if (cap < have && cap < capAt(a, s)) return { error: `${a.tag} holds ${have} cities at ${stageUnlock(s)}. Take some off there before lowering its cap to ${cap}.` };
+      return { op: { t: "stageCap", id: op.id, s, cap } };
     }
     case "move": {
       if (!admin) return adminOnly();
@@ -425,6 +648,7 @@ export function checkOp(op, plan, role) {
       if ("title" in p) patch.title = oneLine(p.title, 60) || defaultMeta().title;
       if ("locked" in p) patch.locked = !!p.locked;
       if ("note" in p) patch.note = clean(p.note, 300).trim();
+      if ("unlock" in p) patch.unlock = cleanUnlock(p.unlock);
       if (!Object.keys(patch).length) return { error: "Nothing to save." };
       return { op: { t: "meta", patch } };
     }
@@ -448,6 +672,12 @@ export function checkOp(op, plan, role) {
   }
 }
 
+/** A city's stage settings with one alliance taken out, or null if it was not in them. */
+export function withoutAlliance(stages, allianceId) {
+  if (!stages || !Object.values(stages).includes(allianceId)) return null;
+  return Object.fromEntries(Object.entries(stages).filter(([, v]) => v !== allianceId));
+}
+
 /** Applies a checked operation in place. `stamp` = { by, at } is recorded on changed cities. */
 export function applyOp(plan, op, stamp = {}) {
   const touch = (id, patch) => {
@@ -464,13 +694,35 @@ export function applyOp(plan, op, stamp = {}) {
     case "cities":
       for (const [id, patch] of Object.entries(op.patches)) touch(id, patch);
       break;
+    case "stage": {
+      const record = cityOf(plan, op.id);
+      const stages = { ...(record.stages || {}) };
+      delete stages[op.s];
+      // Only a setting that differs from what the stage would show anyway is worth keeping.
+      const without = holderAt({ ...plan, cities: { ...plan.cities, [op.id]: { ...record, stages } } }, op.id, op.s);
+      if (op.holder !== without) stages[op.s] = op.holder;
+      touch(op.id, { stages });
+      if (!Object.keys(stages).length) delete plan.cities[op.id].stages;
+      break;
+    }
+    case "stageClear":
+      for (const [id, c] of Object.entries(plan.cities)) {
+        if (!c.stages) continue;
+        const stages = { ...c.stages };
+        if (op.s) delete stages[op.s];
+        const next = { ...c, stages };
+        if (!op.s || !Object.keys(stages).length) delete next.stages;
+        plan.cities[id] = next;
+      }
+      break;
     case "alliance": {
       const i = plan.alliances.findIndex((a) => a.id === op.a.id);
       if (op.a.corner) {
         for (const other of plan.alliances) if (other.id !== op.a.id && other.corner === op.a.corner) other.corner = "";
       }
       // Editing the roster row does not touch the city cap, which is set on its own.
-      const kept = i >= 0 && !("cap" in op.a) && "cap" in plan.alliances[i] ? { cap: plan.alliances[i].cap } : {};
+      const kept = {};
+      if (i >= 0) for (const key of ["cap", "caps"]) if (!(key in op.a) && key in plan.alliances[i]) kept[key] = plan.alliances[i][key];
       if (i >= 0) plan.alliances[i] = { ...op.a, ...kept };
       else plan.alliances.push({ ...op.a });
       break;
@@ -480,12 +732,24 @@ export function applyOp(plan, op, stamp = {}) {
       if (a) a.cap = op.cap;
       break;
     }
+    case "stageCap": {
+      const a = allianceOf(plan, op.id);
+      if (!a) break;
+      const caps = cleanCaps({ ...(a.caps || {}), [op.s]: op.cap });
+      if (caps) a.caps = caps;
+      else delete a.caps;
+      break;
+    }
     case "allianceRemove":
       plan.alliances = plan.alliances.filter((a) => a.id !== op.id);
       for (const [id, c] of Object.entries(plan.cities)) {
         const patch = {};
         for (const key of ["owner", "planned", "backup"]) if (c[key] === op.id) patch[key] = "";
-        if (Object.keys(patch).length) plan.cities[id] = { ...c, ...patch };
+        const stages = withoutAlliance(c.stages, op.id);
+        if (stages) patch.stages = stages;
+        if (!Object.keys(patch).length) continue;
+        plan.cities[id] = { ...c, ...patch };
+        if (stages && !Object.keys(stages).length) delete plan.cities[id].stages;
       }
       for (const [id, h] of Object.entries(plan.hubs || {})) {
         if (h.holder === op.id) plan.hubs[id] = { ...h, holder: "" };
@@ -563,12 +827,18 @@ export function describeOp(plan, op) {
     }
     case "cities":
       return `${op.label} (${Object.keys(op.patches).length} cities)`;
+    case "stage":
+      return `${op.id}: ${op.holder ? `${tag(op.holder)} holds it` : "nobody holds it"} from ${stageUnlock(op.s)}`;
+    case "stageClear":
+      return op.s ? `Cleared what was set for ${stageUnlock(op.s)}` : "Cleared every unlock stage";
     case "alliance":
       return allianceOf(plan, op.a.id) ? `Updated alliance ${op.a.tag}` : `Added alliance ${op.a.tag}`;
     case "allianceRemove":
       return `Removed alliance ${tag(op.id)}`;
     case "cap":
       return `${tag(op.id)}: city cap set to ${op.cap}`;
+    case "stageCap":
+      return `${tag(op.id)}: city cap at ${stageUnlock(op.s)} set to ${op.cap}`;
     case "move":
       return `Moved ${op.id} on the map`;
     case "moveReset":
@@ -591,6 +861,7 @@ export function describeOp(plan, op) {
       return `Removed trade hub ${op.id}`;
     case "meta":
       if ("locked" in op.patch && op.patch.locked !== plan.meta.locked) return op.patch.locked ? "Locked the plan" : "Unlocked the plan";
+      if ("unlock" in op.patch && JSON.stringify(op.patch.unlock) !== JSON.stringify(plan.meta.unlock || {})) return "Updated the unlock schedule";
       return "Updated the plan title or notice";
     case "reset":
       return "Cleared every city assignment";
@@ -665,6 +936,8 @@ export function normalizeImport(raw) {
       [],
     );
     const record = { ...emptyCity(), ...patch };
+    const stages = cleanStages(c.stages, CITY_BY_ID[id].level, seen);
+    if (Object.keys(stages).length) record.stages = stages;
     if (!isEmptyCity(record)) cities[id] = record;
   }
   const layout = {};
@@ -689,22 +962,27 @@ export function normalizeImport(raw) {
   if (isRecord(raw.meta)) {
     if (raw.meta.title) meta.title = oneLine(raw.meta.title, 60);
     if (raw.meta.note) meta.note = clean(raw.meta.note, 300).trim();
+    const unlock = cleanUnlock(raw.meta.unlock);
+    if (Object.keys(unlock).length) meta.unlock = unlock;
   }
   return { meta, alliances, cities, layout, hubs };
 }
 
 // --------------------------------------------------------------------- stats
 
-export function planStats(plan) {
+/** `stage` is the unlock stage `plan` shows (see planAt), so each alliance gets that stage's cap. */
+export function planStats(plan, stage = FULL_STAGE) {
   let assigned = 0;
   let contested = 0;
   let finalized = 0;
   // total counts the Capital; cities does not, and is what the city cap is measured against.
-  const perAlliance = Object.fromEntries(plan.alliances.map((a) => [a.id, { total: 0, cities: 0, cap: capOf(a), levels: {} }]));
+  const perAlliance = Object.fromEntries(plan.alliances.map((a) => [a.id, { total: 0, cities: 0, cap: capAt(a, stage), levels: {} }]));
   let openCities = 0;
+  let sealed = 0;
   for (const city of CITIES) {
     const c = cityOf(plan, city.id);
-    if (c.planned) {
+    if (c.sealed) sealed += 1; // a stage's view of the plan: this level has not opened yet
+    else if (c.planned) {
       assigned += 1;
       const row = perAlliance[c.planned];
       if (row) {
@@ -721,7 +999,8 @@ export function planStats(plan) {
     capital: 1,
     alliances: plan.alliances.length,
     assigned,
-    unassigned: CITIES.length - assigned,
+    unassigned: CITIES.length - assigned - sealed,
+    sealed,
     openCities,
     contested,
     finalized,
@@ -837,7 +1116,7 @@ export function tradeRoutes(plan) {
 export function formatPower(n) {
   const v = Number(n) || 0;
   if (!v) return "";
-  if (v >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
+  if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`; // two places: the top alliances are a few hundredths apart
   if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
   return v.toLocaleString("en-US");
 }

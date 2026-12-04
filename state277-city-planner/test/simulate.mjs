@@ -1,4 +1,4 @@
-// Multi-user soak test. Simulated people (an admin, alliance leaders, guests) use the
+// Multi-user soak test. Simulated people (an admin, alliance leaders, people watching) use the
 // planner at the same time on phones and desktops, at human pace: they tap territories,
 // type notes, pinch to zoom, lose signal, sign in and out, while the admin locks the plan,
 // edits the roster, moves cities and changes passcodes under them. A fuzzer throws broken
@@ -15,7 +15,7 @@
 import { writeFileSync, appendFileSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { OUT, loadPlaywright, startServer, openPage, snapshot, serverState, waitConverged, api, sleep, pinch, tappable, rng, args } from "./lib.mjs";
-import { CITIES, HUB_IDS, STATUSES, PRIORITIES, CITY_BY_ID, HUB_BY_ID, planStats, cityOf, hubsOf } from "../public/core.js";
+import { CITIES, HUB_IDS, STATUSES, PRIORITIES, CITY_BY_ID, HUB_BY_ID, planStats, cityOf, hubsOf, planAt, holderAt, stagesOf, stageTargets, FULL_STAGE } from "../public/core.js";
 
 const { chromium, devices } = loadPlaywright();
 const opt = args({ minutes: 3, users: 8, listeners: 12, seed: 0, speed: 1, check: 25, port: 8801, headed: false });
@@ -46,7 +46,19 @@ function note(who, action, outcome, ms) {
   appendFileSync(timelineFile, `${JSON.stringify({ t: elapsed(), who, action, outcome, ms })}\n`);
 }
 
+// Checks that are about signing in itself: a closed plan never explains these away.
+const ABOUT_SIGN_IN = new Set(["session", "passcode", "private plan", "sign out", "sign-in log", "checkpoint", "wrong passcode", "reload"]);
+
 async function anomaly(p, action, message) {
+  // A new passcode closes the plan on every screen but the admin's, at once. Whatever someone
+  // was in the middle of then did not happen, the same as when a tap lands on the sign-in dialog.
+  if (p?.page && p.doing && !ABOUT_SIGN_IN.has(action) && board.epoch !== p.epochAtStart) {
+    const shut = await p.page.evaluate(() => !!window.__planner.store.access.blocked).catch(() => false);
+    if (shut) {
+      appendFileSync(timelineFile, `${JSON.stringify({ t: elapsed(), who: p.name, action, outcome: `not counted, the plan closed mid-action: ${String(message).slice(0, 200)}` })}\n`);
+      return;
+    }
+  }
   const n = anomalies.length + 1;
   const entry = { n, at: elapsed(), who: p?.name || "server", device: p?.device || "", action, message: String(message).split("\n")[0].slice(0, 400) };
   anomalies.push(entry);
@@ -78,14 +90,14 @@ const gate = {
 // ------------------------------------------------------------- the cast
 
 const CAST = [
-  { name: "Nemo", kind: "admin", device: "desktop", viewport: { width: 1440, height: 900 } },
+  { name: "Nemo", kind: "admin", alliance: "stry", device: "desktop", viewport: { width: 1440, height: 900 } },
   { name: "Kira", kind: "leader", alliance: "embr", device: "phone", profile: "iPhone 13" },
   { name: "Dax", kind: "leader", alliance: "stry", device: "desktop", viewport: { width: 1280, height: 800 } },
-  { name: "Juno", kind: "guest", device: "phone", profile: "iPhone SE" },
+  { name: "Juno", kind: "guest", alliance: "sa03", device: "phone", profile: "iPhone SE" },
   { name: "Mako", kind: "leader", alliance: "nmvm", device: "phone", profile: "Pixel 7" },
   { name: "Vex", kind: "leader", alliance: "sa01", device: "desktop", viewport: { width: 1024, height: 768 } },
-  { name: "Bo", kind: "guest", device: "phone", profile: "Galaxy S9+" },
-  { name: "Ash", kind: "guest", device: "desktop", viewport: { width: 1366, height: 768 } },
+  { name: "Bo", kind: "guest", other: "WOLF", device: "phone", profile: "Galaxy S9+" },
+  { name: "Ash", kind: "guest", other: "Ash and Friends", device: "desktop", viewport: { width: 1366, height: 768 } },
   { name: "Tess", kind: "leader", alliance: "st3m", device: "tablet", profile: "iPad Mini" },
   { name: "Rook", kind: "leader", alliance: "pyr0", device: "phone", profile: "iPhone 13 Pro Max" },
 ];
@@ -191,11 +203,16 @@ const state = (p) =>
     const { store, ui } = window.__planner;
     return {
       role: store.session.role,
+      name: store.session.name,
       status: store.status.state,
       blocked: !!store.access.blocked,
+      viewLocked: !!store.access.viewLocked,
       locked: !!store.plan.meta.locked,
       selected: ui.selected,
       paint: ui.paint,
+      picks: Object.keys(window.__planner.picks()).length,
+      stage: ui.stage,
+      playing: ui.playing,
       move: ui.moveMode,
       viewW: ui.view.w,
       dialogs: [...document.querySelectorAll("dialog[open]")].map((d) => d.id),
@@ -340,9 +357,13 @@ const KNOWN = [
   [/Sign in with a leader passcode|signed out|Only an admin/i, "refused: signed out meanwhile"],
   [/was removed from the map|no longer on the map|hub is already gone/i, "the hub was taken off the map"],
   [/no longer on the roster|already gone/i, "refused: alliance was removed"],
-  [/^Signed in as|^Signed out/, "session message"],
+  [/^Signed in|^Signed out/, "session message"],
   [/^Nothing to save/, "nothing to save"],
-  [/already has \d+ of \d+ cities|more than its city cap|before lowering its cap/i, "refused: city cap"],
+  [/already has \d+ of \d+ cities|already holds \d+ of \d+ cities|more than its city cap|before lowering its cap/i, "refused: city cap"],
+  [/still locked at/i, "refused: level still locked"],
+  [/unlock stage (is|was) switched off/i, "refused: stage switched off"],
+  [/^Nothing to change/, "nothing to change"],
+  [/Save or cancel the cities you picked first/, "refused: picks not saved"],
   [/can now hold \d+ cities/, "city cap saved"],
 ];
 function classify(toast) {
@@ -432,6 +453,9 @@ const cityForm = (p) =>
     const { store, ui } = window.__planner;
     const v = (id) => document.getElementById(id).value;
     const record = { owner: "", planned: "", backup: "", status: "Unassigned", priority: "normal", date: "", notes: "", coords: "", locked: false, ...(store.plan.cities[ui.selected] || {}) };
+    // At an unlock stage the alliance field is who holds the city at that stage; the rest is the full plan.
+    const staged = ui.stage < 7;
+    if (staged && !document.getElementById("city-form").hidden) record.planned = window.__planner.savedBy(ui.selected);
     const shown = { owner: v("city-owner"), planned: v("city-planned"), backup: v("city-backup"), status: v("city-status"), priority: v("city-priority"), date: v("city-date"), notes: v("city-notes"), coords: v("city-coords"), locked: document.getElementById("city-locked").checked };
     // Fields this person has not edited always show the plan, even while they are editing others.
     const differs = Object.keys(shown).filter((k) => !(ui.cityDirty && ui.cityTouched[k]) && shown[k] !== record[k]);
@@ -445,6 +469,10 @@ const cityForm = (p) =>
       actions: !document.getElementById("city-actions").hidden && !document.getElementById("save-city").disabled,
       differs,
       shown,
+      stage: ui.stage,
+      // A level still locked at the stage on screen has no holder there to choose.
+      sealed: document.getElementById("city-planned").disabled && !document.getElementById("city-fields").disabled,
+      label: document.getElementById("city-planned-label").textContent,
     };
   });
 
@@ -455,45 +483,62 @@ async function settle(p) {
     await p.ctx.setOffline(false);
     p.offline = false;
   }
+  // The sign-in dialog of a closed plan cannot be put away, and is not meant to be.
+  const open = (s) => s.dialogs.filter((d) => !(d === "login-dialog" && s.blocked));
   for (let i = 0; i < 4; i++) {
-    const s = await state(p);
-    if (!s.dialogs.length) break;
+    if (!open(await state(p)).length) break;
     await p.page.keyboard.press("Escape");
     await sleep(150);
   }
   const s = await state(p);
-  if (s.dialogs.length) throw new Error(`could not close ${s.dialogs.join(", ")}`);
+  if (open(s).length) throw new Error(`could not close ${open(s).join(", ")}`);
+  if (s.blocked) return; // nothing else is on screen until this person has signed in
   if (s.move) await press(p, "#move-done", { what: "Done (move mode)" });
+  if (s.playing) await press(p, "#stage-play", { what: "Stop (the stages were playing)" });
   if (s.paint) {
     if (p.narrow && s.selected) await closeEditor(p);
-    await choose(p, "#paint", ""); // already off if a lock or a sign-out got there first
+    // Done, or Cancel if picks are waiting. Already off if a lock or a sign-out got there first.
+    if (await p.page.locator("#claim-done").isVisible().catch(() => false)) await press(p, "#claim-done", { what: "Done" }).catch(() => {});
+    if ((await state(p)).paint) await choose(p, "#paint", "");
   }
 }
 
+/**
+ * Signs in through the dialog. A closed plan shows it without being asked; someone watching
+ * opens it from their account to add a passcode. No passcode means watching.
+ */
 async function signIn(p, code, want) {
   p.epochSeen = board.epoch;
-  const s = await state(p);
+  let s = await state(p);
   if (!s.dialogs.includes("login-dialog")) {
-    if (p.narrow && s.selected) await closeEditor(p);
-    if (s.blocked) await press(p, "#blocked-signin", { what: "Enter passcode" });
+    if (s.blocked) await p.page.waitForSelector("#login-dialog[open]", { timeout: 6000 });
     else {
+      if (p.narrow && s.selected) await closeEditor(p);
       await p.page.evaluate(() => window.scrollTo(0, 0));
-      await press(p, "#account-button", { what: "the sign-in button" });
+      await press(p, "#account-button", { what: "the account button" });
+      if (s.name) await press(p, "#account-code", { what: "Enter a passcode" });
+      await p.page.waitForSelector("#login-dialog[open]", { timeout: 4000 });
     }
-    await p.page.waitForSelector("#login-dialog[open]", { timeout: 4000 });
+    s = await state(p);
   }
+  if (!code && !s.blocked) throw new Error("asked to sign in without a passcode on a plan that is already open");
   await typeInto(p, "#login-name", p.name);
-  if (p.alliance) await choose(p, "#login-alliance", p.alliance);
-  await typeInto(p, "#login-code", code);
+  // The alliance this person plays for, unless the admin has taken it off the roster meanwhile.
+  const listed = p.alliance && (await p.page.evaluate((id) => [...document.getElementById("login-alliance").options].some((o) => o.value === id), p.alliance));
+  await choose(p, "#login-alliance", listed ? p.alliance : "__other");
+  if (!listed) await typeInto(p, "#login-other", p.other || p.alliance.toUpperCase());
+  if (code) await typeInto(p, "#login-code", code);
+  else await p.page.fill("#login-code", "");
   await press(p, "#login-submit", { what: "Sign in" });
   const result = await p.page
     .waitForFunction(
-      (w) => {
+      ([w, name]) => {
+        const { store } = window.__planner;
         const err = document.getElementById("login-error");
-        if (window.__planner.store.session.role === w) return "ok";
+        if (store.session.name === name && store.session.role === w && !store.access.blocked) return "ok";
         return err.hidden ? false : `error: ${err.textContent}`;
       },
-      want,
+      [want, p.name],
       { timeout: 9000 },
     )
     .then((h) => h.jsonValue())
@@ -502,26 +547,40 @@ async function signIn(p, code, want) {
     await p.page.waitForSelector("#login-dialog", { state: "hidden", timeout: 4000 });
     return "signed in";
   }
-  await p.page.keyboard.press("Escape");
+  if (!(await state(p)).blocked) await p.page.keyboard.press("Escape");
   if (/not right/.test(result)) {
     board.wrong.push(Date.now());
     // Fine if leadership changed the passcode while this person was typing the old one.
-    if (code !== (want === "viewer" ? board.viewCode : want === "admin" ? board.adminCode : board.editCode)) return "refused: passcode had just changed";
+    // They are still signed out for that reason, so the next look at who they are must not call it a surprise.
+    if (code !== (want === "viewer" ? board.viewCode : want === "admin" ? board.adminCode : board.editCode)) {
+      p.epochSeen = -1;
+      return "refused: passcode had just changed";
+    }
+  }
+  // The admin made the plan private, or opened it again, while this person was typing.
+  if (/private|Enter the passcode/.test(result) && want === "guest") {
+    p.epochSeen = -1;
+    return "refused: the plan had just gone private";
   }
   throw new Error(`could not sign in as ${want}: ${result}`);
 }
 
-/** Leaders and the admin sign back in when they find themselves signed out; guests deal with a locked plan. */
+/** Everyone signs in before they see the plan, and again whenever they find themselves signed out. */
 async function identity(p) {
   const s = await state(p);
   if (p.kind === "guest") {
-    if (!s.blocked) return "";
+    if (s.name && !s.blocked) return "";
+    if (s.name && s.role !== "guest" && p.epochSeen === board.epoch && !p.signedOutOnPurpose) {
+      await anomaly(p, "session", `the plan closed on someone signed in as ${s.role} although no passcode changed`);
+    }
+    p.signedOutOnPurpose = false;
+    if (!s.viewLocked) return signIn(p, "", "guest");
     if (board.viewCode && p.r.chance(0.6)) return signIn(p, board.viewCode, "viewer");
     await think(p, 900, 2200);
     return "waiting outside a private plan";
   }
   const want = p.kind === "admin" ? "admin" : "editor";
-  if (s.role === want) return "";
+  if (s.role === want && s.name && !s.blocked) return "";
   if (p.epochSeen === board.epoch && p.signedInOnce && !p.signedOutOnPurpose) {
     await anomaly(p, "session", `was signed out although no passcode changed (role is now ${s.role})`);
   }
@@ -565,6 +624,8 @@ async function editCity(p) {
     await closeEditor(p);
     return /locked/.test(form.hint) ? "read-only: plan locked" : /Finalized/.test(form.hint) ? "read-only: finalized" : "read-only";
   }
+  const wantLabel = form.stage < FULL_STAGE ? `Planned alliance · L${form.stage}` : "Planned alliance";
+  if (form.label !== wantLabel) await anomaly(p, "edit city", `${id}: the alliance field is labelled "${form.label}" at stage ${form.stage}`);
   const plan = await planOf(p);
   const ids = plan.alliances.map((a) => a.id);
   const mine = ids.includes(p.alliance) ? p.alliance : p.r.pick(ids);
@@ -577,6 +638,7 @@ async function editCity(p) {
     const field = p.r.pick(fields);
     if (field in touched) continue;
     if (field === "planned") {
+      if (form.sealed) continue; // still locked at the stage on screen: the alliance cannot be chosen there
       const value = p.r.chance(0.8) ? (p.kind === "admin" ? p.r.pick(ids) : mine) : p.r.chance(0.5) ? "" : p.r.pick(ids);
       if (await choose(p, "#city-planned", value)) touched.planned = value;
     } else if (field === "owner" || field === "backup") {
@@ -653,8 +715,11 @@ async function editCity(p) {
   if (!outcome) await anomaly(p, "edit city", `${id}: unexpected message "${toast.text}"`);
   if (outcome === "saved") {
     // The server must now hold what this person saved, unless someone else has changed the city since.
-    const now = (await serverState(server.url, await tokenOf(admin)))?.plan?.cities?.[id];
-    if (now && now.by === p.name) {
+    const truth = (await serverState(server.url, await tokenOf(admin)))?.plan;
+    const record = truth?.cities?.[id];
+    // Saved at an unlock stage, the alliance is that stage's holder and the full plan keeps its own.
+    const now = record && form.stage < FULL_STAGE ? { ...record, planned: holderAt(truth, id, form.stage) } : record;
+    if (now && now.by === p.name && (await state(p)).stage === form.stage) {
       const lost = Object.keys(touched).filter((k) => now[k] !== sent[k]);
       if (lost.length) await anomaly(p, "edit city", `${id}: saved, but the server has a different ${lost.join(", ")} (sent ${JSON.stringify(sent[lost[0]])}, has ${JSON.stringify(now[lost[0]])})`);
     }
@@ -675,44 +740,62 @@ async function chooseCities(p) {
   if (s.locked && p.kind !== "admin") return "skipped: plan locked";
   if (p.narrow && s.selected) await closeEditor(p);
   const plan = await planOf(p);
-  const choice = p.r.chance(0.12) ? "__clear" : plan.alliances.some((a) => a.id === p.alliance) ? p.alliance : p.r.pick(plan.alliances).id;
-  const armed = await choose(p, "#paint", choice);
-  if (!armed) return "choosing cities not on offer";
+  const bar = await p.page.evaluate(() => {
+    const { store, ui } = window.__planner;
+    return { claim: ui.claim, value: document.getElementById("paint").value, mine: store.session.alliance, canEdit: store.canEdit, actions: !document.getElementById("claim-actions").hidden };
+  });
+  if (!bar.canEdit) return "choosing cities not on offer";
+  const own = plan.alliances.some((a) => a.id === bar.mine);
+  // Until someone picks otherwise, the list is on the alliance they signed in with.
+  if (bar.claim === null && own && bar.value !== bar.mine) await anomaly(p, "choose cities", `the list starts on "${bar.value}", this person signed in for ${bar.mine}`);
+  const choice = p.r.chance(0.12) ? "__clear" : own && p.r.chance(0.75) ? bar.mine : p.r.pick(plan.alliances).id;
+  // The button starts choosing for whoever the list shows; picking someone else in the list starts it too.
+  if (bar.value === choice && bar.actions) {
+    await showMap(p);
+    await press(p, "#claim-start", { what: "Choose cities" }).catch(() => {});
+  } else if (!(await choose(p, "#paint", choice))) return "choosing cities not on offer";
   let added = 0;
   let removed = 0;
   let refused = 0;
+  let outcome = "";
   try {
-    const armedNow = await p.page.evaluate(() => ({ paint: window.__planner.ui.paint, chip: !document.getElementById("chip-assign").hidden, done: !document.getElementById("claim-done").hidden }));
+    const armedNow = await p.page.evaluate(() => ({
+      paint: window.__planner.ui.paint,
+      chip: !document.getElementById("chip-assign").hidden,
+      done: !document.getElementById("claim-done").hidden,
+      save: !document.getElementById("claim-save").hidden,
+      saveOff: document.getElementById("claim-save").disabled,
+    }));
     if (!armedNow.paint) return "switched off by a lock";
     if (!armedNow.chip) await anomaly(p, "choose cities", "nothing on screen says choosing is on");
     if (!armedNow.done) await anomaly(p, "choose cities", "there is no Done button while choosing");
+    if (!armedNow.save) await anomaly(p, "choose cities", "there is no Save button while choosing");
+    else if (!armedNow.saveOff && !(await state(p)).picks) await anomaly(p, "choose cities", "Save is live with nothing picked");
     const taps = p.r.int(2, 5);
     let again = "";
     for (let i = 0; i < taps; i++) {
-      // Now and then tap the city just chosen a second time: that takes it off again.
+      // Now and then tap the city just picked a second time: that takes it off again.
       const id = again || (await pickOnMap(p, "city"));
       if (!id) break;
       if (again) await sleep(750); // a second tap within 600 ms is read as a double tap and ignored
       again = "";
-      const was = await p.page.evaluate((cid) => {
-        const c = window.__planner.store.plan.cities[cid] || {};
-        return { planned: c.planned || "", at: c.at || 0, n: Number(document.getElementById("toast").dataset.n) || 0 };
-      }, id);
-      const want = choice === "__clear" || was.planned === choice ? "" : choice;
-      if (choice === "__clear" && !was.planned) continue; // nothing to clear, and the app does nothing
+      // A tap picks the city for whoever is being chosen for, at the stage on screen. Nothing is sent yet.
+      const t0 = Date.now();
+      const was = await p.page.evaluate((cid) => ({ shown: window.__planner.heldBy(cid), n: Number(document.getElementById("toast").dataset.n) || 0, stage: window.__planner.ui.stage, version: window.__planner.store.version }), id);
+      const want = choice === "__clear" || was.shown === choice ? "" : choice;
+      if (choice === "__clear" && !was.shown) continue; // nothing to clear, and the app does nothing
       await press(p, markerOf(p, id), { what: `${id} on the map`, center: true, scroll: false });
       const result = await p.page
         .waitForFunction(
-          ([cid, at0, n0]) => {
-            const { store, ui } = window.__planner;
-            const c = store.plan.cities[cid] || {};
+          ([cid, shown0, n0, stage0]) => {
+            const { ui } = window.__planner;
             const t = document.getElementById("toast");
             if ((Number(t.dataset.n) || 0) > n0) return { said: t.textContent };
-            if ((c.at || 0) !== at0) return { planned: c.planned || "", at: c.at || 0 };
-            if (!ui.paint) return { off: true };
+            if (ui.stage !== stage0 || !ui.paint) return { off: true };
+            if (window.__planner.heldBy(cid) !== shown0) return { shown: window.__planner.heldBy(cid), version: window.__planner.store.version };
             return false;
           },
-          [id, was.at, was.n],
+          [id, was.shown, was.n, was.stage],
           { timeout: 6000 },
         )
         .then((h) => h.jsonValue())
@@ -725,25 +808,83 @@ async function chooseCities(p) {
         refused += 1;
         if (!classify({ text: result.said })) await anomaly(p, "choose cities", `${id}: unexpected message "${result.said}"`);
       } else {
-        if (result.planned !== want && (await changesSince(p, was.at)) < 2) {
-          await anomaly(p, "choose cities", `${id} was ${was.planned || "open"}, one tap for ${choice} left it ${result.planned || "open"}`);
+        // Someone else's change to the same city can land between the look and the tap.
+        if (result.shown !== want && result.version === was.version && (await changesSince(p, t0 - 400)) < 1) {
+          await anomaly(p, "choose cities", `${id} was ${was.shown || "open"}, one tap for ${choice} left it ${result.shown || "open"}`);
         }
-        if (result.planned === choice && choice !== "__clear") {
+        if (result.shown === choice && choice !== "__clear") {
           added += 1;
           if (p.r.chance(0.25)) again = id;
         } else removed += 1;
       }
-      await think(p, 700, 1300);
+      await think(p, 500, 1000);
     }
-    const bar = await p.page.evaluate(() => {
+    const look = await p.page.evaluate(() => {
       const n = document.getElementById("claim-count");
       const { store, ui } = window.__planner;
       const a = store.plan.alliances.find((x) => x.id === ui.paint);
-      if (!a) return null;
-      const have = Object.entries(store.plan.cities).filter(([cid, c]) => cid !== "Capital" && c.planned === a.id).length;
-      return { shown: `${n.dataset.have}/${n.dataset.cap}`, want: `${have}/${[6, 7, 8].includes(a.cap) ? a.cap : 6}` };
+      const picks = Object.keys(window.__planner.picks());
+      const save = document.getElementById("claim-save");
+      return {
+        on: !!ui.paint,
+        bar: a ? { shown: `${n.dataset.have}/${n.dataset.cap}`, want: `${window.__planner.held(a.id)}/${(() => { const set = ui.stage < 7 ? a.caps?.[ui.stage] : a.cap; return [6, 7, 8].includes(set) ? set : 6; })()}` } : null,
+        picks,
+        outlined: [...document.querySelectorAll(".marker.picked")].map((m) => m.dataset.id).sort().join(","),
+        save: save.textContent.trim(),
+        saveOff: save.disabled,
+        second: document.getElementById("claim-done").textContent.trim(),
+      };
     });
-    if (bar && bar.shown !== bar.want) await anomaly(p, "choose cities", `the bar counts ${bar.shown}, this screen's plan says ${bar.want}`);
+    if (look.on) {
+      if (look.bar && look.bar.shown !== look.bar.want) await anomaly(p, "choose cities", `the bar counts ${look.bar.shown}, this screen says ${look.bar.want}`);
+      if (look.outlined !== [...look.picks].sort().join(",")) await anomaly(p, "choose cities", `picked ${look.picks.join(",") || "nothing"}, the map outlines ${look.outlined || "nothing"}`);
+      const n = look.picks.length;
+      const wantSave = n ? `Save ${n} ${n === 1 ? "city" : "cities"}` : "Save";
+      if (look.save !== wantSave || look.saveOff !== !n) await anomaly(p, "choose cities", `with ${n} picked, Save reads "${look.save}"${look.saveOff ? " and is switched off" : ""}`);
+      if (look.second !== (n ? "Cancel" : "Done")) await anomaly(p, "choose cities", `with ${n} picked, the second button reads "${look.second}"`);
+      if (n && p.r.chance(0.8)) {
+        // Save: every pick goes in together, or the server says why not and none does.
+        const wanted = await p.page.evaluate(() => window.__planner.picks());
+        const before = await toastCount(p);
+        const t0 = Date.now();
+        await showMap(p);
+        await press(p, "#claim-save", { what: "Save" });
+        const toast = await nextToast(p, before);
+        const said = classify(toast);
+        if (said === "saved") {
+          const left = await p.page.evaluate((ids) => ({ picks: Object.keys(window.__planner.picks()).length, saved: Object.fromEntries(ids.map((id) => [id, window.__planner.savedBy(id)])), stage: window.__planner.ui.stage }), Object.keys(wanted));
+          if (left.picks) await anomaly(p, "choose cities", `after Save ${left.picks} picks are still waiting`);
+          const wrong = Object.keys(wanted).filter((id) => left.saved[id] !== wanted[id]);
+          if (wrong.length) {
+            const { log } = await serverState(server.url, await tokenOf(p)).catch(() => ({ log: [] }));
+            const others = (log || []).filter((e) => e.at >= t0 - 400 && e.by !== p.name).length;
+            if (!others) await anomaly(p, "choose cities", `saved, but ${wrong.map((id) => `${id} is ${left.saved[id] || "open"} not ${wanted[id] || "open"}`).join(", ")}`);
+          }
+          outcome = `saved ${n}`;
+        } else if (said) {
+          outcome = `save ${said}`;
+          const still = (await state(p)).picks;
+          // A refusal leaves the picks for the person to put right, unless the plan closed or locked meanwhile.
+          if (!still && (await state(p)).paint) {
+            const { log } = await serverState(server.url, await tokenOf(p)).catch(() => ({ log: [] }));
+            if (!(log || []).some((e) => e.at >= t0 - 400 && e.by !== p.name)) await anomaly(p, "choose cities", `Save was refused ("${toast.text}") and the picks are gone`);
+          }
+        } else if ((await state(p)).status === "live" && (await state(p)).paint) {
+          await anomaly(p, "choose cities", `Save said "${toast?.text || "nothing"}"`);
+          outcome = "save: unexpected message";
+        }
+      } else if (n) {
+        // Cancel: the picks are dropped and nothing of them reaches the plan.
+        const read = (ids) => ({ picks: Object.keys(window.__planner.picks()).length, paint: window.__planner.ui.paint, saved: ids.map((id) => window.__planner.savedBy(id)).join("|"), version: window.__planner.store.version });
+        const before = await p.page.evaluate(read, look.picks);
+        await press(p, "#claim-done", { what: "Cancel" }).catch(() => {});
+        await sleep(200);
+        const after = await p.page.evaluate(read, look.picks);
+        if (after.picks || after.paint) await anomaly(p, "choose cities", "Cancel left choosing on");
+        if (after.saved !== before.saved && after.version === before.version) await anomaly(p, "choose cities", "Cancel changed the plan");
+        outcome = "cancelled";
+      }
+    }
   } finally {
     const after = await state(p);
     if (after.selected) await closeEditor(p).catch(() => {});
@@ -751,11 +892,11 @@ async function chooseCities(p) {
       // A lock or a passcode change can land right here: the app has then switched choosing
       // off itself and the button is gone, so there is nothing left to do.
       const done = p.page.locator("#claim-done");
-      if (p.r.chance(0.5) && (await done.isVisible().catch(() => false))) await press(p, "#claim-done", { what: "Done" }).catch(() => {});
+      if (await done.isVisible().catch(() => false)) await press(p, "#claim-done", { what: "Done" }).catch(() => {});
       if ((await state(p)).paint) await choose(p, "#paint", "");
     }
   }
-  return `added ${added}, took off ${removed}${refused ? `, refused ${refused}` : ""}`;
+  return `picked ${added}, took off ${removed}${refused ? `, refused ${refused}` : ""}${outcome ? `, ${outcome}` : ""}`;
 }
 
 async function cityCap(p, retried = false) {
@@ -765,9 +906,12 @@ async function cityCap(p, retried = false) {
   const cap = p.r.pick([6, 7, 7, 8, 8]);
   const target = await p.page.evaluate(() => {
     const { store, ui } = window.__planner;
-    const id = ui.paint && ui.paint !== "__clear" ? ui.paint : store.session.alliance;
+    const shown = document.getElementById("paint").value;
+    const id = shown && shown !== "__clear" ? shown : store.session.alliance;
     const a = store.plan.alliances.find((x) => x.id === id);
-    return a ? { id: a.id, tag: a.tag, cap: [6, 7, 8].includes(a.cap) ? a.cap : 6, label: document.getElementById("cap-label").textContent } : null;
+    // All and each unlock stage keep their own cap: the buttons are for the stage on screen.
+    const set = a && ui.stage < 7 ? a.caps?.[ui.stage] : a?.cap;
+    return a ? { id: a.id, tag: a.tag, cap: [6, 7, 8].includes(set) ? set : 6, label: document.getElementById("cap-label").textContent, stage: ui.stage } : null;
   });
   if (!target) {
     // An admin has no alliance of their own: they pick one in the list first.
@@ -779,11 +923,17 @@ async function cityCap(p, retried = false) {
       if ((await state(p)).paint) await choose(p, "#paint", "");
     }
   }
-  if (!target.label.includes(target.tag)) await anomaly(p, "city cap", `the cap is labelled "${target.label}", it is ${target.tag}'s`);
+  const where = target.stage < 7 ? `L${target.stage}` : "All";
+  if (!target.label.includes(target.tag) || !target.label.endsWith(where)) await anomaly(p, "city cap", `the cap is labelled "${target.label}", it is ${target.tag}'s at ${where}`);
   const button = `#cap-choice [data-cap="${cap}"]`;
   if (await p.page.locator(button).isDisabled().catch(() => true)) return "city cap not on offer";
   const before = await toastCount(p);
   await press(p, button, { what: `city cap ${cap}` });
+  if (cap === target.cap) {
+    // Pressing the cap an alliance already has changes nothing, and says nothing.
+    await sleep(500);
+    return `${target.tag} cap ${cap} (${where}): already set`;
+  }
   const toast = await nextToast(p, before);
   const outcome = classify(toast);
   if (!outcome) {
@@ -798,7 +948,7 @@ async function cityCap(p, retried = false) {
     // Someone else can set the same alliance's cap a moment later; only a lone change must show.
     if (!pressed && (await changesSince(p, Date.now() - 6000)) < 2) await anomaly(p, "city cap", `${cap} was saved for ${target.tag} but the button is not lit`);
   }
-  return `${target.tag} cap ${cap}: ${outcome}`;
+  return `${target.tag} cap ${cap} (${where}): ${outcome}`;
 }
 
 async function editHub(p) {
@@ -862,7 +1012,20 @@ async function filters(p) {
   const changed = [];
   try {
     const pickFilter = p.r.pick(["alliance", "level", "status", "color"]);
-    if (pickFilter === "alliance" && (await choose(p, "#filter-alliance", p.r.chance(0.2) ? "__none" : p.r.pick(plan.alliances).id))) changed.push("#filter-alliance");
+    if (pickFilter === "alliance") {
+      const id = p.r.chance(0.2) ? "__none" : p.r.pick(plan.alliances).id;
+      const chip = `#legend [data-alliance="${id}"]`;
+      if (id !== "__none" && p.r.chance(0.5) && (await p.page.locator(chip).count())) {
+        // The strip under the map does the same with one tap.
+        changed.push("#filter-alliance");
+        await press(p, chip, { what: "an alliance in the strip under the map" });
+        const on = await p.page.evaluate((a) => {
+          const el = document.querySelector(`#legend [data-alliance="${a}"]`);
+          return !el || (window.__planner.ui.filters.alliance === a && el.getAttribute("aria-pressed") === "true"); // gone: the roster changed meanwhile
+        }, id);
+        if (!on) await anomaly(p, "filters", "a tap on an alliance in the strip under the map did not pick it out");
+      } else if (await choose(p, "#filter-alliance", id)) changed.push("#filter-alliance");
+    }
     if (pickFilter === "level" && (await choose(p, "#filter-level", String(p.r.int(1, 7))))) changed.push("#filter-level");
     if (pickFilter === "status" && (await choose(p, "#filter-status", p.r.pick(STATUSES)))) changed.push("#filter-status");
     if (pickFilter === "color" && (await choose(p, "#color-by", "owner"))) changed.push("#color-by");
@@ -871,8 +1034,9 @@ async function filters(p) {
       const core = await import("/core.js");
       const { store, ui } = window.__planner;
       let want = 0;
+      const seenPlan = core.planAt(store.plan, ui.stage);
       for (const c of core.CITIES) {
-        const r = core.cityOf(store.plan, c.id);
+        const r = core.cityOf(seenPlan, c.id);
         const shown = ui.colorBy === "owner" ? r.owner : r.planned;
         const f = ui.filters;
         if (f.alliance === "__none" ? shown : f.alliance && shown !== f.alliance) continue;
@@ -972,6 +1136,44 @@ async function whoIsOnline(p) {
   return "checked";
 }
 
+async function useGuide(p) {
+  const s = await state(p);
+  if (p.narrow && s.selected) await closeEditor(p);
+  await p.page.evaluate(() => window.scrollTo(0, 0));
+  await press(p, "#open-guide", { what: "the Guide button" });
+  await p.page.waitForSelector("#guide-dialog[open]", { timeout: 4000 });
+  await think(p, 500, 1600);
+  const what = p.r.weighted([
+    [5, "show"],
+    [2, "read"],
+  ]);
+  if (what === "read") {
+    await press(p, "#guide-dialog [data-close]", { what: "close" });
+    return "read it";
+  }
+  const spots = await p.page.evaluate(() => [...document.querySelectorAll("#guide-dialog .guide-show")].map((b) => b.dataset.spot));
+  const spot = p.r.pick(spots);
+  await press(p, `#guide-dialog .guide-show[data-spot="${spot}"]`, { what: `Show me (${spot})` });
+  await p.page.waitForFunction(() => !document.getElementById("guide-dialog").open, null, { timeout: 4000 });
+  await sleep(900); // the page scrolls to the control
+  const hit = await p.page.evaluate(() => {
+    const marked = [...document.querySelectorAll(".spot")];
+    const box = marked[0]?.getBoundingClientRect();
+    return {
+      count: marked.length,
+      id: marked[0]?.id || "",
+      inView: !!box && box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < innerHeight,
+      selected: window.__planner.ui.selected,
+    };
+  });
+  // Someone else's change can redraw the page, but the outline is on controls that are never rebuilt.
+  if (hit.count !== 1) await anomaly(p, "guide", `Show me (${spot}) outlined ${hit.count} things`);
+  else if (!hit.inView) await anomaly(p, "guide", `Show me (${spot}) outlined #${hit.id}, which is off the screen`);
+  if (hit.selected !== (p.narrow ? "" : s.selected)) await anomaly(p, "guide", `Show me (${spot}) changed which record is open`);
+  await think(p, 400, 1200);
+  return `was shown ${hit.id || spot}`;
+}
+
 async function signOutAndIn(p) {
   const s = await state(p);
   if (p.narrow && s.selected) await closeEditor(p);
@@ -980,8 +1182,13 @@ async function signOutAndIn(p) {
   await p.page.waitForSelector("#account-dialog[open]", { timeout: 4000 });
   await think(p, 300, 800);
   await press(p, "#sign-out", { what: "Sign out" });
-  await p.page.waitForFunction(() => window.__planner.store.session.role === "guest", null, { timeout: 6000 });
   p.signedOutOnPurpose = true;
+  await p.page.waitForFunction(() => !window.__planner.store.session.name, null, { timeout: 6000 });
+  const shut = await p.page
+    .waitForFunction(() => window.__planner.store.access.blocked && window.__planner.store.version === -1 && document.getElementById("login-dialog").open, null, { timeout: 6000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!shut) await anomaly(p, "sign out", "the plan stayed on screen after signing out");
   await think(p, 800, 2500);
   return "signed out";
 }
@@ -1040,8 +1247,8 @@ async function reload(p) {
   await p.page.reload({ waitUntil: "load" });
   await p.page.waitForFunction(() => window.__planner && window.__planner.store.status.state !== "loading", null, { timeout: 20000 });
   const after = await state(p);
-  if (before.role !== "guest" && after.role !== before.role && epoch === board.epoch && board.epoch === p.epochSeen) {
-    await anomaly(p, "reload", `reloading the page lost the session (was ${before.role}, now ${after.role})`);
+  if (before.name && (after.role !== before.role || after.name !== before.name) && epoch === board.epoch && board.epoch === p.epochSeen) {
+    await anomaly(p, "reload", `reloading the page lost the session (was ${before.name} as ${before.role}, now ${after.name || "nobody"} as ${after.role})`);
   }
   return "reloaded";
 }
@@ -1064,22 +1271,30 @@ async function saveImage(p) {
 
 async function wrongPasscode(p) {
   const s = await state(p);
-  if (s.role !== "guest" || s.blocked) return "skipped";
+  if (s.role !== "guest" || !s.name || s.blocked) return "skipped";
   if (board.wrong.filter((t) => Date.now() - t < 600000).length >= 2) return "skipped";
   board.wrong.push(Date.now());
   if (p.narrow && s.selected) await closeEditor(p);
   await p.page.evaluate(() => window.scrollTo(0, 0));
-  await press(p, "#account-button", { what: "the sign-in button" });
+  await press(p, "#account-button", { what: "the account button" });
+  await press(p, "#account-code", { what: "Enter a passcode" });
   await p.page.waitForSelector("#login-dialog[open]", { timeout: 4000 });
-  await typeInto(p, "#login-name", p.name);
-  await typeInto(p, "#login-code", p.r.pick(["letmein", "277277", "password"]));
+  if ((await p.page.inputValue("#login-name")) !== p.name) await anomaly(p, "wrong passcode", "the dialog forgot the name of someone already watching");
   await press(p, "#login-submit", { what: "Sign in" });
   await p.page.waitForSelector("#login-error:not([hidden])", { timeout: 6000 });
+  if (!/Enter the passcode/.test(await p.page.textContent("#login-error"))) await anomaly(p, "wrong passcode", "asking to edit with no passcode typed was not refused on the spot");
+  await typeInto(p, "#login-code", p.r.pick(["letmein", "277277", "password"]));
+  await press(p, "#login-submit", { what: "Sign in" });
+  await p.page.waitForFunction(() => /not right|Too many|private/.test(document.getElementById("login-error").textContent), null, { timeout: 6000 }).catch(() => {});
   const text = await p.page.textContent("#login-error");
-  if (!/not right/.test(text)) await anomaly(p, "wrong passcode", `a wrong passcode answered "${text}"`);
-  if ((await state(p)).role !== "guest") await anomaly(p, "wrong passcode", "a wrong passcode signed someone in");
-  await think(p, 400, 1000);
-  await press(p, "#login-dialog [data-close]", { what: "close" });
+  const now = await state(p);
+  // The admin can change a passcode at the same moment, which closes the plan on this screen too.
+  if (!now.blocked) {
+    if (!/not right/.test(text)) await anomaly(p, "wrong passcode", `a wrong passcode answered "${text}"`);
+    if (now.role !== "guest") await anomaly(p, "wrong passcode", "a wrong passcode signed someone in");
+    await think(p, 400, 1000);
+    await press(p, "#login-close", { what: "close" });
+  }
   return "refused as it should be";
 }
 
@@ -1191,7 +1406,7 @@ async function roster(p) {
         if (await p.page.locator(row(id)).count()) await anomaly(p, "roster", "the removed alliance still has a row in the dialog");
         const left = await p.page.evaluate((aid) => {
           const plan = window.__planner.store.plan;
-          return Object.entries(plan.cities).filter(([, c]) => [c.owner, c.planned, c.backup].includes(aid)).length + Object.values(plan.hubs).filter((hub) => hub.holder === aid).length;
+          return Object.entries(plan.cities).filter(([, c]) => [c.owner, c.planned, c.backup, ...Object.values(c.stages || {})].includes(aid)).length + Object.values(plan.hubs).filter((hub) => hub.holder === aid).length;
         }, id);
         if (left) await anomaly(p, "roster", `${left} records still point at the removed alliance`);
         did = "removed an alliance";
@@ -1378,6 +1593,7 @@ async function exportImport(p) {
   for (const [id, c] of Object.entries(data.cities)) {
     const got = cityOf(now, id);
     const bad = ["owner", "planned", "backup", "status", "priority", "date", "notes", "coords", "locked"].filter((k) => (c[k] ?? cityOf({ cities: {} }, id)[k]) !== got[k]);
+    if (JSON.stringify(c.stages || {}) !== JSON.stringify(got.stages || {})) bad.push("what is held at the unlock stages");
     if (bad.length && now.cities[id]?.by === undefined) {
       await anomaly(p, "import", `${id} after import differs from the file in ${bad.join(", ")}`);
       break;
@@ -1412,7 +1628,7 @@ async function newLeaderPasscode(p) {
   board.editCode = await p.page.inputValue("#admin-edit-code");
   await sleep(400);
   if ((await state(p)).role !== "admin") await anomaly(p, "passcode", "changing the leader passcode signed the admin out too");
-  const check = await api(server.url, "/api/login", { method: "POST", body: { name: "probe", code: old } });
+  const check = await api(server.url, "/api/login", { method: "POST", body: { name: "probe", other: "PROBE", code: old } });
   if (check.status !== 403) await anomaly(p, "passcode", `the old leader passcode still answers ${check.status}`);
   else board.wrong.push(Date.now());
   await closeAdminPanel(p);
@@ -1435,16 +1651,20 @@ async function privateForAWhile(p) {
     board.viewCode = code;
     await closeAdminPanel(p);
   };
+  const witness = people.find((other) => other !== p && !other.offline);
+  const earlier = witness ? await tokenOf(witness) : "";
   try {
     await setViewCode(`view-${p.r.int(1000, 9999)}`);
-    const open = await api(server.url, "/api/state");
-    if (open.status !== 401) await anomaly(p, "private plan", `the plan is still served without a passcode (${open.status})`);
+    const open = await api(server.url, "/api/login", { method: "POST", body: { name: "probe", other: "PROBE" } });
+    if (open.status !== 403) await anomaly(p, "private plan", `a name and an alliance still sign someone in to a private plan (${open.status})`);
+    const kept = await api(server.url, "/api/state", { token: earlier });
+    if (kept.status !== 401 || kept.data?.plan) await anomaly(witness || p, "private plan", `a session from before the viewing passcode still opens the plan (${kept.status})`);
     await think(p, 6000, 11000);
     // Anyone without the passcode must be looking at the lock by now.
     for (const other of people) {
       if (other.kind !== "guest" || other.offline) continue;
       const s = await state(other).catch(() => null);
-      if (s && s.role === "guest" && !s.blocked) await anomaly(other, "private plan", "a guest can still see a plan that needs a passcode");
+      if (s && s.role === "guest" && !s.blocked) await anomaly(other, "private plan", "someone watching can still see a plan that needs a passcode");
     }
     await setViewCode("");
   } finally {
@@ -1454,8 +1674,8 @@ async function privateForAWhile(p) {
       await anomaly(p, "private plan", "the viewing passcode could not be removed through the page");
     }
   }
-  const open = await api(server.url, "/api/state");
-  if (open.status !== 200) await anomaly(p, "private plan", `the plan is not open again after removing the viewing passcode (${open.status})`);
+  const open = await api(server.url, "/api/login", { method: "POST", body: { name: "probe", other: "PROBE" } });
+  if (open.status !== 200) await anomaly(p, "private plan", `a name and an alliance do not open the plan again after removing the viewing passcode (${open.status})`);
   return "made the plan private, then open again";
 }
 
@@ -1479,18 +1699,151 @@ async function notice(p) {
   return "posted a notice";
 }
 
+/**
+ * Steps through the unlock stages under the map: picks one, checks what the map shows against
+ * the plan, taps through a target or two, sometimes plays the stages. Most people go back to
+ * the full plan afterwards; some stay, so everything else is also used at an earlier stage.
+ */
+async function unlockStages(p) {
+  const s = await state(p);
+  if (p.narrow && s.selected) await closeEditor(p);
+  await showMap(p);
+  const plan = await planOf(p);
+  const active = stagesOf(plan);
+  if (active.length < 2) return "only the full plan is in use";
+  const to = p.r.pick(active.filter((n) => n !== s.stage));
+  await press(p, `.stage-chip[data-stage="${to}"]`, { what: `stage ${to}` });
+  const seen = await p.page.evaluate(() => {
+    const { ui } = window.__planner;
+    return {
+      stage: ui.stage,
+      pressed: [...document.querySelectorAll("#stage-chips [aria-pressed=true]")].map((n) => n.dataset.stage).join(","),
+      sealed: [...document.querySelectorAll(".marker.sealed")].map((n) => n.dataset.id).length,
+      caption: document.getElementById("stage-caption").textContent,
+    };
+  });
+  // An admin may switch a stage off at that very moment: the page then moves on to the next one in use.
+  const now = stagesOf(await planOf(p));
+  if (seen.stage !== to && now.includes(to)) await anomaly(p, "unlock stages", `tapped stage ${to}, the map is on ${seen.stage}`);
+  if (seen.pressed !== String(seen.stage)) await anomaly(p, "unlock stages", `stage ${seen.stage} is on screen but the lit button is ${seen.pressed || "none"}`);
+  const wantSealed = CITIES.filter((c) => c.level > seen.stage).length;
+  if (seen.sealed !== wantSealed) await anomaly(p, "unlock stages", `stage ${seen.stage} should hatch out ${wantSealed} cities, the map hatches ${seen.sealed}`);
+  await think(p, 600, 1800);
+  let did = `looked at stage ${seen.stage === FULL_STAGE ? "all" : seen.stage}`;
+  const what = p.r.weighted([
+    [4, "targets"],
+    [2, "list"],
+    [2, "play"],
+    [2, "nothing"],
+  ]);
+  if (what === "targets") {
+    const steps = p.r.int(1, 3);
+    for (let i = 0; i < steps; i++) {
+      if (await p.page.locator("#target-next").isDisabled()) break;
+      await press(p, p.r.chance(0.8) ? "#target-next" : "#target-prev", { what: "the next target" });
+      const hit = await p.page.evaluate(async () => {
+        const core = await import("/core.js");
+        const { store, ui } = window.__planner;
+        const targets = core.stageTargets(store.plan, ui.stage);
+        const target = targets[ui.target];
+        return { n: targets.length, id: target?.id || "", caption: document.getElementById("stage-caption").textContent, found: [...document.querySelectorAll("#map .found")].map((n) => n.dataset.id).join(","), selected: ui.selected };
+      });
+      // Someone else may change the plan between the tap and the look: then the list is new and the stepper starts over.
+      if (hit.id && !hit.caption.includes(hit.id)) await anomaly(p, "unlock stages", `the stepper is on ${hit.id} but reads "${hit.caption}"`);
+      if (hit.id && hit.found !== hit.id) await anomaly(p, "unlock stages", `stepping to ${hit.id} outlined ${hit.found || "nothing"} on the map`);
+      // On a wide screen a record opened earlier stays open beside the map: stepping must not open another.
+      if (hit.selected && hit.selected !== s.selected) await anomaly(p, "unlock stages", "stepping through the targets opened a record");
+      await think(p, 500, 1400);
+    }
+    did += ", stepped through targets";
+  } else if (what === "list") {
+    await press(p, "#stage-caption", { what: "the stage line" });
+    await p.page.waitForSelector("#targets-dialog[open]", { timeout: 4000 });
+    const rows = p.page.locator("#targets-list .target");
+    const n = await rows.count();
+    const want = stageTargets(await planOf(p), (await state(p)).stage).length;
+    if (n !== want && (await changesSince(p, Date.now() - 3000)) < 1) await anomaly(p, "unlock stages", `the list shows ${n} targets, the plan has ${want}`);
+    await think(p, 500, 1500);
+    if (n && p.r.chance(0.7)) {
+      const row = rows.nth(p.r.int(0, n - 1));
+      const id = await row.getAttribute("data-id").catch(() => "");
+      await press(p, row, { what: "a target in the list" }).catch(() => {});
+      await sleep(300);
+      const after = await state(p);
+      if (id && after.dialogs.includes("targets-dialog") && (await changesSince(p, Date.now() - 3000)) < 1) await anomaly(p, "unlock stages", "tapping a target left the list open");
+    }
+    // The list is redrawn when its targets change, so a tap can land between two drawings: close it by hand then.
+    if ((await state(p)).dialogs.includes("targets-dialog")) await press(p, "#targets-dialog [data-close]", { what: "close" });
+    did += ", read the target list";
+  } else if (what === "play") {
+    await press(p, "#stage-play", { what: "Play" });
+    const from = (await state(p)).stage;
+    await sleep(2400 + p.r.int(600, 3200));
+    const mid = await state(p);
+    const list = stagesOf(await planOf(p));
+    if (mid.playing && mid.stage === from && list.indexOf(from) < list.length - 1) await anomaly(p, "unlock stages", `playing has not left stage ${from} after its turn`);
+    if (mid.playing) await press(p, "#stage-play", { what: "Stop" });
+    if ((await state(p)).playing) await anomaly(p, "unlock stages", "Stop did not stop the stages playing");
+    did += ", played";
+  }
+  // Mostly back to the full plan; sometimes this person stays on the stage and carries on there.
+  const end = await state(p);
+  if (end.stage !== FULL_STAGE && p.r.chance(0.75)) {
+    await press(p, `.stage-chip[data-stage="${FULL_STAGE}"]`, { what: "All" });
+    if ((await state(p)).stage !== FULL_STAGE) await anomaly(p, "unlock stages", "All did not bring the full plan back");
+  }
+  return did;
+}
+
+/** The admin notes when a level opens, now and then merges two levels into one stage, and sometimes wipes the stage plans. */
+async function unlockSchedule(p) {
+  await openAdminPanel(p);
+  const n = p.r.int(1, 7);
+  const before = await toastCount(p);
+  if (p.r.chance(0.12)) {
+    await press(p, "#clear-stages", { what: "Clear every stage plan" });
+    await p.page.waitForSelector("#confirm-dialog[open]", { timeout: 4000 });
+    await think(p, 300, 900);
+    await press(p, "#confirm-yes", { what: "Clear stage plans" });
+    const toast = await nextToast(p, before);
+    if (!toast || !/Stage plans cleared|Nothing is set there/.test(toast.text)) await anomaly(p, "unlock schedule", `clearing the stage plans said "${toast?.text || "nothing"}"`);
+    await closeAdminPanel(p);
+    return /cleared/.test(toast?.text || "") ? "cleared the stage plans" : "no stage plans to clear";
+  }
+  const when = p.r.pick(["", `Day ${p.r.int(1, 40)}`, `Week ${p.r.int(1, 6)}`, "12 Dec, 20:00"]);
+  await typeInto(p, `#unlock-when-${n}`, when).catch(async () => p.page.fill(`#unlock-when-${n}`, when));
+  let off = null;
+  if (n < FULL_STAGE && p.r.chance(0.3)) {
+    const box = p.page.locator(`#unlock-off-${n}`);
+    await press(p, box, { what: `opens with the next level (${n})` });
+    off = await box.isChecked();
+  }
+  await press(p, "#save-unlock", { what: "Save unlock schedule" });
+  const toast = await nextToast(p, before);
+  if (!toast || !/Unlock schedule saved/.test(toast.text)) await anomaly(p, "unlock schedule", `saving said "${toast?.text || "nothing"}"`);
+  else {
+    const row = (await planOf(p)).meta.unlock?.[n] || {};
+    if ((row.when || "") !== when.trim()) await anomaly(p, "unlock schedule", `stage ${n} was noted "${when}", the plan says "${row.when || ""}"`);
+    if (off !== null && !!row.off !== off) await anomaly(p, "unlock schedule", `stage ${n} ${off ? "should be" : "should not be"} switched off`);
+  }
+  await closeAdminPanel(p);
+  return off === null ? "noted when a level opens" : off ? "merged a level into the next stage" : "gave a level its own stage back";
+}
+
 // --------------------------------------------------------------- menus
 
 const MENU = {
   leader: (p) => [
     [34, ["edit city", editCity]],
     [10, ["choose cities", chooseCities]],
+    [9, ["unlock stages", unlockStages]],
     [2.5, ["city cap", cityCap]],
     [8, ["edit hub", editHub]],
     [10, ["browse", browse]],
     [7, ["filters", filters]],
     [8, ["zoom", zoom]],
     [3, ["who is online", whoIsOnline]],
+    [3, ["guide", useGuide]],
     [4, ["lose signal", loseSignal]],
     [2, ["reload", reload]],
     [2, ["sign out", signOutAndIn]],
@@ -1499,6 +1852,8 @@ const MENU = {
   admin: () => [
     [18, ["edit city", editCity]],
     [5, ["choose cities", chooseCities]],
+    [5, ["unlock stages", unlockStages]],
+    [3, ["unlock schedule", unlockSchedule]],
     [2, ["city cap", cityCap]],
     [4, ["edit hub", editHub]],
     [5, ["lock plan", lockPlan]],
@@ -1514,6 +1869,7 @@ const MENU = {
     [3, ["filters", filters]],
     [3, ["zoom", zoom]],
     [2, ["who is online", whoIsOnline]],
+    [2, ["guide", useGuide]],
     [1, ["reload", reload]],
     [1.5, ["save image", saveImage]],
     [0.6, ["clear everything", clearEverything]],
@@ -1523,6 +1879,8 @@ const MENU = {
     [15, ["zoom", zoom]],
     [14, ["filters", filters]],
     [8, ["who is online", whoIsOnline]],
+    [8, ["guide", useGuide]],
+    [10, ["unlock stages", unlockStages]],
     [5, ["lose signal", loseSignal]],
     [4, ["reload", reload]],
     [2, ["wrong passcode", wrongPasscode]],
@@ -1548,15 +1906,17 @@ async function live(p) {
     const [name, run] = p.r.weighted(MENU[p.kind](p));
     const t0 = Date.now();
     p.doing = name;
+    p.epochAtStart = board.epoch;
     let outcome;
     try {
       await settle(p);
       outcome = (await identity(p)) || (await run(p));
     } catch (err) {
-      // The admin can make the plan private at any moment: the passcode screen then covers the
-      // map on purpose, whatever a guest was about to tap.
-      const shut = err instanceof Covered && (await state(p).then((now) => now.blocked).catch(() => false));
-      if (shut) outcome = "the plan went private under the finger";
+      // The admin can change a passcode at any moment: the sign-in dialog then covers the
+      // page on purpose, whatever this person was about to tap.
+      // A sign-in that fails is never explained away by the closed plan it was meant to open.
+      const shut = !/^could not sign in/.test(err.message) && (await state(p).then((now) => now.blocked).catch(() => false));
+      if (shut) outcome = "the plan closed under the finger";
       else {
         outcome = err instanceof Covered ? "blocked: something was in the way" : "went wrong";
         await anomaly(p, name, err.message);
@@ -1599,6 +1959,11 @@ async function fuzzer() {
     { t: r.pick(junk) },
     { t: "city", id: r.pick(junk), patch: { planned: "stry" } },
     { t: "city", id: r.pick(CITIES).id, patch: r.pick(junk) },
+    { t: "stage", s: r.pick(junk), id: r.pick(CITIES).id, holder: "stry" },
+    { t: "stage", s: r.int(1, 6), id: r.pick(junk), holder: r.pick(junk) },
+    { t: "stage", s: r.pick([0, 7, 8, -3, 2.5, "3x"]), id: "A1", holder: "" },
+    { t: "stage", s: 1, id: r.pick(["F1", "E2", "D3", "C4", "B5", "Capital"]), holder: "stry" },
+    { t: "stageClear", s: r.pick([0, 1, 6, "x", null]) },
     { t: "city", id: r.pick(CITIES).id, patch: { [r.pick(fields)]: r.pick(junk), [r.pick(fields)]: r.pick(junk) } },
     { t: "hub", id: r.pick(junk), patch: { notes: "x" } },
     { t: "hub", id: r.pick(HUB_IDS), patch: r.pick(junk) },
@@ -1623,6 +1988,7 @@ async function fuzzer() {
     r.pick(junk),
   ];
   let editor = "";
+  let watcher = "";
   const hit = async (pathName, init, who) => {
     const t0 = Date.now();
     let res;
@@ -1651,18 +2017,51 @@ async function fuzzer() {
     ]);
     if (kind === "editor") {
       if (!editor && board.editCode) {
-        const login = await hit("/api/login", { method: "POST", body: { name: "Fuzz", alliance: "sdk1", code: board.editCode } }, "editor");
+        const login = await hit("/api/login", { method: "POST", body: { name: "Fuzz", alliance: "sdk1", other: "FUZZ", code: board.editCode } }, "editor");
         editor = login?.data?.token || "";
       }
       const op = r.pick(shapes());
+      if (r.chance(0.3)) {
+        // Several changes in one request: all are saved or none is, and a leader's batch cannot carry an admin's change.
+        const ops = r.pick([r.pick(junk), [], [r.pick(junk)], [op, r.pick(shapes())], [op, r.pick(junk), r.pick(shapes())], Array.from({ length: r.pick([121, 400]) }, () => op), [{ t: "reset" }, op], [op, { t: "stageClear", s: 0 }]]);
+        const batch = await hit("/api/op", { method: "POST", token: editor, body: { ops } }, "an editor (batch)");
+        if (batch?.status === 403) editor = "";
+        const bad = !Array.isArray(ops) || !ops.length || ops.length > 120 || ops.some((o) => !o || typeof o !== "object" || ["reset", "stageClear", "import", "hubAdd", "hubRemove", "hubMove", "cities", "alliance", "allianceRemove", "move", "moveReset", "meta"].includes(o.t));
+        if (bad && batch?.status === 200) await anomaly(null, "fuzz", `a leader's batch was accepted: ${JSON.stringify(ops).slice(0, 160)}`);
+        if (batch?.status === 200 && (!Array.isArray(batch.data?.applied) || !batch.data.applied.length || batch.data.applied.length > ops.length)) await anomaly(null, "fuzz", `a batch answered 200 with ${JSON.stringify(batch.data).slice(0, 120)}`);
+        await sleep(r.int(60, 200));
+        continue;
+      }
       const res = await hit("/api/op", { method: "POST", token: editor, body: { op } }, "an editor");
       if (res?.status === 403) editor = "";
       // The list of hubs belongs to the admin: a leader may plan a hub, never add, move, remove or re-level one.
-      const adminOnly = op && typeof op === "object" && (["hubAdd", "hubRemove", "hubMove"].includes(op.t) || (op.t === "hub" && op.patch && typeof op.patch === "object" && "level" in op.patch));
+      const adminOnly = op && typeof op === "object" && (["hubAdd", "hubRemove", "hubMove", "stageClear"].includes(op.t) || (op.t === "hub" && op.patch && typeof op.patch === "object" && "level" in op.patch));
       if (adminOnly && res?.status === 200) await anomaly(null, "fuzz", `a leader's ${op.t} was accepted: ${JSON.stringify(op).slice(0, 120)}`);
     } else if (kind === "guest") {
-      const res = await hit("/api/op", { method: "POST", body: { op: r.chance(0.5) ? r.pick(shapes()) : { t: "reset" } } }, "a guest");
-      if (res && res.status !== 403 && res.status !== 400) await anomaly(null, "fuzz", `a guest write answered ${res.status}`);
+      // Someone who has not signed in, and someone who signed in only to watch.
+      if (!watcher && !board.viewCode) {
+        const login = await hit("/api/login", { method: "POST", body: { name: "Fuzz Watcher", other: r.pick(["FUZZ", "<b>x</b>", "sa01", "💥"]) } }, "someone watching");
+        watcher = login?.data?.token || "";
+      }
+      const token = r.chance(0.5) ? watcher : "";
+      const res = await hit("/api/op", { method: "POST", token, body: { op: r.chance(0.5) ? r.pick(shapes()) : { t: "reset" } } }, "someone watching");
+      if (res && res.status !== 403 && res.status !== 400) await anomaly(null, "fuzz", `a write from someone ${token ? "watching" : "not signed in"} answered ${res.status}`);
+      const many = await hit("/api/op", { method: "POST", token, body: { ops: r.pick([[r.pick(shapes())], [{ t: "reset" }], r.pick(junk), []]) } }, "someone watching (batch)");
+      if (many && many.status !== 403 && many.status !== 400) await anomaly(null, "fuzz", `a batch from someone ${token ? "watching" : "not signed in"} answered ${many.status}`);
+      const peek = await hit("/api/state", {}, "nobody");
+      if (peek && (peek.status !== 401 || peek.data?.plan || peek.data?.log)) await anomaly(null, "fuzz", `the plan was served to someone who has not signed in (${peek.status})`);
+      const seen = await hit("/api/state", { token: watcher }, "someone watching");
+      if (seen?.status === 401) watcher = "";
+      for (const [who, t] of [["nobody", ""], ["someone watching", watcher], ["a leader", editor]]) {
+        const log = await hit("/api/admin/signins", { token: t }, who);
+        if (log && log.status === 200) await anomaly(null, "fuzz", `${who} could read the sign-in log`);
+      }
+      // Signing in is refused, never crashed, whatever is typed for the name and the alliance.
+      // No passcode goes with it: wrong guesses are counted per address, and every simulated person shares this one.
+      const odd = await hit("/api/login", { method: "POST", body: { name: r.pick(junk), alliance: r.pick(junk), other: r.pick(junk), ...(r.chance(0.5) ? { code: r.pick(["", null, "   "]) } : {}) } }, "nobody (odd sign-in)");
+      if (odd?.status === 200 && (!odd.data?.you?.name || !odd.data.you.team || odd.data.you.role !== "guest")) {
+        await anomaly(null, "fuzz", `an odd sign-in was accepted as ${JSON.stringify(odd.data.you)}`);
+      }
     } else if (kind === "admin") {
       // Broken admin requests only: nothing here is a valid reset or import.
       const token = await tokenOf(admin).catch(() => "");
@@ -1682,14 +2081,18 @@ async function fuzzer() {
     } else if (kind === "raw") {
       await hit("/api/op", { method: "POST", token: editor, body: r.pick(raw) || " " }, "an editor (raw body)");
     } else if (kind === "forged") {
-      const forged = `${Buffer.from(JSON.stringify({ n: "x", a: "", r: r.pick(["admin", "constructor", "editor"]), k: r.int(1, 50), e: Date.now() + 1e9 })).toString("base64url")}.${r.pick(["AAAA", "", "x".repeat(43)])}`;
+      const forged = `${Buffer.from(JSON.stringify({ n: "x", a: "", t: "STRY", r: r.pick(["admin", "constructor", "editor"]), k: r.int(1, 50), e: Date.now() + 1e9 })).toString("base64url")}.${r.pick(["AAAA", "", "x".repeat(43)])}`;
       const res = await hit("/api/op", { method: "POST", token: forged, body: { op: { t: "reset" } } }, "a forged session");
       if (res && res.status === 200) await anomaly(null, "fuzz", "a forged session was allowed to reset the plan");
       const peek = await hit("/api/admin", { token: forged }, "a forged session");
       if (peek && peek.status === 200) await anomaly(null, "fuzz", "a forged session could read the passcodes");
+      const plan = await hit("/api/state", { token: forged }, "a forged session");
+      if (plan && plan.status === 200) await anomaly(null, "fuzz", "a forged session could read the plan");
+      const log = await hit("/api/admin/signins", { token: forged }, "a forged session");
+      if (log && log.status === 200) await anomaly(null, "fuzz", "a forged session could read the sign-in log");
     } else if (kind === "routes") {
       const method = r.pick(["GET", "POST", "PUT", "DELETE"]);
-      await hit(r.pick(["/api/admin", "/api/nope", "/api/state/extra", "/api/op", "/api/login", "/api/setup"]), { method, token: editor, body: method !== "GET" && r.chance(0.5) ? { x: 1 } : undefined }, "an editor (odd route)");
+      await hit(r.pick(["/api/admin", "/api/admin/signins", "/api/admin/signins/extra", "/api/nope", "/api/state/extra", "/api/op", "/api/login", "/api/setup"]), { method, token: editor, body: method !== "GET" && r.chance(0.5) ? { x: 1 } : undefined }, "an editor (odd route)");
       const peek = await hit("/api/admin", { token: editor }, "an editor");
       if (peek && peek.status === 200) await anomaly(null, "fuzz", "a leader could read the passcodes");
     } else if (kind === "socket") {
@@ -1726,16 +2129,40 @@ async function fuzzer() {
 
 // ----------------------------------------------------- silent listeners
 
-/** People who only keep the page open. Each must hear every change exactly once, in order. */
+/**
+ * People who signed in to watch and only keep the page open. Each must hear every change
+ * exactly once, in order, for as long as their session lasts.
+ */
 function listener(index) {
   const who = `listener ${index + 1}`;
   let stopped = false;
   let reported = false;
+  let token = "";
+  let asking = false;
+  // A new passcode ends every session: sign in again, as the page would ask its person to.
+  const signIn = async (ws) => {
+    if (asking || stopped) return;
+    asking = true;
+    try {
+      while (!stopped && ws.readyState === 1) {
+        const body = { name: `Silent ${index + 1}`, other: "QUIET", ...(board.viewCode ? { code: board.viewCode } : {}) };
+        const res = await api(server.url, "/api/login", { method: "POST", body }).catch(() => null);
+        if (res?.status === 200) {
+          token = res.data.token;
+          ws.send(JSON.stringify({ type: "auth", token }));
+          return;
+        }
+        await sleep(700); // the plan is private for a moment, or the passcode changed while asking
+      }
+    } finally {
+      asking = false;
+    }
+  };
   const connect = () => {
     if (stopped) return;
     let last;
     const ws = new WebSocket(`${server.url.replace("http", "ws")}/api/ws`);
-    ws.onopen = () => ws.send(JSON.stringify({ type: "auth", token: "" }));
+    ws.onopen = () => (token ? ws.send(JSON.stringify({ type: "auth", token })) : signIn(ws));
     ws.onmessage = (event) => {
       if (event.data === "pong") return;
       let msg;
@@ -1744,9 +2171,17 @@ function listener(index) {
       } catch {
         return;
       }
-      if (msg.type === "hello") last = last === undefined ? msg.version : Math.max(last, msg.version);
+      if (msg.type === "locked") {
+        // Changes made while signed out are not ours to hear: start counting again from the next hello.
+        last = undefined;
+        signIn(ws);
+      } else if (msg.type === "hello") last = last === undefined ? msg.version : Math.max(last, msg.version);
       else if (msg.type === "op") {
         listenerOps += 1;
+        if (last === undefined && !reported) {
+          reported = true;
+          anomaly(null, who, `heard change ${msg.version} before being let in`);
+        }
         if (last !== undefined && msg.version !== last + 1 && !reported) {
           reported = true;
           anomaly(null, who, `heard change ${msg.version} straight after ${last}: a change was skipped or repeated`);
@@ -1785,6 +2220,7 @@ function planProblems(plan) {
     if (!a.tag || !a.name) out.push(`alliance ${a.id} has no tag or name`);
     if (a.corner && !["tl", "tr", "bl", "br"].includes(a.corner)) out.push(`alliance ${a.id} has corner ${a.corner}`);
     if (a.cap !== undefined && ![6, 7, 8].includes(a.cap)) out.push(`alliance ${a.id} has city cap ${JSON.stringify(a.cap)}`);
+    for (const [stage, cap] of Object.entries(a.caps || {})) if (!/^[1-6]$/.test(stage) || ![7, 8].includes(cap)) out.push(`alliance ${a.id} has city cap ${JSON.stringify(cap)} at stage ${stage}`);
   }
   for (const key of Object.keys(plan)) if (!["meta", "alliances", "cities", "layout", "hubs"].includes(key)) out.push(`unexpected part "${key}" in the plan`);
   for (const [id, c] of Object.entries(plan.cities)) {
@@ -1795,6 +2231,19 @@ function planProblems(plan) {
     if (String(c.notes || "").length > 600) out.push(`${id} notes are too long`);
     if (typeof (c.notes ?? "") !== "string" || typeof (c.coords ?? "") !== "string") out.push(`${id} has a non-text note or coordinates`);
     if (c.date && !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) out.push(`${id} has date ${c.date}`);
+    if (c.stages !== undefined) {
+      if (!c.stages || typeof c.stages !== "object" || !Object.keys(c.stages).length) out.push(`${id} has empty stage settings stored`);
+      for (const [s, holder] of Object.entries(c.stages || {})) {
+        if (!["1", "2", "3", "4", "5", "6"].includes(s)) out.push(`${id} has a setting for unlock stage "${s}"`);
+        else if (CITY_BY_ID[id] && CITY_BY_ID[id].level > Number(s)) out.push(`${id} is held at stage ${s}, before its level opens`);
+        if (typeof holder !== "string" || (holder && !ids.has(holder))) out.push(`${id} at stage ${s} points at missing alliance ${JSON.stringify(holder)}`);
+      }
+    }
+  }
+  for (const [s, row] of Object.entries(plan.meta?.unlock || {})) {
+    if (!["1", "2", "3", "4", "5", "6", "7"].includes(s)) out.push(`the unlock schedule has stage "${s}"`);
+    if (row.when !== undefined && (typeof row.when !== "string" || row.when.length > 24)) out.push(`unlock stage ${s} has a bad note`);
+    if (s === "7" && row.off) out.push("the last unlock stage is switched off");
   }
   for (const [id, pos] of Object.entries(plan.layout)) {
     if (!CITY_BY_ID[id]) out.push(`unknown city "${id}" in the layout`);
@@ -1827,7 +2276,12 @@ async function compareScreen(p, truth) {
     return {
       stats: [text("stat-assigned"), text("stat-unassigned"), text("stat-contested"), text("stat-finalized"), text("stat-alliances"), text("stat-hubs")].join("|"),
       colorBy: window.__planner.ui.colorBy,
+      stage: window.__planner.ui.stage,
+      sealed: ids(".marker.sealed"),
+      chips: [...document.querySelectorAll("#stage-chips .stage-chip")].map((n) => `${n.dataset.stage}${n.getAttribute("aria-pressed") === "true" ? "*" : ""}`).join(","),
       fills: Object.fromEntries([...document.querySelectorAll(".cell[data-id]")].map((c) => [c.dataset.id, c.style.fill])),
+      tags: Object.fromEntries([...document.querySelectorAll('.marker[data-kind="city"] text.who')].map((n) => [n.closest(".marker").dataset.id, n.textContent])),
+      legend: [...document.querySelectorAll("#legend .legend-chip")].map((n) => `${n.dataset.alliance}:${n.querySelector("b").textContent}:${n.querySelector("span").textContent}`).join(","),
       finalized: ids(".marker.locked"),
       contested: ids(".marker.contested"),
       held: ids(".hub.held"),
@@ -1845,9 +2299,15 @@ async function compareScreen(p, truth) {
       jumps: window.__jumps.splice(0),
     };
   });
-  const plan = truth.plan;
-  const stats = planStats(plan);
   const out = [];
+  // Each person looks at the unlock stage they chose: the screen is held against the plan as that stage shows it.
+  const active = stagesOf(truth.plan);
+  if (!active.includes(dom.stage)) out.push(`is on unlock stage ${dom.stage}, which is switched off`);
+  // The full plan's button comes first, then the stages in order.
+  const wantChips = [...active.filter((s) => s === FULL_STAGE), ...active.filter((s) => s !== FULL_STAGE)].map((s) => `${s}${s === dom.stage ? "*" : ""}`).join(",");
+  if (dom.chips !== wantChips) out.push(`the stage buttons read ${dom.chips}, the plan says ${wantChips}`);
+  const plan = planAt(truth.plan, dom.stage);
+  const stats = planStats(plan, dom.stage);
   const hubs = hubsOf(plan);
   const hubsHeld = hubs.filter((h) => h.holder && plan.alliances.some((a) => a.id === h.holder));
   const wantStats = [stats.assigned, stats.unassigned, stats.contested, stats.finalized, stats.alliances, `${hubs.filter((h) => h.holder).length} / ${hubs.length}`].join("|");
@@ -1860,8 +2320,14 @@ async function compareScreen(p, truth) {
       out.push(`${city.id} is painted ${dom.fills[city.id] || "blank"}, it should be ${want || "blank"}`);
       break;
     }
+    // The alliance's tag under the label says the same as the colour.
+    if ((dom.tags[city.id] || "") !== (a ? a.tag : "")) {
+      out.push(`${city.id} is tagged ${dom.tags[city.id] || "nothing"}, it should be ${a ? a.tag : "nothing"}`);
+      break;
+    }
   }
   const sorted = (list) => list.sort().join(",");
+  if (dom.sealed !== sorted(CITIES.filter((c) => c.level > dom.stage).map((c) => c.id))) out.push(`the cities shown as still locked do not match unlock stage ${dom.stage}`);
   if (dom.finalized !== sorted(CITIES.filter((c) => cityOf(plan, c.id).locked).map((c) => c.id))) out.push("the finalized markers do not match the plan");
   if (dom.contested !== sorted(CITIES.filter((c) => cityOf(plan, c.id).status === "Contested").map((c) => c.id))) out.push("the contested markers do not match the plan");
   if (dom.held !== sorted(hubsHeld.map((h) => h.id))) out.push("the held trade hubs do not match the plan");
@@ -1870,9 +2336,11 @@ async function compareScreen(p, truth) {
   if (dom.hubs !== wantHubs) out.push(`the map shows trade hubs ${dom.hubs || "none"}, the plan has ${wantHubs || "none"}`);
   const wantRoster = [...plan.alliances.map((a) => `${a.id}:${stats.perAlliance[a.id].cities}/${stats.perAlliance[a.id].cap}`), `__none:${stats.openCities}`].join(",");
   if (dom.roster !== wantRoster) out.push(`the alliance table reads ${dom.roster}, the plan says ${wantRoster}`);
+  const wantLegend = plan.alliances.map((a) => `${a.id}:${a.tag}:${stats.perAlliance[a.id].cities}`).join(",");
+  if (dom.legend !== wantLegend) out.push(`the strip of alliances under the map reads ${dom.legend}, the plan says ${wantLegend}`);
   if (dom.title !== plan.meta.title) out.push(`the title reads "${dom.title}", the plan says "${plan.meta.title}"`);
   if (truth.log[0] && !dom.activity.includes(truth.log[0].text)) out.push(`the latest change "${truth.log[0].text}" is not in Recent changes`);
-  if (dom.blocked) out.push("shows the passcode screen although the plan is open");
+  if (dom.blocked) out.push("shows the sign-in screen although this person is signed in");
   if (dom.lockNotice !== !!plan.meta.locked) out.push("the locked notice does not match the plan");
   if (dom.overflow > 0) out.push(`the page is ${dom.overflow}px wider than the screen`);
   if (dom.jumps.length) out.push(`the page jumped while this person was not touching it: ${[...new Set(dom.jumps)].slice(0, 3).join("; ")}`);
@@ -1892,6 +2360,16 @@ async function checkpoint(label) {
   }
   const entry = { at: elapsed(), label };
   try {
+    // A screen only shows the plan to someone signed in: anyone signed out a moment ago signs back in first.
+    for (const p of people) {
+      try {
+        const s = await state(p);
+        if (s.dialogs.some((d) => d !== "login-dialog")) await settle(p);
+        await identity(p);
+      } catch (err) {
+        await anomaly(p, "checkpoint", `could not sign back in before the comparison: ${err.message}`);
+      }
+    }
     const token = await tokenOf(admin);
     let ms = -1;
     try {
@@ -1936,6 +2414,7 @@ async function main() {
   admin = await join(cast[0], 0);
   await admin.page.waitForSelector("#login-dialog[open]");
   await typeInto(admin, "#login-name", admin.name);
+  await choose(admin, "#login-alliance", admin.alliance);
   await typeInto(admin, "#login-code", board.adminCode);
   await press(admin, "#login-submit", { what: "Create admin passcode" });
   await admin.page.waitForFunction(() => window.__planner.store.session.role === "admin", null, { timeout: 10000 });
@@ -1960,6 +2439,26 @@ async function main() {
   await Promise.all([...lives, checker]);
   await checkpoint("final check");
   stopListeners.forEach((stop) => stop());
+
+  // Everyone who used the planner is in the sign-in log, and only the admin can read it.
+  const signins = await api(server.url, "/api/admin/signins", { token: await tokenOf(admin) });
+  if (signins.status !== 200) await anomaly(admin, "sign-in log", `the admin could not read the sign-in log (${signins.status})`);
+  else {
+    const { entries, total } = signins.data;
+    for (const p of people) {
+      const mine = entries.filter((e) => e.name === p.name && e.kind !== "refused");
+      if (!mine.length && total <= entries.length) await anomaly(p, "sign-in log", "used the planner but is not in the sign-in log");
+      const want = p.kind === "admin" ? "admin" : p.kind === "leader" ? "editor" : "";
+      if (want && mine.length && !mine.some((e) => e.role === want)) await anomaly(p, "sign-in log", `is logged as ${[...new Set(mine.map((e) => e.role))].join(", ")}, never as ${want}`);
+    }
+    if (entries.some((e) => !e.name || !e.team)) await anomaly(null, "sign-in log", "an entry has no name or no alliance");
+    if (entries.some((e) => e.role === "admin" && e.name !== admin.name)) await anomaly(null, "sign-in log", "someone other than the admin is logged as an admin");
+    console.log(`  sign-in log: ${total} entries · ${entries.filter((e) => e.kind === "signin").length} sign-ins · ${entries.filter((e) => e.kind === "refused").length} wrong passcodes`);
+  }
+  for (const p of people.filter((x) => x.kind !== "admin").slice(0, 3)) {
+    const peek = await api(server.url, "/api/admin/signins", { token: await tokenOf(p) });
+    if (peek.status === 200) await anomaly(p, "sign-in log", "someone who is not an admin could read the sign-in log");
+  }
 
   for (const p of people) await collectLatency(p);
   const lat = people.flatMap((p) => p.lat).filter((n) => n >= 0 && n < 60000);

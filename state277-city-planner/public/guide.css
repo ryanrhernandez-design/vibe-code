@@ -1,0 +1,79 @@
+/* State 277 City Planner: the Guide.
+   The header button, the Guide dialog and the "Show me" outline.
+   Uses the variables and control classes from styles.css. */
+
+/* ----------------------------------------------------------- header button */
+
+/* A 40 px square, the height every header control already has. The session row never wraps
+   (the name on the account button shortens instead), so the header keeps its height. */
+#open-guide {
+  flex: none;
+  width: 40px;
+  padding: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--signal);
+}
+
+/* On a phone the button takes 46 to 48 px of the session row from the name beside it, so a
+   name is cut short more often. A cut name now ends in "…" with its start in view (as a flex
+   box it was cut at both ends), and it gets 12 px of its side padding back. Same 40 px height. */
+@media (max-width: 640px) {
+  #account-button { display: block; padding-left: 8px; padding-right: 8px; }
+}
+
+/* Wide screens have room to say what the ? is. */
+@media (min-width: 1021px) {
+  #open-guide { width: auto; padding: 8px 12px; gap: 7px; }
+  #open-guide::after { content: "Guide"; font-size: 0.72rem; font-weight: 500; color: var(--ink); }
+}
+
+/* ------------------------------------------------------------ guide dialog */
+
+/* The title and the close button stay in reach while the sections scroll. The head covers the
+   dialog's own 18 px of padding, so it sits where every other dialog's head sits. */
+#guide-dialog .dialog-head {
+  position: sticky;
+  top: -18px;
+  z-index: 1;
+  margin: -18px -18px 0;
+  padding: 18px 18px 10px;
+  border-bottom: 1px solid var(--seam-soft);
+  background: var(--plate-2);
+}
+
+.guide-list { display: grid; counter-reset: guide; }
+.guide-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--seam-soft);
+}
+.guide-item:first-child { border-top: 0; padding-top: 0; }
+.guide-item h3 { margin-bottom: 5px; color: var(--ink); }
+.guide-item h3::before {
+  counter-increment: guide;
+  content: counter(guide, decimal-leading-zero);
+  margin-right: 8px;
+  color: var(--signal);
+}
+.guide-item p { max-width: 62ch; font-size: 0.95rem; color: var(--ink-dim); }
+.guide-show { white-space: nowrap; }
+
+@media (max-width: 560px) {
+  .guide-item { grid-template-columns: minmax(0, 1fr); }
+  .guide-show { justify-self: start; }
+}
+
+/* ----------------------------------------------------------------- show me */
+
+/* An outline on the real control, nothing laid over the page: every tap still lands. */
+.spot { outline: 2px solid var(--signal); outline-offset: 3px; scroll-margin: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .spot { animation: spot-pulse 1.1s ease-in-out 3; }
+}
+@keyframes spot-pulse {
+  50% { outline-offset: 6px; outline-color: rgba(255, 194, 26, 0.4); }
+}

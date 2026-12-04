@@ -202,6 +202,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 1
 
 .form-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .form-error { color: var(--alert); font-size: 0.92rem; }
+.field-hint { color: var(--ink-dim); font-size: 0.82rem; }
 /* Always shown and two lines tall, so a warning that arrives mid-edit moves nothing. */
 .form-hint { display: flex; align-items: center; box-sizing: border-box; height: calc(2 * 1.3em + 16px); overflow: hidden; padding: 8px 10px; border-left: 3px solid var(--signal); background: rgba(255, 194, 26, 0.08); font-size: 0.92rem; line-height: 1.3; }
 .form-hint[data-kind=""] { border-left-color: var(--seam); background: transparent; color: var(--ink-dim); }
@@ -392,9 +393,19 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 1
 /* The city's id comes second to its level, and is dropped when the whole map is on a phone. */
 .marker text.id { font-size: 7.5px; font-weight: 500; fill: var(--ink-dim); }
 #map.compact-labels .marker text.id { display: none; }
+/* Whose colour the territory has, under the label: the alliance's tag, light on a dark edge so it reads on any colour. */
+.marker text.who { font-size: 8px; font-weight: 700; letter-spacing: 0.03em; fill: #ffffff; stroke: #0c0f12; stroke-width: 2.6px; stroke-linejoin: round; paint-order: stroke; }
+.marker.selected text.who, .marker.capital text.who { fill: #ffffff; }
 .marker .dot { fill: rgba(13, 16, 19, 0.9); stroke: rgba(233, 230, 223, 0.6); stroke-width: 1px; display: none; }
 .marker .lock { fill: var(--signal); stroke: #101316; stroke-width: 1px; display: none; }
 .marker.locked .lock { display: block; }
+/* Someone else online has this territory open: a small eye in their alliance's colour. It never takes a tap. */
+#watchers { pointer-events: none; }
+.watch .eye { fill: #f3efe6; stroke: #0c0f12; stroke-width: 1.6px; paint-order: stroke; }
+.watch .iris { fill: var(--w, #7d8791); stroke: #0c0f12; stroke-width: 0.6px; }
+.watch .pupil { fill: #0c0f12; }
+.watch text.n { fill: #f3efe6; font: 600 7.4px/1 var(--font-mono); letter-spacing: 0.02em; text-anchor: start; dominant-baseline: central; paint-order: stroke; stroke: #0c0f12; stroke-width: 2.6px; stroke-linejoin: round; }
+.marker.found .pill, .marker.found .dot, .hub.found .diamond { stroke: var(--signal); stroke-width: 3px; }
 .marker.high .pill, .marker.high .dot { stroke: var(--signal); stroke-width: 2px; }
 .marker.critical .pill, .marker.critical .dot { stroke: var(--signal); stroke-width: 3px; }
 .marker.contested .pill, .marker.contested .dot { stroke: var(--alert); stroke-width: 2px; stroke-dasharray: 3 2; }
@@ -434,13 +445,6 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 1
 .trade .cargo { fill: var(--c, var(--signal)); stroke: #ffffff; stroke-width: 0.8px; filter: brightness(1.5) saturate(1.2); }
 @keyframes flow-slow { to { stroke-dashoffset: -22; } }
 
-.viewer rect { fill: #101316; stroke: var(--c, var(--ink)); stroke-width: 1.2px; }
-.viewer text { fill: var(--ink); font: 500 8.5px/1 var(--font-mono); dominant-baseline: central; }
-.viewer.compact circle { fill: #101316; stroke: var(--c, var(--ink)); stroke-width: 1.6px; }
-.viewer.compact text { font-size: 6.5px; font-weight: 600; }
-.viewer { pointer-events: none; animation: bob 2.4s ease-in-out infinite; }
-@keyframes bob { 50% { transform: translateY(-2px); } }
-
 .zoom { display: flex; gap: 4px; flex: none; }
 .zoom button { width: 38px; height: 30px; border: 1px solid var(--seam); border-radius: 2px; background: var(--plate-3); font: 600 1.05rem/1 var(--font-mono); cursor: pointer; }
 .zoom button:hover { border-color: var(--signal); color: var(--signal); }
@@ -449,6 +453,73 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 1
 .map-mode { position: absolute; left: 0; right: 0; top: 0; padding: 7px 12px 7px 26px; background: var(--hazard) left / 16px 100% no-repeat, rgba(21, 24, 27, 0.94); border-bottom: 1px solid var(--signal); font: 500 0.76rem/1.3 var(--font-mono); letter-spacing: 0.04em; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
 .map-mode button { flex: none; }
 .map-mode-actions { display: flex; gap: 6px; flex: none; }
+
+/* An earlier unlock stage on screen: levels not open yet are hatched out, a city held only for
+   now has a dashed label, and a change of stage recolours every territory together. */
+.cell.sealed { fill: url(#sealed-hatch); }
+.marker.sealed { opacity: 0.42; }
+/* Picked while choosing and not saved yet. */
+.cell.picked { stroke: var(--signal); stroke-width: 3.5px; stroke-dasharray: 9 5; stroke-linejoin: round; }
+.marker.interim .pill, .marker.interim .dot { stroke: #f3efe6; stroke-width: 1.5px; stroke-dasharray: 3 2; }
+.marker.picked .pill, .marker.picked .dot { stroke: var(--signal); stroke-width: 2px; stroke-dasharray: none; }
+#map.staging .cell { transition: fill 0.8s ease, fill-opacity 0.8s ease, opacity 0.2s; }
+
+/* Who is who: one chip for each alliance, in its map colour. Always this tall, whatever the roster holds. */
+.legend { display: grid; grid-template-columns: repeat(var(--cols, 8), minmax(86px, 1fr)); grid-template-rows: 40px; gap: 4px; padding: 0 0 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.legend::-webkit-scrollbar { display: none; }
+/* Two lines in each chip: tag and city count, then the alliance's power. */
+.legend-chip { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; grid-template-rows: 13px 12px; align-content: center; align-items: center; column-gap: 6px; row-gap: 3px; min-width: 0; height: 40px; padding: 0 7px; border: 1px solid var(--seam-soft); border-radius: 2px; background: var(--plate-3); color: var(--ink); font: 600 0.72rem/1 var(--font-mono); letter-spacing: 0.04em; text-align: left; cursor: pointer; }
+.legend-chip:hover { border-color: var(--ink-dim); }
+.legend-chip i { grid-row: 1 / 3; width: 10px; height: 26px; background: var(--c); box-shadow: 0 0 0 1px rgba(233, 230, 223, 0.35); }
+.legend-chip b { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.legend-chip span { grid-column: 3; color: var(--ink-dim); font-weight: 500; }
+.legend-chip small { grid-column: 2 / 4; grid-row: 2; min-width: 0; overflow: hidden; white-space: nowrap; font: 500 0.68rem/1 var(--font-mono); letter-spacing: 0.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.legend-chip.over span { color: var(--alert); }
+.legend-chip[aria-pressed="true"] { border-color: var(--signal); box-shadow: inset 0 0 0 1px var(--signal); }
+.legend-chip:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
+
+/* The stages themselves: always under the map and always this tall, so the map never moves. */
+.stage-bar { display: grid; gap: 6px; padding: 8px 0 10px; border-top: 1px solid var(--seam-soft); }
+.stage-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.stage-row .eyebrow { flex: none; margin: 0 4px 0 0; }
+.stage-chips { display: flex; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.stage-chip, .stage-play, .stage-step, .stage-caption {
+  height: 36px;
+  border: 1px solid var(--seam);
+  border-radius: 2px;
+  background: var(--plate-3);
+  color: var(--ink-dim);
+  font: 600 0.76rem/1 var(--font-mono);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.stage-chip { position: relative; flex: 1 1 0; min-width: 0; padding: 0 2px; text-transform: uppercase; }
+.stage-chip:hover, .stage-play:hover, .stage-step:hover, .stage-caption:hover { border-color: var(--ink-dim); color: var(--ink); }
+.stage-chip[aria-pressed="true"] { background: var(--signal); border-color: var(--signal); color: var(--signal-ink); }
+/* The full plan: first in the row and green, where the stages are yellow. */
+.stage-chip.full { flex-grow: 1.35; border-color: var(--go); color: var(--go); font-weight: 700; }
+.stage-chip.full:hover { border-color: var(--go); color: #7be3ab; }
+.stage-chip.full[aria-pressed="true"] { background: var(--go); border-color: var(--go); color: #06200f; }
+.stage-chip.over::after { content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--alert); box-shadow: 0 0 0 1px #101316; }
+.stage-play, .stage-step { flex: none; width: 44px; display: grid; place-items: center; padding: 0; }
+.stage-step { font-size: 1.25rem; }
+.stage-play span { width: 0; height: 0; border-style: solid; border-width: 7px 0 7px 12px; border-color: transparent transparent transparent currentColor; }
+.stage-play[aria-pressed="true"] { border-color: var(--signal); color: var(--signal); }
+.stage-play[aria-pressed="true"] span { width: 12px; height: 12px; border: 0; background: currentColor; }
+.stage-play:disabled, .stage-step:disabled { opacity: 0.4; cursor: default; }
+.stage-caption { flex: 1 1 auto; min-width: 0; padding: 0 10px; background: transparent; border-color: var(--seam-soft); color: var(--ink); font-weight: 400; letter-spacing: 0.02em; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.targets { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: min(60vh, 520px); overflow-y: auto; }
+.target { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--seam-soft); border-radius: 2px; background: var(--plate-3); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.target:hover { border-color: var(--signal); }
+.target .swatch { flex: none; width: 10px; height: 20px; background: var(--c); }
+.target.leaves { color: var(--ink-dim); }
+.target.leaves .swatch { background: none; box-shadow: inset 0 0 0 2px var(--c); }
+
+.unlock-rows { display: grid; gap: 6px; }
+.unlock-row { display: grid; grid-template-columns: 68px minmax(0, 1fr) minmax(0, 190px); gap: 8px; align-items: center; }
+.unlock-row > label:first-child { margin: 0; }
+.unlock-row .check { font-size: 0.85rem; align-items: center; }
 
 .map-blocked { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; background: rgba(16, 19, 22, 0.92); text-align: center; padding: 20px; }
 
@@ -466,7 +537,25 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 1
 .claim-count { flex: 1 1 240px; min-width: 0; align-self: center; font-size: 0.9rem; line-height: 1.35; color: var(--ink-dim); }
 .claim-count b { font: 600 1.05rem/1 var(--font-mono); color: var(--ink); white-space: nowrap; }
 .claim-count.full b { color: var(--signal); }
-.claim #claim-done { flex: none; }
+/* Start, then Save and Cancel, joined to the bar above. While choosing it stays at the bottom of the
+   screen for as long as the map column is in view, so Save is always under the thumb. */
+.claim-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px 12px; border: 1px solid var(--seam); border-top: 0; background: var(--plate-2); }
+.claim-actions[hidden] { display: none; }
+/* While choosing: who for, how many, at which stage. One line, so the bar keeps its height. */
+.claim-now { flex: 1 1 100%; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 0.78rem/1.3 var(--font-mono); letter-spacing: 0.04em; color: var(--ink-dim); }
+.claim-now b { color: var(--ink); font-weight: 600; }
+.claim-now .unsaved { color: var(--signal); }
+.button.big { flex: 1 1 0; min-width: 0; min-height: 56px; padding: 10px 16px; font-size: 1.05rem; letter-spacing: 0.1em; }
+.claim-actions #claim-done { flex: 0 0 auto; min-width: 104px; background: transparent; }
+.claim.on + .claim-actions { border-color: var(--signal); box-shadow: inset 4px 0 0 var(--signal); }
+body.choosing .claim-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--signal);
+  box-shadow: inset 4px 0 0 var(--signal), 0 -12px 22px rgba(0, 0, 0, 0.5);
+}
 
 .map-key { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font: 400 0.72rem/1.2 var(--font-mono); letter-spacing: 0.04em; color: var(--ink-dim); }
 .map-key li { display: inline-flex; align-items: center; gap: 7px; }
@@ -478,6 +567,12 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 1
 .key-final { border: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--signal); }
 .key-hub { border: 1.5px solid var(--signal); width: 10px; height: 10px; transform: rotate(45deg); margin: 0 3px; }
 .key-route { border: 0; height: 0; border-top: 2px dotted var(--ink); width: 20px; }
+.key-interim { border: 1.5px dashed #f3efe6; background: rgba(233, 230, 223, 0.22); }
+.key-sealed { border-color: #39424b; background: repeating-linear-gradient(45deg, #14181c 0 3px, #39424b 3px 5px); }
+.key-watch { border: 0; width: 17px; height: 11px; flex: none; background: none; }
+.key-watch path { fill: #f3efe6; stroke: #0c0f12; stroke-width: 1px; }
+.key-watch circle { fill: #7d8791; }
+.key-watch circle + circle { fill: #0c0f12; }
 .map-help { margin-top: 6px; font-size: 0.9rem; color: var(--ink-dim); max-width: 70ch; }
 
 /* ------------------------------------------------------------------ editor */
@@ -489,6 +584,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 1
 .editor-head h2 { font-size: 2rem; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 2px; }
 .level-badge { padding: 4px 7px; border: 1px solid var(--signal); color: var(--signal); font: 500 0.7rem/1 var(--font-mono); letter-spacing: 0.1em; }
 .stamp { margin-top: 4px; font: 400 0.72rem/1.3 var(--font-mono); color: var(--ink-dim); height: 1.3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stamp.also { margin-top: 2px; color: var(--ink); }
 .editor-head > div { min-width: 0; }
 .eyebrow.final { color: var(--signal); }
 
@@ -509,6 +605,10 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 1
 .roster .swatch { flex: none; width: 12px; height: 22px; background: var(--c); }
 .roster .who b { font: 600 0.86rem/1.1 var(--font-mono); letter-spacing: 0.04em; }
 .roster .who small { display: block; font-size: 0.76rem; color: var(--ink-dim); max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+/* The alliance's power, then its name: the power is never the part that is cut short. */
+.roster .who .sub { display: flex; align-items: baseline; gap: 6px; }
+.roster .who .pw { flex: none; font: 600 0.8rem/1.25 var(--font-mono); letter-spacing: 0.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.roster .who .sub small { flex: 0 1 auto; min-width: 0; max-width: 104px; }
 .roster .home { color: var(--signal); font-size: 0.8rem; margin-left: 5px; }
 .roster td.total { font-weight: 600; font-size: 0.92rem; color: var(--ink); }
 .roster td.total b { font-weight: 600; }
@@ -561,10 +661,24 @@ dialog:not([open]) { display: none; }
 .alliance-row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: center; }
 .alliance-add { display: grid; gap: 8px; }
 
+.signins-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.signins-tools .check { margin-right: auto; align-items: center; }
+.signins { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; max-height: min(56vh, 520px); overflow-y: auto; }
+.signins li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 9px 0; border-top: 1px solid var(--seam-soft); font-size: 0.92rem; }
+.signins li:first-child { border-top: 0; }
+.signins .who { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.signins .who b { font: 600 0.7rem/1.2 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-dim); }
+.signins .what { text-align: right; }
+.signins small { grid-column: 1 / -1; font: 400 0.7rem/1.4 var(--font-mono); color: var(--ink-dim); overflow-wrap: anywhere; }
+.signins li.visit .what { color: var(--ink-dim); }
+.signins li.refused .what { color: var(--alert); }
+.signins li.empty { display: block; color: var(--ink-dim); }
 .people { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
 .people li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--seam-soft); }
 .people li:first-child { border-top: 0; }
 .people i { width: 10px; height: 10px; background: var(--c, var(--ink-dim)); flex: none; }
+.people li > span { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.people .where { justify-self: start; padding: 0; border: 0; background: none; color: var(--signal); font: inherit; font-size: 0.86rem; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .people small { margin-left: auto; font: 400 0.68rem/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-dim); }
 
 #copy-text { font: 400 0.76rem/1.4 var(--font-mono); min-height: 200px; }
@@ -636,10 +750,22 @@ body.choosing > .toast { bottom: auto; top: 14px; animation-name: toast-down; }
   .stat b { font-size: 1.5rem; }
   .stat-quiet { display: none; }
   .map-frame { padding: 0 6px; }
+  /* Two rows of four on a phone; a longer roster scrolls sideways inside the strip. */
+  .legend { grid-template-columns: repeat(var(--cols-phone, 4), minmax(calc(25% - 3px), 1fr)); grid-template-rows: repeat(2, 40px); }
+  .legend-chip { padding: 0 5px; column-gap: 5px; font-size: 0.7rem; letter-spacing: 0.02em; }
+  .stage-row .eyebrow { display: none; }
+  .claim { gap: 8px 10px; }
+  .claim #paint-field { flex: 1 1 150px; }
+  .stage-chip, .stage-play, .stage-step, .stage-caption { height: 40px; }
+  /* Two short lines on a phone, in the same fixed box. */
+  .stage-caption { font-size: 0.7rem; line-height: 1.25; padding: 0 6px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .unlock-row { grid-template-columns: 68px minmax(0, 1fr); }
+  .unlock-row .check, .unlock-row > span { grid-column: 2; }
   .corner { font-size: 0.66rem; }
   .corner small { display: none; }
   .compass { display: none; }
   .roster .who small { max-width: 104px; }
+  .roster .who .sub small { max-width: 50px; } /* with the power before it, the line is as wide as it was */
   .roster .num { font-size: 0.74rem; }
   .alliance-row { grid-template-columns: 44px 72px minmax(0, 1fr); }
   .alliance-row > .button { grid-column: 1 / -1; }
@@ -651,6 +777,7 @@ body.choosing > .toast { bottom: auto; top: 14px; animation-name: toast-down; }
   /* Three actions on one row, so the place kept for Admin is not an empty row of its own. */
   .toolbar-actions .button { padding-left: 8px; padding-right: 8px; }
   .roster .who small { max-width: 78px; }
+  .roster .who .sub small { display: none; } /* no room for the name beside the power: the tag says who it is */
   .roster td, .roster th { padding-left: 3px; }
   .roster .num { font-size: 0.7rem; }
   .session { gap: 6px; }

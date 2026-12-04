@@ -18,9 +18,20 @@ import {
   freeHubId,
   positionOf,
   allianceOf,
-  capOf,
+  capAt,
   CAP_MAX,
   citiesOf,
+  FULL_STAGE,
+  stagesOf,
+  stageOpen,
+  stageUnlock,
+  holderAt,
+  citiesAt,
+  planAt,
+  stageTargets,
+  overCapAt,
+  checkOp,
+  applyOp,
   emptyCity,
   planStats,
   draftFromCorners,
@@ -32,6 +43,7 @@ import {
 import { territories, ringsPath } from "./voronoi.js";
 import { createStore } from "./stores.js";
 import { renderPlanImage } from "./export-image.js";
+import { initGuide } from "./guide.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 const $ = (id) => document.getElementById(id);
@@ -72,6 +84,9 @@ const ui = {
   hubs: true,
   routes: true,
   paint: "",
+  stage: FULL_STAGE, // the unlock stage on screen; the last one is the full plan
+  target: -1, // which of the stage's targets the stepper is on, or -1
+  playing: false,
   moveMode: false,
   savingCity: false,
   view: { x: 0, y: 0, w: MAP_W, h: MAP_H },
@@ -80,6 +95,7 @@ const ui = {
   // edited since, `Dirty` whether there are any, `Merged` whether others changed the record meanwhile.
   cityDirty: false,
   cityBase: "",
+  cityStage: 0, // the unlock stage the open record was last drawn for
   cityTouched: {},
   cityMerged: false,
   hubDirty: false,
@@ -87,6 +103,9 @@ const ui = {
   hubTouched: {},
   tempPos: null, // { id, x, y } while an admin drags a marker
   sending: 0, // changes on their way to the server
+  claim: null, // who the bar under the map is about; null means the alliance this person signed in with
+  claimKey: "", // whose bar that is
+  savingPicks: false,
 };
 
 let store;
@@ -95,6 +114,8 @@ const stage = $("map-stage");
 const layer = {};
 const cellEls = {};
 const markerEls = {};
+const whoEls = {}; // under each city's label: the tag of the alliance whose colour the territory has
+const whoAbove = new Set(); // cities on the bottom edge of the map, whose tag goes over the label instead
 const labelParts = {}; // city id -> the pieces of its label
 let labelsCompact = null;
 const hubEls = {};
@@ -105,6 +126,19 @@ let tradeKey = "";
 let optionsKey = "";
 
 const plan = () => store.plan;
+// Cities picked while choosing and not saved yet: city id -> who should hold it ("" for nobody).
+const picks = new Map();
+// The plan with those picks in it, which is what Save would leave. Worked out once a draw.
+let draftPlan = null;
+const drafted = () => draftPlan || plan();
+// The plan as the map shows it: picks included, at the unlock stage on screen. Worked out once a draw.
+let view = null;
+const shown = () => view || drafted();
+const staged = () => ui.stage < FULL_STAGE;
+/** Who holds a city in `p` at the stage on screen. */
+const holderIn = (p, id) => (staged() ? holderAt(p, id, ui.stage) : cityOf(p, id).planned || "");
+/** How many cities an alliance holds at the stage on screen, picks included. */
+const heldNow = (allianceId) => (staged() ? citiesAt(drafted(), allianceId, ui.stage) : citiesOf(drafted(), allianceId));
 const canEdit = () => store.canEdit;
 const isAdmin = () => store.isAdmin;
 
@@ -116,6 +150,11 @@ function buildMap() {
   const grid = s("g", { class: "grid" });
   for (let x = 50; x < MAP_W; x += 50) grid.append(s("line", { x1: x, y1: 0, x2: x, y2: MAP_H }));
   for (let y = 50; y < MAP_H; y += 50) grid.append(s("line", { x1: 0, y1: y, x2: MAP_W, y2: y }));
+  // Hatching for the territories whose level has not opened yet at the stage on screen.
+  const hatch = s("pattern", { id: "sealed-hatch", width: 9, height: 9, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
+  hatch.append(s("rect", { width: 9, height: 9, fill: "#14181c" }), s("line", { x1: 0, y1: 0, x2: 0, y2: 9, stroke: "#39424b", "stroke-width": 3 }));
+  const defs = s("defs");
+  defs.append(hatch);
   layer.cells = s("g", { id: "cells" });
   layer.routes = s("g", { id: "routes" });
   layer.trades = s("g", { id: "trades" });
@@ -123,11 +162,11 @@ function buildMap() {
   layer.pings = s("g", { id: "pings" });
   layer.hubs = s("g", { id: "hubs" });
   layer.markers = s("g", { id: "markers" });
-  layer.viewers = s("g", { id: "viewers" });
+  layer.watch = s("g", { id: "watchers" });
   layer.scan = s("rect", { class: "scan", x: 0, y: 0, width: 5, height: MAP_H });
   // Hubs sit above the city labels: a label over a hub would leave no way to tap the hub, while a
   // city under a hub can still be opened by its territory.
-  svg.append(grid, layer.cells, layer.routes, layer.trades, layer.selection, layer.pings, layer.markers, layer.hubs, layer.viewers, layer.scan);
+  svg.append(defs, grid, layer.cells, layer.routes, layer.trades, layer.selection, layer.pings, layer.markers, layer.hubs, layer.watch, layer.scan);
 
   for (const city of CITIES) {
     const cell = s("path", { class: `cell${city.level === 7 ? " capital-cell" : ""}`, "data-id": city.id, "data-kind": "city" });
@@ -142,6 +181,7 @@ function buildMap() {
       const label = s("text", { y: 0.5 });
       label.textContent = "CAP";
       marker.append(label, s("circle", { class: "lock", cx: 13, cy: -13, r: 3.4 }));
+      whoEls[city.id] = s("text", { class: "who", y: 31.5 });
     } else {
       // The level leads, because it is what people plan by; the id (A7, B4) follows where there is room.
       const pill = s("rect", { class: "pill", y: -8, height: 16, rx: 2 });
@@ -152,7 +192,10 @@ function buildMap() {
       const lock = s("circle", { class: "lock", cy: -8, r: 3.2 });
       marker.append(pill, s("circle", { class: "dot", r: 4.2 }), level, name, lock);
       labelParts[city.id] = { pill, level, name, lock };
+      whoEls[city.id] = s("text", { class: "who", y: 15 });
     }
+    // Whose colour this is, in words. Small and still, and it never takes a tap.
+    marker.append(whoEls[city.id]);
     markerEls[city.id] = marker;
     layer.markers.append(marker);
   }
@@ -170,7 +213,7 @@ function syncHubs() {
     live.add(hub.id);
     const old = hubEls[hub.id];
     if (old && old.dataset.level === String(hub.level)) continue;
-    const r = 6 + Math.max(hub.level, 1) * 2.4; // a hub of unknown level is drawn as the smallest
+    const r = hubRadius(hub.level);
     const g = s("g", { class: `hub lv${hub.level}`, "data-id": hub.id, "data-kind": "hub", "data-level": hub.level, tabindex: "0", role: "button" });
     g.append(
       s("circle", { class: "halo", r: r + 2 }),
@@ -190,6 +233,8 @@ function syncHubs() {
   }
   return hubs;
 }
+
+const hubRadius = (level) => 6 + Math.max(level, 1) * 2.4; // a hub of unknown level is drawn as the smallest
 
 const toUnits = (pos) => ({ x: (pos.x / 100) * MAP_W, y: (pos.y / 100) * MAP_H });
 
@@ -261,9 +306,16 @@ function placeMarkers() {
   for (const city of CITIES) {
     const p = cityPoint(city.id);
     markerEls[city.id].setAttribute("transform", `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${k})`);
+    if (city.level === 7) continue;
+    // A tag under a label on the bottom edge would be cut off by the edge of the map.
+    const above = p.y + 20 * Number(k) > MAP_H;
+    if (above === whoAbove.has(city.id)) continue;
+    if (above) whoAbove.add(city.id);
+    else whoAbove.delete(city.id);
+    whoEls[city.id].setAttribute("y", above ? "-14" : "15");
   }
   placeHubs();
-  placeViewers();
+  renderWatchers();
 }
 
 function placeHubs() {
@@ -278,10 +330,10 @@ function placeHubs() {
 // ------------------------------------------------------------ map: render
 
 function matchesFilters(cityId) {
-  const c = cityOf(plan(), cityId);
+  const c = cityOf(shown(), cityId);
   const f = ui.filters;
-  const shown = ui.colorBy === "owner" ? c.owner : c.planned;
-  if (f.alliance === "__none" ? shown : f.alliance && shown !== f.alliance) return false;
+  const whose = ui.colorBy === "owner" ? c.owner : c.planned;
+  if (f.alliance === "__none" ? whose : f.alliance && whose !== f.alliance) return false;
   if (f.level && String(CITY_BY_ID[cityId].level) !== f.level) return false;
   if (f.status && c.status !== f.status) return false;
   return true;
@@ -300,7 +352,7 @@ const STATUS_OPACITY = {
 
 function renderMap() {
   updateGeometry();
-  const p = plan();
+  const p = shown();
   for (const city of CITIES) {
     const c = cityOf(p, city.id);
     const a = allianceOf(p, ui.colorBy === "owner" ? c.owner : c.planned);
@@ -308,8 +360,18 @@ function renderMap() {
     const marker = markerEls[city.id];
     const visible = matchesFilters(city.id);
     cell.style.fill = a ? safeColor(a.color) : "";
+    if (whoEls[city.id].textContent !== (a ? a.tag : "")) whoEls[city.id].textContent = a ? a.tag : "";
     cell.style.fillOpacity = a ? String(ui.colorBy === "owner" ? 0.85 : STATUS_OPACITY[c.status] ?? 0.6) : "";
     cell.classList.toggle("dim", !visible);
+    // An earlier unlock stage: levels not open yet are hatched out, and a city someone holds
+    // only for now, not in the full plan, has a dashed label.
+    cell.classList.toggle("sealed", !!c.sealed);
+    marker.classList.toggle("sealed", !!c.sealed);
+    marker.classList.toggle("interim", !!c.interim && !!c.planned);
+    // Picked while choosing and not saved yet.
+    const picked = picks.has(city.id);
+    cell.classList.toggle("picked", picked);
+    marker.classList.toggle("picked", picked);
     marker.classList.toggle("dim", !visible);
     marker.classList.toggle("selected", ui.selected === city.id);
     marker.classList.toggle("locked", !!c.locked);
@@ -317,11 +379,14 @@ function renderMap() {
     marker.classList.toggle("high", c.priority === "high");
     marker.classList.toggle("critical", c.priority === "critical");
     const planned = allianceOf(p, c.planned);
-    marker.setAttribute(
-      "aria-label",
-      `${city.id}, ${LEVEL_LABELS[city.level]}, ${planned ? `planned for ${planned.tag}, ${c.status}` : "no plan yet"}`,
-    );
+    const says = c.sealed
+      ? `still locked at ${stageUnlock(ui.stage)}`
+      : staged()
+        ? planned ? `held by ${planned.tag} at ${stageUnlock(ui.stage)}` : `nobody holds it at ${stageUnlock(ui.stage)}`
+        : planned ? `planned for ${planned.tag}, ${c.status}` : "no plan yet";
+    marker.setAttribute("aria-label", `${city.id}, ${LEVEL_LABELS[city.level]}, ${says}${picked ? ", picked, not saved yet" : ""}`);
   }
+  svg.classList.toggle("staged", staged());
   for (const record of syncHubs()) {
     const a = allianceOf(p, record.holder);
     const g = hubEls[record.id];
@@ -343,10 +408,11 @@ function renderMap() {
   layer.selection.setAttribute("d", CITY_BY_ID[ui.selected] ? ringsPath(cellRings[ui.selected]) : "");
   renderRoutes();
   renderTrades();
+  renderWatchers();
 }
 
 function renderRoutes() {
-  const p = plan();
+  const p = shown();
   const key = JSON.stringify([
     p.alliances.map((a) => [a.id, a.corner, a.color]),
     CITIES.map((c) => p.cities[c.id]?.planned || ""),
@@ -395,6 +461,89 @@ function renderTrades() {
   });
 }
 
+/** Who else online has each city or hub open: id -> the people, in the order the server lists them. */
+function watchers() {
+  const me = store.session;
+  const myTeam = allianceOf(plan(), me.alliance)?.tag || me.team || "";
+  const open = new Map();
+  for (const person of store.presence?.people || []) {
+    if (!person.focus || (person.name === me.name && person.alliance === myTeam)) continue;
+    if (!open.has(person.focus)) open.set(person.focus, []);
+    open.get(person.focus).push(person);
+  }
+  return open;
+}
+
+const personLabel = (x) => `${x.name}${x.alliance ? ` [${x.alliance}]` : ""}`;
+const shortName = (name) => (name.length > 8 ? `${name.slice(0, 7)}\u2026` : name);
+
+/**
+ * Marks each territory another person online has open: a small eye in their alliance's colour,
+ * with their name where the labels have room for it and the eye alone on a phone showing the
+ * whole map. The marks sit above everything else on the map, so a hub next door never hides one.
+ */
+function renderWatchers() {
+  if (!store || !layer.watch) return;
+  const open = watchers();
+  const k = markerScale().toFixed(4);
+  const marks = [];
+  for (const [id, el] of [...Object.entries(markerEls), ...Object.entries(hubEls)]) {
+    const list = open.get(id);
+    el.classList.toggle("watched", !!list);
+    if (!list) continue;
+    const city = CITY_BY_ID[id];
+    const point = city ? cityPoint(id) : hubPoint(id);
+    if (!point || (!city && !ui.hubs)) continue;
+    // Over the left end of the label, clear of the finalized dot on its right.
+    let at = [-15, -21];
+    if (!city) at = [-hubRadius(hubOf(plan(), id).level) * 0.5, -hubRadius(hubOf(plan(), id).level) - 4.5];
+    else if (city.level !== 7) at = [-labelWidth(id, labelsCompact) / 2 + 6.5, whoAbove.has(id) ? 14.5 : -14.5]; // clear of the alliance's tag
+    const g = s("g", {
+      class: "watch",
+      "data-id": id,
+      transform: `translate(${point.x.toFixed(1)} ${point.y.toFixed(1)}) scale(${k}) translate(${at[0].toFixed(1)} ${at[1].toFixed(1)})`,
+    });
+    g.style.setProperty("--w", list[0].color ? safeColor(list[0].color) : "#7d8791");
+    const title = s("title");
+    title.textContent = `${list.map(personLabel).join(", ")} ${list.length === 1 ? "has" : "have"} this open`;
+    const text = s("text", { class: "n", x: 11, y: 0.6 });
+    const more = list.length > 1 ? `+${list.length - 1}` : "";
+    text.textContent = labelsCompact ? (more ? String(list.length) : "") : `${shortName(list[0].name)}${more ? ` ${more}` : ""}`;
+    g.append(title, s("path", { class: "eye", d: "M-8.5 0Q0 -7.4 8.5 0Q0 7.4 -8.5 0Z" }), s("circle", { class: "iris", r: 3.3 }), s("circle", { class: "pupil", r: 1.3 }), text);
+    marks.push(g);
+  }
+  layer.watch.replaceChildren(...marks);
+  renderAlso();
+}
+
+/** The line in an open record that says who else has it open. Always there, so it never moves the form. */
+function renderAlso() {
+  if (!store) return;
+  const list = (ui.selected && watchers().get(ui.selected)) || [];
+  const text = list.length ? `Also open: ${list.map(personLabel).join(", ")}` : "";
+  for (const id of ["city-also", "hub-also"]) {
+    $(id).textContent = text;
+    $(id).title = text;
+  }
+}
+
+/** Brings a city or hub into view and marks it for a moment, without opening its record. */
+function showOnMap(id) {
+  const point = CITY_BY_ID[id] ? cityPoint(id) : HUB_BY_ID[id] ? hubPoint(id) : null;
+  const el = markerEls[id] || hubEls[id];
+  if (!point || !el) return;
+  const v = ui.view;
+  const inside = point.x > v.x + v.w * 0.12 && point.x < v.x + v.w * 0.88 && point.y > v.y + v.h * 0.12 && point.y < v.y + v.h * 0.88;
+  if (!inside) setView({ x: point.x - v.w / 2, y: point.y - v.h / 2, w: v.w });
+  $("map-frame").scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
+  ping(id);
+  const clear = () => document.querySelectorAll("#map .found").forEach((node) => node.classList.remove("found"));
+  clear(); // one at a time: stepping through targets moves the outline along
+  el.classList.add("found");
+  clearTimeout(showOnMap.timer);
+  showOnMap.timer = setTimeout(clear, 4000);
+}
+
 function ping(id, color) {
   if (reducedMotion) return;
   const point = CITY_BY_ID[id] ? cityPoint(id) : HUB_BY_ID[id] ? hubPoint(id) : null;
@@ -412,40 +561,241 @@ function ping(id, color) {
   }
 }
 
-function placeViewers() {
-  layer.viewers.replaceChildren();
-  const people = store?.presence?.people || [];
-  const k = markerScale();
-  const compact = pxPerUnit() < 0.62; // roughly: the whole map on a phone
-  const seen = {};
-  for (const person of people) {
-    if (!person.focus || (person.name === store.session.name && person.role === store.session.role)) continue;
-    const point = CITY_BY_ID[person.focus] ? cityPoint(person.focus) : HUB_BY_ID[person.focus] ? hubPoint(person.focus) : null;
-    if (!point) continue;
-    const stack = (seen[person.focus] = (seen[person.focus] || 0) + 1);
-    const g = s("g", { class: compact ? "viewer compact" : "viewer", "data-name": person.name, transform: `translate(${point.x.toFixed(1)} ${point.y.toFixed(1)}) scale(${k.toFixed(4)})` });
-    let inner;
-    if (compact) {
-      // Small map: a badge with the person's initial on the corner of the label, which stays readable.
-      inner = s("g", { transform: `translate(${10 + (stack - 1) * 9} -8)` });
-      const dot = s("circle", { r: 5 });
-      if (person.color) dot.style.setProperty("--c", safeColor(person.color));
-      const text = s("text", { x: 0, y: 0.4, "text-anchor": "middle" });
-      text.textContent = person.name.slice(0, 1).toUpperCase();
-      inner.append(dot, text);
-    } else {
-      const label = person.name.slice(0, 12);
-      const w = 10 + label.length * 5.3;
-      inner = s("g", { transform: `translate(0 ${-11 - stack * 13})` });
-      const rect = s("rect", { x: -w / 2, y: -6.5, width: w, height: 13, rx: 1.5 });
-      if (person.color) rect.style.setProperty("--c", safeColor(person.color));
-      const text = s("text", { x: 0, y: 0.5, "text-anchor": "middle" });
-      text.textContent = label;
-      inner.append(rect, text);
+// ------------------------------------------------------------ unlock stages
+//
+// The game opens cities level by level. The bar under the map steps through those stages: at
+// each one the map shows who holds what then, with the levels not open yet hatched out. The
+// last stage is the full plan. Which stage is on screen is this person's own choice and is
+// never sent anywhere.
+
+/** Keeps the stage on screen to one that is in use, and works out the plan as that stage shows it. */
+function syncStage() {
+  const list = stagesOf(plan());
+  if (!list.includes(ui.stage)) {
+    ui.stage = list.find((n) => n > ui.stage) || FULL_STAGE; // an admin switched the stage off
+    ui.target = -1;
+    if (picks.size) {
+      picks.clear();
+      toast("That unlock stage was switched off. The cities you picked were not saved.", true);
     }
-    g.append(inner);
-    layer.viewers.append(g);
   }
+  syncPicks();
+  draftPlan = picks.size ? withPicks(plan()) : null;
+  view = staged() ? planAt(drafted(), ui.stage) : null;
+}
+
+/** The change that gives a city to `holder` ("" for nobody) at the stage on screen. */
+function holdOp(id, holder) {
+  if (staged()) return { t: "stage", s: ui.stage, id, holder };
+  return { t: "city", id, patch: holder ? { planned: holder, status: "Proposed" } : { planned: "", status: "Unassigned" } };
+}
+
+/** `p` with every pick in it, apart from the one for `skip`. */
+function withPicks(p, skip = "") {
+  const copy = { ...p, cities: { ...p.cities } };
+  for (const [id, holder] of picks) if (id !== skip) applyOp(copy, holdOp(id, holder));
+  return copy;
+}
+
+/** Keeps choosing, and what was picked, in step with who is signed in and with the plan. */
+function syncPicks() {
+  const p = plan();
+  const me = canEdit() ? `${store.session.name}\n${store.session.alliance}` : "";
+  if (me !== ui.claimKey) {
+    // Someone else is at the controls: the bar starts from their own alliance, switched off.
+    ui.claimKey = me;
+    ui.claim = null;
+    ui.paint = "";
+  }
+  const known = (value) => !value || value === "__clear" || !!allianceOf(p, value);
+  if (!known(ui.claim)) ui.claim = null;
+  if (!canEdit() || (p.meta.locked && !isAdmin()) || !known(ui.paint)) ui.paint = "";
+  if (!ui.paint) return void picks.clear();
+  for (const [id, want] of picks) {
+    const gone =
+      want === holderIn(p, id) || // someone saved that very change meanwhile
+      (want && !allianceOf(p, want)) || // the alliance left the roster
+      (cityOf(p, id).locked && !isAdmin()) || // finalized meanwhile
+      (staged() && CITY_BY_ID[id].level > ui.stage);
+    if (gone) picks.delete(id);
+  }
+}
+
+const tagOf = (id) => allianceOf(plan(), id)?.tag || "nobody";
+
+function targetText(target) {
+  const where = `${target.id} · ${target.level === 7 ? "Capital" : `L${target.level}`}`;
+  if (!target.to) return `${tagOf(target.from)} leaves ${where}`;
+  return `${tagOf(target.to)} takes ${where}${target.from ? ` from ${tagOf(target.from)}` : ""}`;
+}
+
+let stagesKey = "";
+
+function renderStages() {
+  const p = plan();
+  const list = stagesOf(p);
+  const targets = stageTargets(p, ui.stage);
+  if (ui.target >= targets.length) ui.target = -1;
+  const over = list.map((n) => overCapAt(p, n).length > 0);
+  const key = JSON.stringify([list, over, p.meta.unlock || {}, ui.stage]);
+  if (key !== stagesKey) {
+    stagesKey = key;
+    // The full plan comes first, in its own colour: it is the one everybody reads. Then the stages in order.
+    const order = [...list.filter((n) => n === FULL_STAGE), ...list.filter((n) => n !== FULL_STAGE)];
+    $("stage-chips").replaceChildren(
+      ...order.map((n) => {
+        const when = p.meta.unlock?.[n]?.when || "";
+        const full = n === FULL_STAGE;
+        const tooMany = over[list.indexOf(n)];
+        return h("button", {
+          type: "button",
+          class: `stage-chip${full ? " full" : ""}${tooMany ? " over" : ""}`,
+          "data-stage": String(n),
+          "aria-pressed": String(n === ui.stage),
+          title: `${full ? "The full plan: everything open" : `${stageOpen(n)} open`}${when ? `: ${when}` : ""}${tooMany ? ". An alliance is over its city cap here." : ""}`,
+          text: full ? "All" : `L${n}`,
+        });
+      }),
+    );
+  }
+  const play = $("stage-play");
+  play.setAttribute("aria-pressed", String(ui.playing));
+  play.setAttribute("aria-label", ui.playing ? "Stop" : "Play through the unlock stages");
+  play.disabled = list.length < 2;
+
+  const when = p.meta.unlock?.[ui.stage]?.when || "";
+  const caption = $("stage-caption");
+  const count = targets.length === 1 ? "1 target" : `${targets.length} targets`;
+  // One line, whatever it says: the map above must not move when the stage or the plan changes.
+  caption.textContent =
+    ui.target >= 0 ? `${ui.target + 1} of ${targets.length} · ${targetText(targets[ui.target])}` : `${stageOpen(ui.stage)} open${when ? ` · ${when}` : ""} · ${count}`;
+  caption.title = "Show every target at this stage";
+  $("target-prev").disabled = !targets.length;
+  $("target-next").disabled = !targets.length;
+  if ($("targets-dialog").open) renderTargets();
+}
+
+/** Moves the map to another unlock stage. Every territory that changes hands changes together. */
+function setStage(next) {
+  if (next === ui.stage || !stagesOf(plan()).includes(next)) return;
+  const p = plan();
+  const was = ui.stage;
+  const changed = CITIES.filter((c) => holderAt(p, c.id, was) !== holderAt(p, c.id, next) || c.level > was !== c.level > next).map((c) => c.id);
+  ui.stage = next;
+  ui.target = -1;
+  render();
+  if (reducedMotion) return;
+  svg.classList.add("staging"); // a slower change of colour than a single edit gets
+  clearTimeout(setStage.timer);
+  setStage.timer = setTimeout(() => svg.classList.remove("staging"), 1300);
+  for (const id of changed) {
+    const cell = cellEls[id];
+    cell.classList.remove("flash");
+    void cell.getBoundingClientRect();
+    cell.classList.add("flash");
+    setTimeout(() => cell.classList.remove("flash"), 1200);
+  }
+}
+
+const PLAY_STEP = 2400; // long enough to read each stage
+const UNSAVED = "Save or cancel the cities you picked first.";
+
+function stopPlaying() {
+  if (!ui.playing) return;
+  ui.playing = false;
+  clearTimeout(stopPlaying.timer);
+  renderStages();
+}
+
+/** Plays the stages one after another, from the first if the map is on the last, and stops on the full plan. */
+function startPlaying() {
+  const list = stagesOf(plan());
+  if (list.length < 2) return;
+  if (picks.size) return void toast(UNSAVED, true);
+  // Taps choose cities for the stage on screen: not while the stage is changing by itself.
+  if (ui.paint) ui.claim = ui.paint;
+  ui.paint = "";
+  ui.playing = true;
+  if (ui.stage === list[list.length - 1]) setStage(list[0]);
+  renderStages();
+  const step = () => {
+    const now = stagesOf(plan());
+    const at = now.indexOf(ui.stage);
+    if (!ui.playing || at < 0 || at >= now.length - 1) return stopPlaying();
+    setStage(now[at + 1]);
+    if (ui.stage === now[now.length - 1]) return stopPlaying();
+    stopPlaying.timer = setTimeout(step, PLAY_STEP);
+  };
+  stopPlaying.timer = setTimeout(step, PLAY_STEP);
+}
+
+/** Steps to the next or previous target of the stage on screen and shows it on the map. */
+function stepTarget(by) {
+  const targets = stageTargets(plan(), ui.stage);
+  if (!targets.length) return;
+  ui.target = ui.target < 0 ? (by > 0 ? 0 : targets.length - 1) : (ui.target + by + targets.length) % targets.length;
+  renderStages();
+  showOnMap(targets[ui.target].id);
+}
+
+function renderTargets() {
+  const p = plan();
+  const targets = stageTargets(p, ui.stage);
+  const when = p.meta.unlock?.[ui.stage]?.when || "";
+  $("targets-title").textContent = `Targets: ${stageOpen(ui.stage).toLowerCase()} open`;
+  $("targets-lead").textContent = targets.length
+    ? `${when ? `${when}. ` : ""}What changes hands when this stage starts. Tap one to see it on the map.`
+    : `${when ? `${when}. ` : ""}Nothing changes hands when this stage starts.`;
+  // The rows are rebuilt only when the list itself changes: a change elsewhere in the plan must
+  // not swap them out under a finger.
+  const key = JSON.stringify([ui.stage, targets, p.alliances.map((a) => [a.id, a.tag, a.color])]);
+  const fresh = key !== renderTargets.key;
+  renderTargets.key = key;
+  const over = overCapAt(p, ui.stage);
+  $("targets-over").hidden = !over.length;
+  $("targets-over").textContent = over.length ? `Over the city cap at this stage: ${over.map((x) => `${tagOf(x.id)} ${x.have} of ${x.cap}`).join(", ")}. Take cities off here, or raise the cap.` : "";
+  if (!fresh) return;
+  $("targets-list").replaceChildren(
+    ...targets.map((target, i) => {
+      const a = allianceOf(p, target.to || target.from);
+      return h(
+        "li",
+        {},
+        h(
+          "button",
+          { type: "button", class: `target${target.to ? "" : " leaves"}`, "data-target": String(i), "data-id": target.id },
+          h("span", { class: "swatch", style: { "--c": safeColor(a?.color) } }),
+          h("span", { text: targetText(target) }),
+        ),
+      );
+    }),
+  );
+}
+
+function bindStages() {
+  $("stage-chips").addEventListener("click", (e) => {
+    const chip = e.target.closest("button[data-stage]");
+    if (!chip) return;
+    // Picks belong to the stage they were made at.
+    if (picks.size && Number(chip.dataset.stage) !== ui.stage) return void toast(UNSAVED, true);
+    stopPlaying();
+    setStage(Number(chip.dataset.stage));
+  });
+  $("stage-play").addEventListener("click", () => (ui.playing ? stopPlaying() : startPlaying()));
+  $("target-prev").addEventListener("click", () => stepTarget(-1));
+  $("target-next").addEventListener("click", () => stepTarget(1));
+  $("stage-caption").addEventListener("click", () => {
+    renderTargets();
+    openDialog($("targets-dialog"));
+  });
+  $("targets-list").addEventListener("click", (e) => {
+    const row = e.target.closest("button[data-target]");
+    if (!row) return;
+    ui.target = Number(row.dataset.target);
+    closeDialog($("targets-dialog"));
+    renderStages();
+    showOnMap(row.dataset.id);
+  });
 }
 
 // ------------------------------------------------------- map: zoom and pan
@@ -672,27 +1022,82 @@ async function send(op, okMessage) {
   }
 }
 
+/** Sends several changes that belong together: all of them are saved, or none. */
+async function sendAll(ops, okMessage) {
+  if (ops.length === 1) return send(ops[0], okMessage);
+  ui.sending += 1;
+  try {
+    await store.sendAll(ops);
+    if (okMessage) toast(okMessage);
+    return true;
+  } catch (err) {
+    toast(err.message || "That change could not be saved.", true);
+    return false;
+  } finally {
+    ui.sending -= 1;
+  }
+}
+
 function activate(id, kind) {
-  if (kind === "city" && ui.paint && canEdit() && !ui.moveMode) return void paintCity(id);
+  if (kind === "city" && ui.paint && canEdit() && !ui.moveMode) return void pickCity(id);
   select(id);
 }
 
 const choosing = new Map(); // city id -> when it was last tapped while choosing
 
-/** Choosing cities: a tap adds the city to the chosen alliance, a second tap takes it off again. */
-async function paintCity(id) {
-  // A double tap, or a second tap before the first is saved, must not add a city and take it straight off.
+/**
+ * Choosing cities: a tap picks the city for the chosen alliance, a second tap takes it off again.
+ * Nothing is sent until Save. The map shows the picks at once, as the plan would be with them in it.
+ */
+function pickCity(id) {
+  if (ui.savingPicks) return;
+  // A double tap must not pick a city and take it straight off.
   const last = choosing.get(id);
-  if (last && (last === "saving" || Date.now() - last < 600)) return;
-  const c = cityOf(plan(), id);
-  const off = ui.paint === "__clear" || c.planned === ui.paint;
-  const patch = off ? { planned: "", status: "Unassigned" } : { planned: ui.paint, ...(c.status === "Unassigned" ? { status: "Proposed" } : {}) };
-  if (patch.planned === c.planned && (!patch.status || patch.status === c.status)) return;
-  choosing.set(id, "saving");
+  if (last && Date.now() - last < 600) return;
+  choosing.set(id, Date.now());
+  const p = plan();
+  const now = holderIn(drafted(), id);
+  const want = ui.paint === "__clear" || now === ui.paint ? "" : ui.paint;
+  if (want === now) return;
+  if (want === holderIn(p, id)) {
+    picks.delete(id); // back to how it is saved
+    return render();
+  }
+  // The rules Save will meet on the server, tried now on the plan with the other picks in it.
+  const checked = checkOp(holdOp(id, want), withPicks(p, id), store.kind === "local" ? "admin" : store.session.role);
+  if (checked.error) return toast(checked.error, true);
+  picks.set(id, want);
+  render();
+}
+
+/** Sends every pick together. The server takes all of them or none. */
+async function savePicks() {
+  if (!picks.size || ui.savingPicks) return;
+  const p = plan();
+  // Cities are taken off first, so that an alliance at its cap can swap one city for another.
+  const off = [];
+  const on = [];
+  for (const [id, want] of picks) {
+    const saved = holderIn(p, id);
+    if (want === saved) continue;
+    if (saved) off.push(holdOp(id, ""));
+    if (want) on.push(holdOp(id, want));
+  }
+  const n = picks.size;
+  const where = staged() ? ` from ${stageUnlock(ui.stage)}` : "";
+  ui.savingPicks = true;
+  ui.sending += 1;
+  renderClaim();
   try {
-    await send({ t: "city", id, patch }, null);
+    await store.sendAll([...off, ...on]);
+    picks.clear();
+    toast(`Saved ${n} ${n === 1 ? "city" : "cities"}${where}.`);
+  } catch (err) {
+    toast(err.message || "Those cities could not be saved.", true);
   } finally {
-    choosing.set(id, Date.now());
+    ui.sending -= 1;
+    ui.savingPicks = false;
+    render();
   }
 }
 
@@ -725,17 +1130,19 @@ function fillSelect(select, options, keep = true) {
 
 function renderOptions() {
   const p = plan();
-  const key = JSON.stringify([canEdit(), ...p.alliances.map((a) => [a.id, a.tag, a.name])]);
+  // Before sign-in the plan is closed: the server sends just the alliances to choose from.
+  const signIn = (store.access.blocked && store.roster?.length ? store.roster : p.alliances).map((a) => [a.id, `${a.tag} · ${a.name}`]);
+  const key = JSON.stringify([canEdit(), ...p.alliances.map((a) => [a.id, a.tag, a.name]), signIn]);
   if (key === optionsKey) return;
   optionsKey = key;
   const list = p.alliances.map((a) => [a.id, `${a.tag} · ${a.name}`]);
   fillSelect($("filter-alliance"), [["", "All alliances"], ["__none", "No alliance yet"], ...list]);
   for (const id of ["city-planned", "city-owner", "city-backup", "hub-holder"]) fillSelect($(id), [["", "None"], ...list]);
-  // Picking an alliance here switches choosing on: every city tapped after that is added to it.
-  fillSelect($("paint"), canEdit() ? [["", "Off"], ...list, ["__clear", "Nobody: tap cities to clear them"]] : [["", "Leaders only"]]);
-  fillSelect($("login-alliance"), [["", "Not listed"], ...list]);
+  // Who the cities are for. It starts on the alliance this person signed in with; picking someone here starts choosing for them.
+  fillSelect($("paint"), canEdit() ? [["", "Pick an alliance"], ...list, ["__clear", "Nobody: tap cities to clear them"]] : [["", "Leaders only"]]);
+  fillSelect($("login-alliance"), [["", "Choose your alliance"], ...signIn, [OTHER_ALLIANCE, "Other alliance"]]);
+  syncLoginOther();
   if (ui.filters.alliance && $("filter-alliance").value !== ui.filters.alliance) ui.filters.alliance = $("filter-alliance").value;
-  if (ui.paint && $("paint").value !== ui.paint) ui.paint = $("paint").value;
 }
 
 // ------------------------------------------------------------------ panels
@@ -820,8 +1227,24 @@ function renderEditor() {
   if (cityId) {
     const record = cityOf(p, cityId);
     const fields = cityFields(record);
+    // At an unlock stage the alliance field is who holds the city at that stage, saved for that
+    // stage alone; every other field is the full plan. A level still locked there has no holder.
+    const sealed = staged() && CITY_BY_ID[cityId].level > ui.stage;
+    if (staged()) fields.planned = sealed ? "" : holderAt(p, cityId, ui.stage);
+    const moved = ui.cityStage !== ui.stage;
+    if (moved) {
+      // Another stage came on screen: the alliance field starts again from that stage's holder.
+      if (ui.cityTouched.planned) {
+        delete ui.cityTouched.planned;
+        $("city-planned").value = fields.planned;
+        if (!Object.keys(ui.cityTouched).length) ui.cityDirty = false;
+      }
+      ui.cityStage = ui.stage;
+    }
     const base = JSON.stringify(fields);
     const editable = canEdit() && !lockedPlan && (!record.locked || isAdmin());
+    $("city-planned-label").textContent = staged() ? `Planned alliance · L${ui.stage}` : "Planned alliance";
+    $("city-planned").disabled = sealed;
     $("city-name").textContent = cityId === "Capital" ? "Capital" : cityId;
     $("city-level").textContent = LEVEL_LABELS[CITY_BY_ID[cityId].level];
     $("city-level").hidden = cityId === "Capital";
@@ -835,15 +1258,21 @@ function renderEditor() {
     $("city-eyebrow").classList.toggle("final", !!record.locked);
     if (base !== ui.cityBase) {
       const fresh = !ui.cityDirty || !ui.cityBase;
-      ui.cityMerged = fillForm(CITY_INPUTS, fields, ui.cityTouched, fresh);
+      ui.cityMerged = fillForm(CITY_INPUTS, fields, ui.cityTouched, fresh) && !moved;
       ui.cityBase = base;
       if (fresh) ui.cityDirty = false;
     }
     if (ui.cityMerged && editable) hint = "Someone else just changed this city. Your edits are kept.";
+    else if (staged() && (!hint || !canEdit())) {
+      // A reason the form is closed to a leader (finalized, plan locked) still comes first.
+      hint = sealed
+        ? `Still locked at ${stageUnlock(ui.stage)}. Press a later stage, or All, to plan it.`
+        : `The alliance is for ${stageUnlock(ui.stage)} only. The other fields are the full plan.`;
+    }
     // Nothing below may change the height of the form because of what someone else did: on a
     // tablet the record is a sheet resting on the bottom of the screen, so one row more or less
     // moves every control under the finger. Rows come and go with this person's role only.
-    const kind = !editable ? "readonly" : hint ? "conflict" : "";
+    const kind = !editable ? "readonly" : staged() && !ui.cityMerged ? "stage" : hint ? "conflict" : "";
     $("form-hint").textContent = hint || "Saving sends only the fields you changed.";
     $("form-hint").dataset.kind = kind;
     $("city-fields").disabled = !editable;
@@ -888,8 +1317,8 @@ function renderEditor() {
 }
 
 function renderStats() {
-  const p = plan();
-  const stats = planStats(p);
+  const p = shown();
+  const stats = planStats(p, ui.stage);
   $("stat-assigned").textContent = stats.assigned;
   $("stat-unassigned").textContent = stats.unassigned;
   $("stat-contested").textContent = stats.contested;
@@ -903,7 +1332,7 @@ function renderStats() {
   const levels = [1, 2, 3, 4, 5, 6, 7];
   const numCell = (n, extra = "") => h("td", { class: `num${n ? "" : " zero"}${extra}`, text: String(n || 0) });
   const rows = p.alliances.map((a) => {
-    const row = stats.perAlliance[a.id] || { total: 0, cities: 0, cap: capOf(a), levels: {} };
+    const row = stats.perAlliance[a.id] || { total: 0, cities: 0, cap: capAt(a, ui.stage), levels: {} };
     return h(
       "tr",
       { class: ui.filters.alliance === a.id ? "active" : "", "data-alliance": a.id, tabindex: "0" },
@@ -919,7 +1348,13 @@ function renderStats() {
             {},
             h("b", { text: a.tag }),
             a.corner ? h("span", { class: "home", title: `Starts ${CORNERS[a.corner].toLowerCase()}`, text: CORNER_GLYPH[a.corner] }) : null,
-            h("small", { text: [a.name, formatPower(a.power)].filter(Boolean).join(" · ") }),
+            // Power first and in bright type: on a narrow screen the name is what gets cut short, never the power.
+            h(
+              "div",
+              { class: "sub" },
+              a.power ? h("span", { class: "pw", title: `Alliance power ${Number(a.power).toLocaleString("en-US")}`, text: formatPower(a.power) }) : null,
+              h("small", { text: a.name }),
+            ),
           ),
         ),
       ),
@@ -934,7 +1369,10 @@ function renderStats() {
     );
   });
   const open = {};
-  for (const city of CITIES) if (!cityOf(p, city.id).planned) open[city.level] = (open[city.level] || 0) + 1;
+  for (const city of CITIES) {
+    const c = cityOf(p, city.id);
+    if (!c.planned && !c.sealed) open[city.level] = (open[city.level] || 0) + 1;
+  }
   rows.push(
     h(
       "tr",
@@ -946,12 +1384,49 @@ function renderStats() {
   );
   body.replaceChildren(...rows);
 
+  renderLegend(p, stats);
+
   for (const corner of Object.keys(CORNERS)) {
     const a = p.alliances.find((x) => x.corner === corner);
     const node = $(`corner-${corner}`);
     node.replaceChildren();
     if (a) node.append(h("i", { style: { "--c": safeColor(a.color) } }), h("span", { text: a.tag }), h("small", { text: "starts here" }));
   }
+}
+
+/**
+ * Who is who: one chip for each alliance under the map, with its colour, its tag, its power and
+ * how many cities it has at the stage on screen. A tap picks that alliance out on the map; a second tap
+ * shows everyone again. The strip keeps its height whatever the roster holds.
+ */
+function renderLegend(p, stats) {
+  const box = $("legend");
+  const n = p.alliances.length;
+  box.style.setProperty("--cols", String(Math.max(8, n)));
+  box.style.setProperty("--cols-phone", String(Math.max(4, Math.ceil(n / 2))));
+  const when = staged() ? ` at ${stageUnlock(ui.stage)}` : "";
+  box.replaceChildren(
+    ...p.alliances.map((a) => {
+      const row = stats.perAlliance[a.id] || { cities: 0, cap: capAt(a, ui.stage) };
+      const on = ui.filters.alliance === a.id;
+      const power = formatPower(a.power);
+      return h(
+        "button",
+        {
+          type: "button",
+          class: `legend-chip${row.cities > row.cap ? " over" : ""}`,
+          "data-alliance": a.id,
+          "aria-pressed": String(on),
+          "aria-label": `${a.tag}, ${a.name}${power ? `, power ${power}` : ""}: ${row.cities} of ${row.cap} cities${when}. ${on ? "Tap to show every alliance again." : "Tap to pick it out on the map."}`,
+          title: `${a.tag} · ${a.name}${power ? ` · power ${Number(a.power).toLocaleString("en-US")}` : ""}: ${row.cities} of ${row.cap} cities${when}`,
+        },
+        h("i", { style: { "--c": safeColor(a.color) } }),
+        h("b", { text: a.tag }),
+        h("span", { text: String(row.cities) }),
+        h("small", { text: power }), // always there, so a chip is the same height with or without it
+      );
+    }),
+  );
 }
 
 let lastLogKey = "";
@@ -1010,7 +1485,7 @@ function renderStrip(advance = false) {
   $("chip-assign").hidden = !painting;
   if (painting) {
     const a = allianceOf(p, ui.paint);
-    $("chip-assign").textContent = ui.paint === "__clear" ? "Clearing cities" : `Choosing: ${a?.tag || "?"} ${a ? `${citiesOf(p, a.id)}/${capOf(a)}` : ""}`;
+    $("chip-assign").textContent = ui.paint === "__clear" ? "Clearing cities" : `Choosing: ${a?.tag || "?"} ${a ? `${heldNow(a.id)}/${capAt(a, ui.stage)}` : ""}`;
   }
   $("map-frame").classList.toggle("painting", painting);
   const messages = stripMessages();
@@ -1043,7 +1518,9 @@ function openStatus() {
     const a = allianceOf(p, ui.paint);
     rows.push([
       "Choosing cities",
-      ui.paint === "__clear" || !a ? "Every city you tap is cleared." : `Every city you tap is added to ${a.tag}, or taken off if it already has it. ${citiesOf(p, a.id)} of ${capOf(a)} chosen.`,
+      ui.paint === "__clear" || !a
+        ? "Every city you tap is cleared."
+        : `Every city you tap is picked for ${a.tag}, or taken off if it already has it. Nothing is saved until you press Save. ${heldNow(a.id)} of ${capAt(a, ui.stage)} chosen${staged() ? ` at ${stageUnlock(ui.stage)}` : ""}.`,
     ]);
   }
   if (p.meta.note) rows.push(["Notice", p.meta.note]);
@@ -1070,16 +1547,16 @@ function renderChrome() {
   sync.dataset.state = store.status.state;
   sync.title = store.status.text;
   // A short fixed-width word, so a dropped connection never reflows the header.
-  $("sync-text").textContent = SYNC_WORD[store.status.state] || store.status.text;
+  // "Private" only when the plan needs a passcode: otherwise the person just has not signed in yet.
+  $("sync-text").textContent = store.status.state === "locked" && !store.access.viewLocked ? "Sign in" : SYNC_WORD[store.status.state] || store.status.text;
 
   const account = $("account-button");
   account.hidden = !store.features.login;
-  if (session.role === "guest") {
-    account.textContent = store.access.setupNeeded ? "Set up" : "Sign in to edit";
+  if (!session.name) {
+    account.textContent = store.access.setupNeeded ? "Set up" : "Sign in";
     account.classList.add("primary");
   } else {
-    const role = { admin: "Admin", editor: "Leader", viewer: "Viewer" }[session.role];
-    account.textContent = `${session.name} · ${role}`;
+    account.textContent = `${session.name} · ${ROLE_LABEL[session.role] || "Watching"}`;
     account.classList.remove("primary");
   }
 
@@ -1093,12 +1570,10 @@ function renderChrome() {
   $("manage-alliances").hidden = !isAdmin();
   const paintOff = !canEdit() || (p.meta.locked && !isAdmin());
   $("paint").disabled = paintOff;
-  if (paintOff && ui.paint) {
-    ui.paint = "";
-    $("paint").value = "";
-  }
   $("map-blocked").hidden = !store.access.blocked;
+  $("blocked-text").textContent = store.access.viewLocked ? "This plan is private to state 277." : "Sign in to open the plan.";
   renderClaim();
+  syncSignIn();
 
   // Only notices that never change while the page is open may sit in the page flow.
   const notices = [];
@@ -1137,42 +1612,82 @@ function renderChrome() {
   renderStrip();
 }
 
-/** The alliance the city cap buttons belong to: the one being chosen for, else the one this person signed in with. */
-function claimTarget() {
-  const p = plan();
-  if (ui.paint && ui.paint !== "__clear") return allianceOf(p, ui.paint);
-  return allianceOf(p, store.session.alliance);
+/** Who the bar under the map is about: whoever was picked by hand, else the alliance this person signed in with. */
+function claimValue() {
+  if (!canEdit()) return "";
+  if (ui.paint) return ui.paint;
+  if (ui.claim !== null) return ui.claim;
+  return allianceOf(plan(), store.session.alliance) ? store.session.alliance : "";
 }
 
-/** The bar under the map: who cities are being chosen for, that alliance's city cap, and how many it has. */
+/** The alliance the city cap buttons belong to: the one in the list, else the one this person signed in with. */
+function claimTarget() {
+  const p = plan();
+  const value = claimValue();
+  return allianceOf(p, value && value !== "__clear" ? value : store.session.alliance);
+}
+
+/** The bar under the map: who cities are being chosen for, that alliance's city cap, how many it has, and Save. */
 function renderClaim() {
   const p = plan();
   const may = canEdit() && !(p.meta.locked && !isAdmin());
   const painting = !!ui.paint && canEdit();
+  const value = claimValue();
+  if ($("paint").value !== value) $("paint").value = value;
   const target = canEdit() ? claimTarget() : null;
-  const have = target ? citiesOf(p, target.id) : 0;
-  const cap = target ? capOf(target) : 0;
+  const have = target ? heldNow(target.id) : 0;
+  const cap = target ? capAt(target, ui.stage) : 0; // each unlock stage has its own cap
+  const n = picks.size;
+  // At an earlier unlock stage the count, and every tap, is about that stage only.
+  const when = staged() ? ` at ${stageUnlock(ui.stage)}` : "";
   $("claim").classList.toggle("on", painting);
-  // While choosing, messages go to the top of the screen: at the bottom they would sit on the cap buttons.
+  // While choosing, messages go to the top of the screen: at the bottom they would sit on Save.
   document.body.classList.toggle("choosing", painting);
-  $("claim-done").hidden = !painting;
-  $("cap-label").textContent = target ? `${target.tag} city cap` : "City cap";
+  // The cap belongs to the stage on screen: All and each of L1 to L6 keep their own.
+  const capFor = staged() ? `L${ui.stage}` : "All";
+  $("cap-label").textContent = target ? `${target.tag} city cap · ${capFor}` : `City cap · ${capFor}`;
   for (const button of $("cap-choice").children) {
     button.setAttribute("aria-pressed", String(!!target && Number(button.dataset.cap) === cap));
     button.disabled = !may || !target;
+  }
+  $("claim-actions").hidden = !may;
+  const start = $("claim-start");
+  start.hidden = painting;
+  start.disabled = !value;
+  start.textContent = value === "__clear" ? "Clear cities" : value && target ? `Choose cities for ${target.tag}` : "Choose cities";
+  const save = $("claim-save");
+  save.hidden = !painting;
+  save.disabled = !n || ui.savingPicks;
+  save.textContent = ui.savingPicks ? "Saving" : n ? `Save ${n} ${n === 1 ? "city" : "cities"}` : "Save";
+  const done = $("claim-done");
+  done.hidden = !painting;
+  done.disabled = ui.savingPicks;
+  done.textContent = n ? "Cancel" : "Done";
+  // The same in short on the Save bar, which is what stays on screen while tapping the map.
+  const now = $("claim-now");
+  now.hidden = !painting;
+  if (painting) {
+    const where = staged() ? stageUnlock(ui.stage).replace(/^the /, "") : "Full plan";
+    now.replaceChildren(
+      h("b", { text: ui.paint === "__clear" || !target ? "Clearing cities" : `${target.tag} ${have} of ${cap}` }),
+      ` · ${where}`,
+      ...(n ? [" · ", h("span", { class: "unsaved", text: `${n} not saved` })] : []),
+    );
   }
   const count = $("claim-count");
   count.dataset.alliance = target ? target.id : "";
   count.dataset.have = target ? String(have) : "";
   count.dataset.cap = target ? String(cap) : "";
+  count.dataset.picks = String(n);
   count.classList.toggle("full", !!target && have >= cap);
+  const unsaved = n ? ` ${n} not saved yet: press Save.` : "";
   if (!canEdit()) count.replaceChildren("Leaders sign in to choose cities for their alliance.");
   else if (!may) count.replaceChildren("The plan is locked. Nothing can be chosen until an admin unlocks it.");
-  else if (ui.paint === "__clear") count.replaceChildren("Tap a city on the map to clear its plan.");
-  else if (painting && target && have >= cap) count.replaceChildren(h("b", { text: `${have} of ${cap}` }), ` cities chosen for ${target.tag}: that is its cap. Tap a chosen city to take it off${cap < CAP_MAX ? ", or raise the cap" : ""}.`);
-  else if (painting && target) count.replaceChildren(h("b", { text: `${have} of ${cap}` }), ` cities chosen for ${target.tag}. Tap a city to add it, tap it again to take it off.`);
-  else if (target) count.replaceChildren(h("b", { text: `${have} of ${cap}` }), ` cities planned for ${target.tag}. Pick it in the list, then tap every city it should take.`);
-  else count.replaceChildren("Pick an alliance, then tap every city it should take. Tap a city again to take it off.");
+  else if (painting && ui.paint === "__clear") count.replaceChildren(`${staged() ? `Tap a city to leave it with nobody from ${stageUnlock(ui.stage)}` : "Tap a city to clear its plan"}.${unsaved || " Then press Save."}`);
+  else if (painting && target && have >= cap) count.replaceChildren(h("b", { text: `${have} of ${cap}` }), ` cities for ${target.tag}${when}: that is its cap.${unsaved || ` Tap a chosen city to take it off${cap < CAP_MAX ? ", or raise the cap" : ""}.`}`);
+  else if (painting && target) count.replaceChildren(h("b", { text: `${have} of ${cap}` }), ` cities for ${target.tag}${when}.${unsaved || " Tap each city it takes, tap again to take one off, then press Save."}`);
+  else if (target && value) count.replaceChildren(h("b", { text: `${have} of ${cap}` }), ` cities ${staged() ? "held by" : "planned for"} ${target.tag}${when}.`);
+  else count.replaceChildren("Pick an alliance to choose its cities.");
 }
 
 function render() {
@@ -1184,9 +1699,11 @@ function render() {
     toast(`Trade hub ${gone} was removed from the map.`);
     return;
   }
+  syncStage();
   renderOptions();
   renderMap();
   renderStats();
+  renderStages();
   renderActivity();
   renderEditor();
   renderChrome();
@@ -1227,8 +1744,8 @@ function setMoveMode(on) {
   if (on) {
     ui.hubs = true;
     $("toggle-hubs").setAttribute("aria-pressed", "true");
+    if (ui.paint) ui.claim = ui.paint; // the list keeps who choosing was for
     ui.paint = "";
-    $("paint").value = "";
   }
   render();
 }
@@ -1262,21 +1779,66 @@ function showError(id, message) {
   $(id).hidden = !message;
 }
 
+const OTHER_ALLIANCE = "__other";
+const ROLE_LABEL = { admin: "Admin", editor: "Leader", viewer: "Viewer", guest: "Watching" };
+
+/** Nobody sees the plan before saying who they are, so the sign-in dialog cannot be put away. */
+const mustSignIn = () => !!store && store.features.login && (store.access.blocked || store.access.setupNeeded);
+
+function syncLoginOther() {
+  $("login-other-field").hidden = $("login-alliance").value !== OTHER_ALLIANCE;
+}
+
 function openLogin() {
   const setup = store.access.setupNeeded;
+  const gate = mustSignIn();
+  const s = store.session;
   $("login-title").textContent = setup ? "Set up this planner" : "Sign in";
   $("login-lead").textContent = setup
     ? "This planner is new. Choose the admin passcode now: whoever holds it controls the roster, the passcodes and the plan."
-    : store.access.blocked
-      ? "This plan is private. Enter the passcode from your state leadership."
-      : "Leaders sign in with the passcode shared by state leadership. Your name is shown next to your changes.";
-  $("login-alliance-field").hidden = setup;
+    : !gate
+      ? canEdit()
+        ? "Enter the admin passcode to manage the roster, the passcodes and the plan."
+        : "Enter the passcode from your state leadership to change the plan. Your name is shown next to your changes."
+      : store.access.viewLocked
+        ? "This plan is private. Say who you are and enter the passcode from your state leadership."
+        : "Say who you are to open the plan. Leaders and admins add their passcode. Everyone else leaves it empty and watches.";
+  $("login-close").hidden = gate;
   $("login-code-label").textContent = setup ? "New admin passcode (8 or more characters)" : "Passcode";
+  $("login-code-hint").hidden = setup || !gate || !!store.access.viewLocked;
   $("login-code").autocomplete = setup ? "new-password" : "current-password";
   $("login-submit").textContent = setup ? "Create admin passcode" : "Sign in";
+  if (s.name) {
+    // Someone already watching keeps their name and alliance: only the passcode is new.
+    $("login-name").value = s.name;
+    const listed = [...$("login-alliance").options].some((o) => o.value === s.alliance && s.alliance);
+    $("login-alliance").value = listed ? s.alliance : OTHER_ALLIANCE;
+    if (!listed) $("login-other").value = s.team || "";
+  }
+  syncLoginOther();
   showError("login-error", "");
+  ui.signInOpen = gate;
   openDialog($("login-dialog"));
-  ($("login-name").value ? $("login-code") : $("login-name")).focus();
+  (!$("login-name").value ? $("login-name") : !$("login-alliance").value ? $("login-alliance") : $("login-code")).focus();
+}
+
+/** Opens the sign-in dialog whenever the plan is closed to this person, and puts it away once it is not. */
+function syncSignIn() {
+  const dialog = $("login-dialog");
+  if (mustSignIn()) {
+    if (dialog.open) return;
+    openLogin();
+    // The plan has just closed on this screen: put away whatever was open on it.
+    setTimeout(() => {
+      if (!mustSignIn()) return;
+      for (const other of document.querySelectorAll("dialog[open]")) if (other !== dialog) closeDialog(other);
+      if (ui.moveMode) setMoveMode(false);
+      if (ui.selected) select("");
+    }, 0);
+  } else if (ui.signInOpen) {
+    ui.signInOpen = false;
+    closeDialog(dialog);
+  }
 }
 
 function bindDialogs() {
@@ -1301,12 +1863,34 @@ function bindDialogs() {
   });
 
   $("account-button").addEventListener("click", () => {
-    if (store.session.role === "guest") return openLogin();
     const s2 = store.session;
-    const a = allianceOf(plan(), s2.alliance);
-    const role = { admin: "an admin", editor: "a leader who can edit", viewer: "a viewer" }[s2.role];
-    $("account-lead").textContent = `${s2.name}${a ? ` of ${a.tag}` : ""}, signed in as ${role}.`;
+    if (!s2.name) return openLogin();
+    const team = allianceOf(plan(), s2.alliance)?.tag || s2.team;
+    const role = { admin: "signed in as an admin", editor: "signed in as a leader who can edit", viewer: "signed in as a viewer" }[s2.role] || "watching the plan";
+    $("account-lead").textContent = `${s2.name}${team ? ` of ${team}` : ""}, ${role}.`;
+    // On a phone the Admin button sits inside the folded toolbar: an admin also gets there from their name.
+    $("account-admin").hidden = !isAdmin();
+    $("account-admin").textContent = store.features.signins ? "Admin: passcodes and sign-in log" : "Admin: passcodes and settings";
+    $("account-code").hidden = !store.features.login || isAdmin();
+    $("account-code").textContent = canEdit() ? "Enter the admin passcode" : "Enter a passcode";
     openDialog($("account-dialog"));
+  });
+  $("account-admin").addEventListener("click", () => {
+    closeDialog($("account-dialog"));
+    openAdmin();
+  });
+  $("account-code").addEventListener("click", () => {
+    closeDialog($("account-dialog"));
+    openLogin();
+  });
+  // The sign-in dialog stays until the person has signed in: Escape does not put it away.
+  $("login-dialog").addEventListener("cancel", (e) => {
+    if (mustSignIn()) e.preventDefault();
+  });
+  $("login-dialog").addEventListener("close", () => setTimeout(syncSignIn, 0));
+  $("login-alliance").addEventListener("change", () => {
+    syncLoginOther();
+    if ($("login-alliance").value === OTHER_ALLIANCE) $("login-other").focus();
   });
   $("sign-out").addEventListener("click", async () => {
     closeDialog($("account-dialog"));
@@ -1322,16 +1906,25 @@ function bindDialogs() {
     e.preventDefault();
     const name = $("login-name").value.trim();
     const code = $("login-code").value;
+    const pick = $("login-alliance").value;
+    const other = pick === OTHER_ALLIANCE ? $("login-other").value.trim() : "";
+    const setup = store.access.setupNeeded;
     if (!name) return showError("login-error", "Enter the name people know you by in game.");
-    if (!code) return showError("login-error", "Enter the passcode.");
+    if (!pick || (pick === OTHER_ALLIANCE && !other)) return showError("login-error", "Choose your alliance. If it is not listed, pick Other and type its name.");
+    // Watching needs no passcode. Setting up, a private plan and asking for more than watching do.
+    if (!code && (setup || store.access.viewLocked || !store.access.blocked)) return showError("login-error", "Enter the passcode.");
+    showError("login-error", ""); // the last attempt's message must not sit there while this one is on its way
     $("login-submit").disabled = true;
     try {
-      if (store.access.setupNeeded) await store.setup({ name, code });
-      else await store.login({ name, alliance: $("login-alliance").value, code });
+      const who = { name, alliance: pick === OTHER_ALLIANCE ? "" : pick, other, code };
+      if (setup) await store.setup(who);
+      else await store.login(who);
       $("login-code").value = "";
+      showError("login-error", "");
+      ui.signInOpen = false;
       closeDialog($("login-dialog"));
-      const role = { admin: "admin", editor: "leader", viewer: "viewer" }[store.session.role] || "viewer";
-      toast(`Signed in as ${role}.`);
+      const role = { admin: "admin", editor: "leader", viewer: "viewer" }[store.session.role];
+      toast(role ? `Signed in as ${role}.` : "Signed in. You are watching the plan.");
     } catch (err) {
       showError("login-error", err.message);
     } finally {
@@ -1341,18 +1934,33 @@ function bindDialogs() {
 
   $("presence-button").addEventListener("click", () => {
     const presence = store.presence || { count: 0, people: [] };
-    const named = presence.people.length;
     const rows = presence.people.map((person) =>
       h(
         "li",
         {},
         h("i", { style: { "--c": safeColor(person.color) } }),
-        h("span", { text: `${person.name}${person.alliance ? ` [${person.alliance}]` : ""}${person.focus ? `, looking at ${person.focus}` : ""}` }),
-        h("small", { text: { admin: "Admin", editor: "Leader", viewer: "Viewer" }[person.role] || "" }),
+        h(
+          "span",
+          {},
+          `${person.name}${person.alliance ? ` [${person.alliance}]` : ""}`,
+          person.focus && (CITY_BY_ID[person.focus] || hubOf(plan(), person.focus))
+            ? h("button", {
+                type: "button",
+                class: "where",
+                "data-id": person.focus,
+                text: `looking at ${person.focus}${CITY_BY_ID[person.focus] ? ` (${LEVEL_LABELS[CITY_BY_ID[person.focus].level]})` : " (trade hub)"}: show on map`,
+                onclick: () => {
+                  closeDialog($("presence-dialog"));
+                  showOnMap(person.focus);
+                },
+              })
+            : null,
+        ),
+        h("small", { text: ROLE_LABEL[person.role] || "" }),
       ),
     );
-    const anon = Math.max(0, presence.count - named);
-    if (anon) rows.push(h("li", {}, h("i", {}), h("span", { text: `${anon} viewing without signing in` })));
+    const more = Math.max(0, presence.count - presence.people.length);
+    if (more) rows.push(h("li", {}, h("i", {}), h("span", { text: `and ${more} more` })));
     if (!rows.length) rows.push(h("li", {}, h("span", { text: "Nobody else is here right now." })));
     $("presence-list").replaceChildren(...rows);
     openDialog($("presence-dialog"));
@@ -1459,6 +2067,16 @@ function bindAlliances() {
     $("filter-alliance").value = ui.filters.alliance;
     render();
   });
+  $("legend").addEventListener("click", (e) => {
+    const chip = e.target.closest("button[data-alliance]");
+    if (!chip) return;
+    const id = chip.dataset.alliance;
+    ui.filters.alliance = ui.filters.alliance === id ? "" : id;
+    $("filter-alliance").value = ui.filters.alliance;
+    render();
+    // The strip was drawn again: keep the keyboard on the chip that was pressed.
+    [...$("legend").children].find((el) => el.dataset.alliance === id)?.focus({ preventScroll: true });
+  });
   $("roster-body").addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -1469,6 +2087,8 @@ function bindAlliances() {
 
 // ------------------------------------------------------------------- admin
 
+const STAGE_ROWS = [1, 2, 3, 4, 5, 6, FULL_STAGE];
+
 async function openAdmin() {
   const p = plan();
   $("admin-title-input").value = p.meta.title;
@@ -1476,7 +2096,23 @@ async function openAdmin() {
   $("admin-locked").checked = !!p.meta.locked;
   $("toggle-move").textContent = ui.moveMode ? "Stop moving cities and hubs" : "Move cities and hubs on the map";
   $("admin-codes").hidden = !store.features.passcodes;
+  $("admin-people").hidden = !store.features.signins;
   showError("admin-error", "");
+  $("unlock-rows").replaceChildren(
+    ...STAGE_ROWS.map((n) => {
+      const row = p.meta.unlock?.[n] || {};
+      const name = n === FULL_STAGE ? "Capital" : `Level ${n}`;
+      return h(
+        "div",
+        { class: "unlock-row" },
+        h("label", { for: `unlock-when-${n}`, text: name }),
+        h("input", { type: "text", id: `unlock-when-${n}`, maxlength: "24", autocomplete: "off", placeholder: "When it opens", value: row.when || "" }),
+        n === FULL_STAGE
+          ? h("span", {})
+          : h("label", { class: "check" }, h("input", { type: "checkbox", id: `unlock-off-${n}`, ...(row.off ? { checked: "" } : {}) }), h("span", { text: n === 6 ? "Opens with the Capital" : `Opens with Level ${n + 1}` })),
+      );
+    }),
+  );
   openDialog($("admin-dialog"));
   if (store.features.passcodes) {
     try {
@@ -1490,8 +2126,84 @@ async function openAdmin() {
   }
 }
 
+// ------------------------------------------------------------ sign-in log
+
+let signinRows = [];
+let signinTotal = 0;
+
+function signinWhat(e) {
+  if (e.kind === "refused") return "Wrong passcode";
+  if (e.kind === "setup") return "Set up the planner as admin";
+  if (e.kind === "visit") return `Came back (${(ROLE_LABEL[e.role] || "watching").toLowerCase()})`;
+  return { admin: "Signed in as admin", editor: "Signed in as leader", viewer: "Signed in to view" }[e.role] || "Signed in to watch";
+}
+
+const signinWhen = (at) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+function renderSignins() {
+  const visits = $("signins-visits").checked;
+  const rows = signinRows.filter((e) => visits || e.kind !== "visit");
+  const people = new Set(signinRows.filter((e) => e.kind !== "refused").map((e) => `${e.name.toLowerCase()}|${e.team.toLowerCase()}`)).size;
+  $("signins-lead").textContent = !signinRows.length
+    ? "Nobody has signed in yet."
+    : `${people} ${people === 1 ? "person has" : "people have"} signed in. Newest first${signinTotal > signinRows.length ? `, the latest ${signinRows.length} of ${signinTotal} entries` : ""}. Only admins can open this.`;
+  $("signins-list").replaceChildren(
+    ...rows.map((e) =>
+      h(
+        "li",
+        { class: e.kind === "refused" ? "refused" : e.kind === "visit" ? "visit" : "" },
+        h("span", { class: "who" }, h("strong", { text: e.name || "No name" }), e.team ? h("b", { text: e.team }) : null),
+        h("span", { class: "what", text: signinWhat(e) }),
+        h("small", { text: [signinWhen(e.at), e.device, e.country, e.net ? `network ${e.net}` : ""].filter(Boolean).join(" · ") }),
+      ),
+    ),
+  );
+  if (!rows.length && signinRows.length) $("signins-list").append(h("li", { class: "empty", text: "Only return visits so far. Tick the box to see them." }));
+  $("signins-save").disabled = !signinRows.length;
+}
+
+async function loadSignins() {
+  $("signins-refresh").disabled = true;
+  try {
+    const data = await store.signins();
+    signinRows = Array.isArray(data.entries) ? data.entries : [];
+    signinTotal = data.total || signinRows.length;
+    renderSignins();
+  } catch (err) {
+    signinRows = [];
+    $("signins-list").replaceChildren();
+    $("signins-lead").textContent = err.message;
+    $("signins-save").disabled = true;
+  } finally {
+    $("signins-refresh").disabled = false;
+  }
+}
+
+/** A spreadsheet runs a cell that starts with = + - or @ as a formula: names are typed by anyone, so defuse them. */
+const csvCell = (value) => {
+  const text = String(value ?? "");
+  return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+};
+
+function bindSignins() {
+  $("open-signins").addEventListener("click", () => {
+    $("signins-lead").textContent = "Loading";
+    openDialog($("signins-dialog"));
+    loadSignins();
+  });
+  $("signins-refresh").addEventListener("click", loadSignins);
+  $("signins-visits").addEventListener("change", renderSignins);
+  $("signins-save").addEventListener("click", () => {
+    const head = ["When", "Name", "Alliance", "What", "Device", "Country", "Network"];
+    const lines = signinRows.map((e) => [new Date(e.at).toISOString(), e.name, e.team, signinWhat(e), e.device, e.country, e.net]);
+    const text = [head, ...lines].map((row) => row.map(csvCell).join(",")).join("\r\n");
+    saveFile(`state-${STATE_NUMBER}-sign-ins-${new Date().toISOString().slice(0, 10)}.csv`, new Blob([text], { type: "text/csv" }), text);
+  });
+}
+
 function bindAdmin() {
   $("open-admin").addEventListener("click", openAdmin);
+  bindSignins();
 
   const saveCodes = async (patch, okMessage) => {
     try {
@@ -1529,6 +2241,17 @@ function bindAdmin() {
   $("save-meta").addEventListener("click", () =>
     send({ t: "meta", patch: { title: $("admin-title-input").value, note: $("admin-note").value, locked: $("admin-locked").checked } }, "Plan settings saved."),
   );
+
+  $("save-unlock").addEventListener("click", () => {
+    const unlock = {};
+    for (const n of STAGE_ROWS) unlock[n] = { when: $(`unlock-when-${n}`).value, off: !!$(`unlock-off-${n}`)?.checked };
+    send({ t: "meta", patch: { unlock } }, "Unlock schedule saved.");
+  });
+  $("clear-stages").addEventListener("click", async () => {
+    if (await confirmAction("Clear every stage plan?", "Everything set for the earlier unlock stages is taken off, for everyone. The full plan stays as it is.", "Clear stage plans")) {
+      send({ t: "stageClear", s: 0 }, "Stage plans cleared.");
+    }
+  });
 
   $("toggle-move").addEventListener("click", () => {
     closeDialog($("admin-dialog"));
@@ -1614,7 +2337,9 @@ function bindExport() {
     const button = $("export-png");
     button.disabled = true;
     try {
-      const canvas = await renderPlanImage(plan(), { cellRings, colorBy: ui.colorBy, showHubs: ui.hubs, showRoutes: ui.routes });
+      // The picture is of the stage on screen, and says so.
+      const stageNote = staged() ? `${stageOpen(ui.stage)} open` : "";
+      const canvas = await renderPlanImage(shown(), { cellRings, colorBy: ui.colorBy, showHubs: ui.hubs, showRoutes: ui.routes, stageNote, stage: ui.stage });
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
       if (!blob) throw new Error("no image");
       await saveFile(`state-${STATE_NUMBER}-city-plan-${day()}.png`, blob, "");
@@ -1651,6 +2376,8 @@ function bindForms() {
   $("city-form").addEventListener("change", touchCity);
   $("city-planned").addEventListener("change", () => {
     // Giving a city to an alliance moves it out of "Unassigned" unless the leader picks otherwise.
+    // At an unlock stage the alliance is that stage's holder, and the status stays the full plan's.
+    if (staged()) return;
     const status = $("city-status").value;
     if ($("city-planned").value && status === "Unassigned") $("city-status").value = "Proposed";
     if (!$("city-planned").value && status === "Proposed") $("city-status").value = "Unassigned";
@@ -1665,10 +2392,19 @@ function bindForms() {
     const patch = {};
     for (const [key, value] of Object.entries(now)) if (value !== base[key]) patch[key] = value;
     if (!isAdmin()) delete patch.locked;
-    if (!Object.keys(patch).length) return toast("Nothing changed.");
+    // At an unlock stage the alliance goes to that stage, held to that stage's city cap, and
+    // the full plan keeps its own. Both parts are saved together or not at all.
+    const stage = ui.cityStage;
+    const ops = [];
+    if (stage < FULL_STAGE && "planned" in patch) {
+      ops.push({ t: "stage", s: stage, id, holder: patch.planned });
+      delete patch.planned;
+    }
+    if (Object.keys(patch).length) ops.push({ t: "city", id, patch });
+    if (!ops.length) return toast("Nothing changed.");
     ui.savingCity = true;
     $("save-city").disabled = true;
-    const ok = await send({ t: "city", id, patch }, `Saved ${id}.`);
+    const ok = await sendAll(ops, ops[0].t === "stage" ? `Saved ${id} for ${stageUnlock(stage)}.` : `Saved ${id}.`);
     ui.savingCity = false;
     if (ok && ui.selected === id) {
       ui.cityDirty = false;
@@ -1683,6 +2419,17 @@ function bindForms() {
     if (!CITY_BY_ID[id]) return;
     const patch = emptyCity();
     if (!isAdmin()) delete patch.locked;
+    // At an unlock stage Clear takes the city off whoever holds it at that stage, and no more.
+    if (staged()) {
+      if (!holderAt(plan(), id, ui.stage)) return toast(`Nobody holds ${id} at ${stageUnlock(ui.stage)}.`);
+      const off = await send({ t: "stage", s: ui.stage, id, holder: "" }, `Cleared ${id} for ${stageUnlock(ui.stage)}.`);
+      if (off) {
+        ui.cityDirty = false;
+        ui.cityBase = "";
+        render();
+      }
+      return;
+    }
     const ok = await send({ t: "city", id, patch }, `Cleared ${id}.`);
     if (ok) {
       ui.cityDirty = false;
@@ -1739,14 +2486,28 @@ function bindForms() {
     ui.colorBy = e.target.value;
     render();
   });
+  // Picking someone in the list starts choosing for them. Cities already picked for others stay until Save or Cancel.
   $("paint").addEventListener("change", (e) => {
+    ui.claim = e.target.value;
     ui.paint = e.target.value;
+    if (ui.paint) stopPlaying();
     if (ui.paint && ui.selected) select(""); // taps now choose cities: an open record would be in the way
     else render();
   });
+  $("claim-start").addEventListener("click", () => {
+    const value = claimValue();
+    if (!value || !canEdit()) return;
+    stopPlaying();
+    ui.paint = value;
+    if (ui.selected) select("");
+    else render();
+  });
+  $("claim-save").addEventListener("click", savePicks);
+  // Done when nothing is waiting to be saved, Cancel when something is: either way choosing ends and the list keeps who it was for.
   $("claim-done").addEventListener("click", () => {
+    if (ui.paint) ui.claim = ui.paint;
     ui.paint = "";
-    $("paint").value = "";
+    picks.clear();
     render();
   });
   $("cap-choice").addEventListener("click", (e) => {
@@ -1754,8 +2515,9 @@ function bindForms() {
     const target = claimTarget();
     if (!button || !target || !canEdit()) return;
     const cap = Number(button.dataset.cap);
-    if (cap === capOf(target)) return;
-    send({ t: "cap", id: target.id, cap }, `${target.tag} can now hold ${cap} cities.`);
+    if (cap === capAt(target, ui.stage)) return;
+    if (staged()) send({ t: "stageCap", id: target.id, s: ui.stage, cap }, `${target.tag} can now hold ${cap} cities at ${stageUnlock(ui.stage)}.`);
+    else send({ t: "cap", id: target.id, cap }, `${target.tag} can now hold ${cap} cities in the full plan.`);
   });
   const bindToggle = (id, key) =>
     $(id).addEventListener("click", (e) => {
@@ -1782,6 +2544,7 @@ function onChange(detail) {
   if (!op) return;
   const colorFor = (id) => allianceOf(plan(), cityOf(plan(), id).planned)?.color;
   if (op.t === "city") ping(op.id, colorFor(op.id));
+  else if (op.t === "stage") ping(op.id, allianceOf(plan(), op.holder)?.color);
   else if (op.t === "hub" || op.t === "hubMove" || op.t === "hubAdd") ping(op.id, allianceOf(plan(), hubOf(plan(), op.id)?.holder)?.color);
   else if (op.t === "cities") {
     Object.keys(op.patches)
@@ -1807,29 +2570,39 @@ async function boot() {
   bindAlliances();
   bindAdmin();
   bindExport();
+  bindStages();
+  const guide = initGuide({ $, openDialog, closeDialog });
 
   store = await createStore();
   store.on("change", onChange);
   store.on("session", render);
   store.on("status", renderChrome);
+  // Who is online lives in the header button; the map only marks which territory each has open.
   store.on("presence", () => {
     renderChrome();
-    placeViewers();
+    renderWatchers();
   });
-  store.on("signedout", () => toast("You have been signed out. Sign in again to keep editing.", true));
+  store.on("signedout", () => toast("You have been signed out. Sign in again to open the plan.", true));
   setInterval(() => {
     if (!document.hidden) renderStrip(true);
   }, 6000);
   render();
   await store.start();
   render();
-  if (store.access.blocked || (store.access.setupNeeded && store.features.login)) openLogin();
+  syncSignIn();
 
   // For the simulator and for debugging: a stable summary of what this page currently shows.
   window.__planner = {
     store,
     ui,
     snapshot: () => ({ version: store.version ?? null, role: store.session.role, plan: JSON.stringify(store.plan), status: store.status.state, sending: ui.sending }),
+    // At the unlock stage on screen, as the map shows it (picks included): who holds a city, and how many an alliance holds.
+    heldBy: (id) => holderIn(drafted(), id),
+    held: (allianceId) => heldNow(allianceId),
+    // The same in the saved plan, and what is picked and not saved yet.
+    savedBy: (id) => holderIn(plan(), id),
+    picks: () => Object.fromEntries(picks),
+    guide,
   };
 }
 
