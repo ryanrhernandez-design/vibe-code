@@ -13,6 +13,7 @@ import { defaultPlan, checkOp, applyOp, describeOp, allianceOf, upgradeHubs, HUB
 const ROOM_NAME = "state-277";
 const SESSION_DAYS = 30;
 const LOG_LIMIT = 200;
+const BATCH_LIMIT = 120; // changes saved together: more than every city, taken off and given to someone else
 const MAX_BODY = 600 * 1024;
 const LOGIN_WINDOW_MS = 10 * 60 * 1000;
 const LOGIN_MAX_FAILS = 8;
@@ -437,6 +438,7 @@ export class PlannerRoom extends DurableObject {
   async postOp(request) {
     const who = await this.whoIs(request);
     const data = await this.body(request);
+    if ("ops" in data) return await this.postOps(who, data.ops);
     const checked = checkOp(data.op, this.plan, who.role);
     if (checked.error) return fail(RANK[who.role] >= RANK.editor ? 400 : 403, checked.error);
     const op = checked.op;
@@ -454,6 +456,41 @@ export class PlannerRoom extends DurableObject {
     await this.ctx.storage.put({ plan: this.plan, version: this.version, log: this.log });
     this.broadcast({ type: "op", version: this.version, op, entry });
     return json({ version: this.version, op, entry });
+  }
+
+  /**
+   * Several changes saved together, such as every city a leader picked before pressing Save.
+   * Each is checked against the plan as the ones before it leave it; if any is refused,
+   * none is saved. They go out as ordinary single changes, so every open page follows.
+   */
+  async postOps(who, raw) {
+    const refuse = (message) => fail(RANK[who.role] >= RANK.editor ? 400 : 403, message);
+    if (!Array.isArray(raw) || !raw.length) return refuse("Nothing to save.");
+    if (raw.length > BATCH_LIMIT) return refuse(`That is more than ${BATCH_LIMIT} changes at once.`);
+    const trial = structuredClone(this.plan);
+    const ops = [];
+    for (const one of raw) {
+      const checked = checkOp(one, trial, who.role);
+      if (checked.noop) continue; // someone else made that very change a moment ago
+      if (checked.error) return refuse(checked.error);
+      applyOp(trial, checked.op);
+      ops.push(checked.op);
+    }
+    if (!ops.length) return refuse("Nothing to change.");
+    const at = Date.now();
+    const alliance = allianceOf(this.plan, who.alliance)?.tag || who.team || "";
+    const applied = [];
+    for (const op of ops) {
+      const entry = { at, by: who.name, alliance, text: describeOp(this.plan, op) };
+      applyOp(this.plan, op, { by: who.name, at });
+      this.version += 1;
+      this.log.unshift(entry);
+      applied.push({ version: this.version, op, entry });
+    }
+    if (this.log.length > LOG_LIMIT) this.log.length = LOG_LIMIT;
+    await this.ctx.storage.put({ plan: this.plan, version: this.version, log: this.log });
+    for (const one of applied) this.broadcast({ type: "op", ...one });
+    return json({ version: this.version, applied });
   }
 
   async getAdmin(request) {

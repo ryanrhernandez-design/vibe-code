@@ -30,6 +30,8 @@ import {
   planAt,
   stageTargets,
   overCapAt,
+  checkOp,
+  applyOp,
   emptyCity,
   planStats,
   draftFromCorners,
@@ -99,6 +101,9 @@ const ui = {
   hubTouched: {},
   tempPos: null, // { id, x, y } while an admin drags a marker
   sending: 0, // changes on their way to the server
+  claim: null, // who the bar under the map is about; null means the alliance this person signed in with
+  claimKey: "", // whose bar that is
+  savingPicks: false,
 };
 
 let store;
@@ -117,12 +122,19 @@ let tradeKey = "";
 let optionsKey = "";
 
 const plan = () => store.plan;
-// The plan as the map shows it: who holds what at the unlock stage on screen. Worked out once a draw.
+// Cities picked while choosing and not saved yet: city id -> who should hold it ("" for nobody).
+const picks = new Map();
+// The plan with those picks in it, which is what Save would leave. Worked out once a draw.
+let draftPlan = null;
+const drafted = () => draftPlan || plan();
+// The plan as the map shows it: picks included, at the unlock stage on screen. Worked out once a draw.
 let view = null;
-const shown = () => view || plan();
+const shown = () => view || drafted();
 const staged = () => ui.stage < FULL_STAGE;
-/** How many cities an alliance holds at the stage on screen. */
-const heldNow = (allianceId) => (staged() ? citiesAt(plan(), allianceId, ui.stage) : citiesOf(plan(), allianceId));
+/** Who holds a city in `p` at the stage on screen. */
+const holderIn = (p, id) => (staged() ? holderAt(p, id, ui.stage) : cityOf(p, id).planned || "");
+/** How many cities an alliance holds at the stage on screen, picks included. */
+const heldNow = (allianceId) => (staged() ? citiesAt(drafted(), allianceId, ui.stage) : citiesOf(drafted(), allianceId));
 const canEdit = () => store.canEdit;
 const isAdmin = () => store.isAdmin;
 
@@ -340,6 +352,10 @@ function renderMap() {
     cell.classList.toggle("sealed", !!c.sealed);
     marker.classList.toggle("sealed", !!c.sealed);
     marker.classList.toggle("interim", !!c.interim && !!c.planned);
+    // Picked while choosing and not saved yet.
+    const picked = picks.has(city.id);
+    cell.classList.toggle("picked", picked);
+    marker.classList.toggle("picked", picked);
     marker.classList.toggle("dim", !visible);
     marker.classList.toggle("selected", ui.selected === city.id);
     marker.classList.toggle("locked", !!c.locked);
@@ -352,7 +368,7 @@ function renderMap() {
       : staged()
         ? planned ? `held by ${planned.tag} at ${stageUnlock(ui.stage)}` : `nobody holds it at ${stageUnlock(ui.stage)}`
         : planned ? `planned for ${planned.tag}, ${c.status}` : "no plan yet";
-    marker.setAttribute("aria-label", `${city.id}, ${LEVEL_LABELS[city.level]}, ${says}`);
+    marker.setAttribute("aria-label", `${city.id}, ${LEVEL_LABELS[city.level]}, ${says}${picked ? ", picked, not saved yet" : ""}`);
   }
   svg.classList.toggle("staged", staged());
   for (const record of syncHubs()) {
@@ -542,8 +558,51 @@ function syncStage() {
   if (!list.includes(ui.stage)) {
     ui.stage = list.find((n) => n > ui.stage) || FULL_STAGE; // an admin switched the stage off
     ui.target = -1;
+    if (picks.size) {
+      picks.clear();
+      toast("That unlock stage was switched off. The cities you picked were not saved.", true);
+    }
   }
-  view = staged() ? planAt(plan(), ui.stage) : null;
+  syncPicks();
+  draftPlan = picks.size ? withPicks(plan()) : null;
+  view = staged() ? planAt(drafted(), ui.stage) : null;
+}
+
+/** The change that gives a city to `holder` ("" for nobody) at the stage on screen. */
+function holdOp(id, holder) {
+  if (staged()) return { t: "stage", s: ui.stage, id, holder };
+  return { t: "city", id, patch: holder ? { planned: holder, status: "Proposed" } : { planned: "", status: "Unassigned" } };
+}
+
+/** `p` with every pick in it, apart from the one for `skip`. */
+function withPicks(p, skip = "") {
+  const copy = { ...p, cities: { ...p.cities } };
+  for (const [id, holder] of picks) if (id !== skip) applyOp(copy, holdOp(id, holder));
+  return copy;
+}
+
+/** Keeps choosing, and what was picked, in step with who is signed in and with the plan. */
+function syncPicks() {
+  const p = plan();
+  const me = canEdit() ? `${store.session.name}\n${store.session.alliance}` : "";
+  if (me !== ui.claimKey) {
+    // Someone else is at the controls: the bar starts from their own alliance, switched off.
+    ui.claimKey = me;
+    ui.claim = null;
+    ui.paint = "";
+  }
+  const known = (value) => !value || value === "__clear" || !!allianceOf(p, value);
+  if (!known(ui.claim)) ui.claim = null;
+  if (!canEdit() || (p.meta.locked && !isAdmin()) || !known(ui.paint)) ui.paint = "";
+  if (!ui.paint) return void picks.clear();
+  for (const [id, want] of picks) {
+    const gone =
+      want === holderIn(p, id) || // someone saved that very change meanwhile
+      (want && !allianceOf(p, want)) || // the alliance left the roster
+      (cityOf(p, id).locked && !isAdmin()) || // finalized meanwhile
+      (staged() && CITY_BY_ID[id].level > ui.stage);
+    if (gone) picks.delete(id);
+  }
 }
 
 const tagOf = (id) => allianceOf(plan(), id)?.tag || "nobody";
@@ -565,16 +624,20 @@ function renderStages() {
   const key = JSON.stringify([list, over, p.meta.unlock || {}, ui.stage]);
   if (key !== stagesKey) {
     stagesKey = key;
+    // The full plan comes first, in its own colour: it is the one everybody reads. Then the stages in order.
+    const order = [...list.filter((n) => n === FULL_STAGE), ...list.filter((n) => n !== FULL_STAGE)];
     $("stage-chips").replaceChildren(
-      ...list.map((n, i) => {
+      ...order.map((n) => {
         const when = p.meta.unlock?.[n]?.when || "";
+        const full = n === FULL_STAGE;
+        const tooMany = over[list.indexOf(n)];
         return h("button", {
           type: "button",
-          class: `stage-chip${over[i] ? " over" : ""}`,
+          class: `stage-chip${full ? " full" : ""}${tooMany ? " over" : ""}`,
           "data-stage": String(n),
           "aria-pressed": String(n === ui.stage),
-          title: `${stageOpen(n)} open${when ? `: ${when}` : ""}${over[i] ? ". An alliance is over its city cap here." : ""}`,
-          text: n === FULL_STAGE ? "All" : `L${n}`,
+          title: `${full ? "The full plan: everything open" : `${stageOpen(n)} open`}${when ? `: ${when}` : ""}${tooMany ? ". An alliance is over its city cap here." : ""}`,
+          text: full ? "All" : `L${n}`,
         });
       }),
     );
@@ -619,6 +682,7 @@ function setStage(next) {
 }
 
 const PLAY_STEP = 2400; // long enough to read each stage
+const UNSAVED = "Save or cancel the cities you picked first.";
 
 function stopPlaying() {
   if (!ui.playing) return;
@@ -631,11 +695,10 @@ function stopPlaying() {
 function startPlaying() {
   const list = stagesOf(plan());
   if (list.length < 2) return;
-  if (ui.paint) {
-    // Taps choose cities for the stage on screen: not while the stage is changing by itself.
-    ui.paint = "";
-    $("paint").value = "";
-  }
+  if (picks.size) return void toast(UNSAVED, true);
+  // Taps choose cities for the stage on screen: not while the stage is changing by itself.
+  if (ui.paint) ui.claim = ui.paint;
+  ui.paint = "";
   ui.playing = true;
   if (ui.stage === list[list.length - 1]) setStage(list[0]);
   renderStages();
@@ -697,6 +760,8 @@ function bindStages() {
   $("stage-chips").addEventListener("click", (e) => {
     const chip = e.target.closest("button[data-stage]");
     if (!chip) return;
+    // Picks belong to the stage they were made at.
+    if (picks.size && Number(chip.dataset.stage) !== ui.stage) return void toast(UNSAVED, true);
     stopPlaying();
     setStage(Number(chip.dataset.stage));
   });
@@ -942,36 +1007,65 @@ async function send(op, okMessage) {
 }
 
 function activate(id, kind) {
-  if (kind === "city" && ui.paint && canEdit() && !ui.moveMode) return void paintCity(id);
+  if (kind === "city" && ui.paint && canEdit() && !ui.moveMode) return void pickCity(id);
   select(id);
 }
 
 const choosing = new Map(); // city id -> when it was last tapped while choosing
 
-/** Choosing cities: a tap adds the city to the chosen alliance, a second tap takes it off again. */
-async function paintCity(id) {
-  // A double tap, or a second tap before the first is saved, must not add a city and take it straight off.
+/**
+ * Choosing cities: a tap picks the city for the chosen alliance, a second tap takes it off again.
+ * Nothing is sent until Save. The map shows the picks at once, as the plan would be with them in it.
+ */
+function pickCity(id) {
+  if (ui.savingPicks) return;
+  // A double tap must not pick a city and take it straight off.
   const last = choosing.get(id);
-  if (last && (last === "saving" || Date.now() - last < 600)) return;
-  let op;
-  if (staged()) {
-    // An earlier unlock stage: the tap says who holds the city from this stage on, and leaves the full plan alone.
-    const now = holderAt(plan(), id, ui.stage);
-    const holder = ui.paint === "__clear" || now === ui.paint ? "" : ui.paint;
-    if (holder === now && CITY_BY_ID[id].level <= ui.stage) return;
-    op = { t: "stage", s: ui.stage, id, holder };
-  } else {
-    const c = cityOf(plan(), id);
-    const off = ui.paint === "__clear" || c.planned === ui.paint;
-    const patch = off ? { planned: "", status: "Unassigned" } : { planned: ui.paint, ...(c.status === "Unassigned" ? { status: "Proposed" } : {}) };
-    if (patch.planned === c.planned && (!patch.status || patch.status === c.status)) return;
-    op = { t: "city", id, patch };
+  if (last && Date.now() - last < 600) return;
+  choosing.set(id, Date.now());
+  const p = plan();
+  const now = holderIn(drafted(), id);
+  const want = ui.paint === "__clear" || now === ui.paint ? "" : ui.paint;
+  if (want === now) return;
+  if (want === holderIn(p, id)) {
+    picks.delete(id); // back to how it is saved
+    return render();
   }
-  choosing.set(id, "saving");
+  // The rules Save will meet on the server, tried now on the plan with the other picks in it.
+  const checked = checkOp(holdOp(id, want), withPicks(p, id), store.kind === "local" ? "admin" : store.session.role);
+  if (checked.error) return toast(checked.error, true);
+  picks.set(id, want);
+  render();
+}
+
+/** Sends every pick together. The server takes all of them or none. */
+async function savePicks() {
+  if (!picks.size || ui.savingPicks) return;
+  const p = plan();
+  // Cities are taken off first, so that an alliance at its cap can swap one city for another.
+  const off = [];
+  const on = [];
+  for (const [id, want] of picks) {
+    const saved = holderIn(p, id);
+    if (want === saved) continue;
+    if (saved) off.push(holdOp(id, ""));
+    if (want) on.push(holdOp(id, want));
+  }
+  const n = picks.size;
+  const where = staged() ? ` from ${stageUnlock(ui.stage)}` : "";
+  ui.savingPicks = true;
+  ui.sending += 1;
+  renderClaim();
   try {
-    await send(op, null);
+    await store.sendAll([...off, ...on]);
+    picks.clear();
+    toast(`Saved ${n} ${n === 1 ? "city" : "cities"}${where}.`);
+  } catch (err) {
+    toast(err.message || "Those cities could not be saved.", true);
   } finally {
-    choosing.set(id, Date.now());
+    ui.sending -= 1;
+    ui.savingPicks = false;
+    render();
   }
 }
 
@@ -1012,12 +1106,11 @@ function renderOptions() {
   const list = p.alliances.map((a) => [a.id, `${a.tag} · ${a.name}`]);
   fillSelect($("filter-alliance"), [["", "All alliances"], ["__none", "No alliance yet"], ...list]);
   for (const id of ["city-planned", "city-owner", "city-backup", "hub-holder"]) fillSelect($(id), [["", "None"], ...list]);
-  // Picking an alliance here switches choosing on: every city tapped after that is added to it.
-  fillSelect($("paint"), canEdit() ? [["", "Off"], ...list, ["__clear", "Nobody: tap cities to clear them"]] : [["", "Leaders only"]]);
+  // Who the cities are for. It starts on the alliance this person signed in with; picking someone here starts choosing for them.
+  fillSelect($("paint"), canEdit() ? [["", "Pick an alliance"], ...list, ["__clear", "Nobody: tap cities to clear them"]] : [["", "Leaders only"]]);
   fillSelect($("login-alliance"), [["", "Choose your alliance"], ...signIn, [OTHER_ALLIANCE, "Other alliance"]]);
   syncLoginOther();
   if (ui.filters.alliance && $("filter-alliance").value !== ui.filters.alliance) ui.filters.alliance = $("filter-alliance").value;
-  if (ui.paint && $("paint").value !== ui.paint) ui.paint = $("paint").value;
 }
 
 // ------------------------------------------------------------------ panels
@@ -1337,7 +1430,7 @@ function openStatus() {
       "Choosing cities",
       ui.paint === "__clear" || !a
         ? "Every city you tap is cleared."
-        : `Every city you tap is added to ${a.tag}, or taken off if it already has it. ${heldNow(a.id)} of ${capOf(a)} chosen${staged() ? ` at ${stageUnlock(ui.stage)}` : ""}.`,
+        : `Every city you tap is picked for ${a.tag}, or taken off if it already has it. Nothing is saved until you press Save. ${heldNow(a.id)} of ${capOf(a)} chosen${staged() ? ` at ${stageUnlock(ui.stage)}` : ""}.`,
     ]);
   }
   if (p.meta.note) rows.push(["Notice", p.meta.note]);
@@ -1387,10 +1480,6 @@ function renderChrome() {
   $("manage-alliances").hidden = !isAdmin();
   const paintOff = !canEdit() || (p.meta.locked && !isAdmin());
   $("paint").disabled = paintOff;
-  if (paintOff && ui.paint) {
-    ui.paint = "";
-    $("paint").value = "";
-  }
   $("map-blocked").hidden = !store.access.blocked;
   $("blocked-text").textContent = store.access.viewLocked ? "This plan is private to state 277." : "Sign in to open the plan.";
   renderClaim();
@@ -1433,44 +1522,80 @@ function renderChrome() {
   renderStrip();
 }
 
-/** The alliance the city cap buttons belong to: the one being chosen for, else the one this person signed in with. */
-function claimTarget() {
-  const p = plan();
-  if (ui.paint && ui.paint !== "__clear") return allianceOf(p, ui.paint);
-  return allianceOf(p, store.session.alliance);
+/** Who the bar under the map is about: whoever was picked by hand, else the alliance this person signed in with. */
+function claimValue() {
+  if (!canEdit()) return "";
+  if (ui.paint) return ui.paint;
+  if (ui.claim !== null) return ui.claim;
+  return allianceOf(plan(), store.session.alliance) ? store.session.alliance : "";
 }
 
-/** The bar under the map: who cities are being chosen for, that alliance's city cap, and how many it has. */
+/** The alliance the city cap buttons belong to: the one in the list, else the one this person signed in with. */
+function claimTarget() {
+  const p = plan();
+  const value = claimValue();
+  return allianceOf(p, value && value !== "__clear" ? value : store.session.alliance);
+}
+
+/** The bar under the map: who cities are being chosen for, that alliance's city cap, how many it has, and Save. */
 function renderClaim() {
   const p = plan();
   const may = canEdit() && !(p.meta.locked && !isAdmin());
   const painting = !!ui.paint && canEdit();
+  const value = claimValue();
+  if ($("paint").value !== value) $("paint").value = value;
   const target = canEdit() ? claimTarget() : null;
   const have = target ? heldNow(target.id) : 0;
   const cap = target ? capOf(target) : 0;
+  const n = picks.size;
   // At an earlier unlock stage the count, and every tap, is about that stage only.
   const when = staged() ? ` at ${stageUnlock(ui.stage)}` : "";
   $("claim").classList.toggle("on", painting);
-  // While choosing, messages go to the top of the screen: at the bottom they would sit on the cap buttons.
+  // While choosing, messages go to the top of the screen: at the bottom they would sit on Save.
   document.body.classList.toggle("choosing", painting);
-  $("claim-done").hidden = !painting;
   $("cap-label").textContent = target ? `${target.tag} city cap` : "City cap";
   for (const button of $("cap-choice").children) {
     button.setAttribute("aria-pressed", String(!!target && Number(button.dataset.cap) === cap));
     button.disabled = !may || !target;
   }
+  $("claim-actions").hidden = !may;
+  const start = $("claim-start");
+  start.hidden = painting;
+  start.disabled = !value;
+  start.textContent = value === "__clear" ? "Clear cities" : value && target ? `Choose cities for ${target.tag}` : "Choose cities";
+  const save = $("claim-save");
+  save.hidden = !painting;
+  save.disabled = !n || ui.savingPicks;
+  save.textContent = ui.savingPicks ? "Saving" : n ? `Save ${n} ${n === 1 ? "city" : "cities"}` : "Save";
+  const done = $("claim-done");
+  done.hidden = !painting;
+  done.disabled = ui.savingPicks;
+  done.textContent = n ? "Cancel" : "Done";
+  // The same in short on the Save bar, which is what stays on screen while tapping the map.
+  const now = $("claim-now");
+  now.hidden = !painting;
+  if (painting) {
+    const where = staged() ? stageUnlock(ui.stage).replace(/^the /, "") : "Full plan";
+    now.replaceChildren(
+      h("b", { text: ui.paint === "__clear" || !target ? "Clearing cities" : `${target.tag} ${have} of ${cap}` }),
+      ` · ${where}`,
+      ...(n ? [" · ", h("span", { class: "unsaved", text: `${n} not saved` })] : []),
+    );
+  }
   const count = $("claim-count");
   count.dataset.alliance = target ? target.id : "";
   count.dataset.have = target ? String(have) : "";
   count.dataset.cap = target ? String(cap) : "";
+  count.dataset.picks = String(n);
   count.classList.toggle("full", !!target && have >= cap);
+  const unsaved = n ? ` ${n} not saved yet: press Save.` : "";
   if (!canEdit()) count.replaceChildren("Leaders sign in to choose cities for their alliance.");
   else if (!may) count.replaceChildren("The plan is locked. Nothing can be chosen until an admin unlocks it.");
-  else if (ui.paint === "__clear") count.replaceChildren(staged() ? `Tap a city on the map to leave it with nobody from ${stageUnlock(ui.stage)}.` : "Tap a city on the map to clear its plan.");
-  else if (painting && target && have >= cap) count.replaceChildren(h("b", { text: `${have} of ${cap}` }), ` cities chosen for ${target.tag}${when}: that is its cap. Tap a chosen city to take it off${cap < CAP_MAX ? ", or raise the cap" : ""}.`);
-  else if (painting && target) count.replaceChildren(h("b", { text: `${have} of ${cap}` }), ` cities chosen for ${target.tag}${when}. Tap a city to add it, tap it again to take it off.`);
-  else if (target) count.replaceChildren(h("b", { text: `${have} of ${cap}` }), ` cities ${staged() ? "held by" : "planned for"} ${target.tag}${when}. Pick it in the list, then tap every city it should take.`);
-  else count.replaceChildren("Pick an alliance, then tap every city it should take. Tap a city again to take it off.");
+  else if (painting && ui.paint === "__clear") count.replaceChildren(`${staged() ? `Tap a city to leave it with nobody from ${stageUnlock(ui.stage)}` : "Tap a city to clear its plan"}.${unsaved || " Then press Save."}`);
+  else if (painting && target && have >= cap) count.replaceChildren(h("b", { text: `${have} of ${cap}` }), ` cities for ${target.tag}${when}: that is its cap.${unsaved || ` Tap a chosen city to take it off${cap < CAP_MAX ? ", or raise the cap" : ""}.`}`);
+  else if (painting && target) count.replaceChildren(h("b", { text: `${have} of ${cap}` }), ` cities for ${target.tag}${when}.${unsaved || " Tap each city it takes, tap again to take one off, then press Save."}`);
+  else if (target && value) count.replaceChildren(h("b", { text: `${have} of ${cap}` }), ` cities ${staged() ? "held by" : "planned for"} ${target.tag}${when}.`);
+  else count.replaceChildren("Pick an alliance to choose its cities.");
 }
 
 function render() {
@@ -1527,8 +1652,8 @@ function setMoveMode(on) {
   if (on) {
     ui.hubs = true;
     $("toggle-hubs").setAttribute("aria-pressed", "true");
+    if (ui.paint) ui.claim = ui.paint; // the list keeps who choosing was for
     ui.paint = "";
-    $("paint").value = "";
   }
   render();
 }
@@ -2237,14 +2362,28 @@ function bindForms() {
     ui.colorBy = e.target.value;
     render();
   });
+  // Picking someone in the list starts choosing for them. Cities already picked for others stay until Save or Cancel.
   $("paint").addEventListener("change", (e) => {
+    ui.claim = e.target.value;
     ui.paint = e.target.value;
+    if (ui.paint) stopPlaying();
     if (ui.paint && ui.selected) select(""); // taps now choose cities: an open record would be in the way
     else render();
   });
+  $("claim-start").addEventListener("click", () => {
+    const value = claimValue();
+    if (!value || !canEdit()) return;
+    stopPlaying();
+    ui.paint = value;
+    if (ui.selected) select("");
+    else render();
+  });
+  $("claim-save").addEventListener("click", savePicks);
+  // Done when nothing is waiting to be saved, Cancel when something is: either way choosing ends and the list keeps who it was for.
   $("claim-done").addEventListener("click", () => {
+    if (ui.paint) ui.claim = ui.paint;
     ui.paint = "";
-    $("paint").value = "";
+    picks.clear();
     render();
   });
   $("cap-choice").addEventListener("click", (e) => {
@@ -2331,9 +2470,12 @@ async function boot() {
     store,
     ui,
     snapshot: () => ({ version: store.version ?? null, role: store.session.role, plan: JSON.stringify(store.plan), status: store.status.state, sending: ui.sending }),
-    // At the unlock stage on screen: who holds a city, and how many cities an alliance holds.
-    heldBy: (id) => holderAt(plan(), id, ui.stage),
+    // At the unlock stage on screen, as the map shows it (picks included): who holds a city, and how many an alliance holds.
+    heldBy: (id) => holderIn(drafted(), id),
     held: (allianceId) => heldNow(allianceId),
+    // The same in the saved plan, and what is picked and not saved yet.
+    savedBy: (id) => holderIn(plan(), id),
+    picks: () => Object.fromEntries(picks),
   };
 }
 

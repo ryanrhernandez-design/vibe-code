@@ -27,8 +27,12 @@ Unofficial planning aid made by state 277 players. Not affiliated with Last Z or
   six level 1), read off in-game screenshots. Leaders plan a holder for each, and an animated
   line joins the hubs one alliance plans to hold. The admin can move, re-level, add or
   remove hubs.
-- **Choose cities**: under the map, pick an alliance, then tap every city it should take.
-  A second tap takes a city off again. **Done** switches choosing off.
+- **Choose cities**: under the map the list is already on the alliance you signed in with.
+  Press **Choose cities**, tap every city it should take (a second tap takes one off), then
+  press **Save**. Each tap shows on the map at once, as proposed for that alliance and
+  outlined; nothing is sent until Save, and Save sends every pick together: all of them
+  are saved or none is. **Cancel** drops the picks. While choosing, Save stays at the
+  bottom of the screen for as long as the map is in view.
 - **City cap**: an alliance holds 6 cities, and alliance tech raises that to 7 or 8. A
   leader sets the cap for their alliance with the 6, 7 and 8 buttons beside the list; it is
   saved with the plan. Nobody can plan more cities for an alliance than its cap, and the
@@ -37,7 +41,7 @@ Unofficial planning aid made by state 277 players. Not affiliated with Last Z or
   its corner, up to its city cap. Every other city is left open.
 - **Finalized cities and plan lock**: the admin can freeze one city or the whole plan.
 - **Unlock stages**: the upper city levels open later in the season. The row of buttons
-  under the map (L1 to L6, All) shows the map at each stage, with the levels that are not
+  under the map (All, then L1 to L6) shows the map at each stage, with the levels that are not
   open yet hatched out, so an alliance can hold lower cities for now and move up when the
   next level unlocks. See [Unlock stages](#unlock-stages).
 - **Who is online**: names and the territory each person has open. On the map a small eye,
@@ -55,14 +59,16 @@ published, so the planner does not guess one: the admin types in when each level
 
 - **A stage is named by the highest level open.** L1 is level 1 only, L3 is levels 1 to 3,
   **All** is everything including the Capital. All is the full plan, the one the rest of the
-  planner edits.
+  planner edits; its button comes first and is green, where the stages are yellow.
 - **Seeing a stage.** Press a stage button. Territories of levels still locked are hatched
   and their labels faded. A territory held at that stage by someone other than its
   full-plan holder has a dashed label ("held for now"). Routes, counters, filters and the
   saved image all follow the stage on screen. Which stage is on screen is each person's own
   choice; it starts on All.
-- **Planning a stage.** Press a stage, switch on **Choose cities** for an alliance and tap
-  the cities it holds from that stage. Tap again to take one off. What is set at a stage
+- **Planning a stage.** Press a stage, press **Choose cities**, tap the cities the alliance
+  holds from that stage (tap again to take one off) and press **Save**. Choosing stays on
+  after Save, so the next stage is one tap away; the stage cannot change while picks are
+  waiting to be saved. What is set at a stage
   carries on through the later stages until it is set again, and the full plan always has
   the last word at All. With nothing set, the full plan's holder takes a city as soon as
   its level opens.
@@ -189,7 +195,8 @@ test/             scenario tests and the multi-user simulator
 ```
 
 Every edit is a small operation, such as "set the planned owner of C5 to STRY". The
-browser sends it to the server. The server checks it with the same `checkOp` the browser
+browser sends it to the server, alone or, for the cities picked before a Save, several in
+one request that is accepted or refused as a whole. The server checks it with the same `checkOp` the browser
 used, applies it, gives it the next version number, stores it and sends it to everyone
 connected over WebSocket. Two people editing different fields of the same city both keep
 their change: an open form keeps the fields you edited and follows the plan in all the
@@ -211,7 +218,8 @@ npm test                                             # scenarios, then a 2-minut
 desktops, a leader and someone watching on phones. Each scenario checks one promise: the
 sign-in dialog that opens first and cannot be put away, the sign-in log only an admin can
 read, live updates, two leaders on one city, a form that changes under its editor, choosing
-cities up to a saved city cap, the mark on each territory someone has open, unlock stages
+cities (the list starting on your own alliance, picks, Save, Cancel, a swap at the cap, a batch
+refused as a whole) up to a saved city cap, the mark on each territory someone has open, unlock stages
 (their own holdings, locked levels, targets, play and the admin's schedule), finalized cities, plan lock, roster
 changes, the Capital's hexagon, moving cities, planning hubs, adding and removing hubs,
 upgrading a plan saved with an older hub list, offline and back, reload,
@@ -224,7 +232,7 @@ the wrong-passcode block.
 **Simulator** (`test/simulate.mjs`): up to ten people with different devices and jobs use
 the planner at the same time at human pace. They move a pointer or a finger to a spot,
 check nothing is covering it, press, type letter by letter, pinch to zoom, lose signal,
-reload, sign out and in again, mistype passcodes. Leaders choose cities and set city caps.
+reload, sign out and in again, mistype passcodes. Leaders pick cities, save or cancel them, and set city caps.
 Everyone looks at the unlock stages, steps through targets and plays them. The admin locks the
 plan, edits the roster, moves cities, adds, re-levels and removes trade hubs, imports a
 plan, wipes it, edits the unlock schedule and changes passcodes under everyone. Alongside:

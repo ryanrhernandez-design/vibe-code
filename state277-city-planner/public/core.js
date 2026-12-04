@@ -472,7 +472,7 @@ export function checkOp(op, plan, role) {
       if (cityOf(plan, op.id).locked && !admin) return { error: `${op.id} is finalized. Only an admin can change it.` };
       const holder = op.holder ?? "";
       if (typeof holder !== "string" || (holder && !allianceOf(plan, holder))) return { error: "That alliance is no longer on the roster." };
-      if (holder === holderAt(plan, op.id, s)) return { error: "Nothing to change." };
+      if (holder === holderAt(plan, op.id, s)) return { error: "Nothing to change.", noop: true };
       if (holder) {
         const a = allianceOf(plan, holder);
         const have = citiesAt(plan, a.id, s);
