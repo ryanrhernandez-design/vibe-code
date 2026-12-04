@@ -77,6 +77,12 @@ published, so the planner does not guess one: the admin types in when each level
   carries on through the later stages until it is set again, and the full plan always has
   the last word at All. With nothing set, the full plan's holder takes a city as soon as
   its level opens.
+- **A city's own record.** With a stage on screen, the **Planned alliance** field of a city's
+  record is who holds the city at that stage (its label says which, such as
+  `Planned alliance · L1`). Saving it sets that stage only, held to that stage's cap, and
+  leaves the full plan alone. The other fields are always the full plan. **Clear city** at a
+  stage takes the city off at that stage only. A city whose level is still locked at the
+  stage cannot be given an alliance there.
 - **City cap.** Each stage is its own stretch of the season, with the alliance tech of that
   time, so each has its own cap. It is 6 until a leader sets it: press the stage, then 6, 7
   or 8. The cap of the full plan (All) does not carry over to the stages, and one stage's

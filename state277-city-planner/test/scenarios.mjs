@@ -665,6 +665,54 @@ async function main() {
     equal(JSON.stringify((await planOf(admin)).alliances.find((a) => a.id === "embr").caps), '{"1":7}', "each is set on its own");
     await leaderA.click('.stage-chip[data-stage="7"]');
 
+    // A city's own record at an unlock stage: its alliance is saved for that stage and held to that
+    // stage's cap. (With the full plan at its cap, a leader on L1 could not give the alliance a city.)
+    const mid = await planOf(admin);
+    const sdk = mid.alliances.find((a) => a.id === "sdk1");
+    const unplanned = (c) => !mid.cities[c.id]?.locked && !mid.cities[c.id]?.planned;
+    const [rec1] = CITIES.filter((c) => c.level === 1 && unplanned(c) && !holderAt(mid, c.id, 1)).map((c) => c.id);
+    const upper = CITIES.filter((c) => c.level >= 2 && c.level <= 6 && unplanned(c)).map((c) => c.id);
+    const fill = upper.slice(0, capOf(sdk) - citiesOf(mid, "sdk1"));
+    for (const id of fill) equal((await send({ t: "city", id, patch: { planned: "sdk1", status: "Proposed" } }, tokens.admin)).status, 200, `${id} goes to SDK1 in the full plan`);
+    await converge();
+    equal(citiesOf(await planOf(admin), "sdk1"), capOf(sdk), "SDK1's full plan is at its cap");
+    await leaderA.click('.stage-chip[data-stage="1"]');
+    await openCity(leaderA, rec1);
+    equal(await leaderA.textContent("#city-planned-label"), "Planned alliance · L1", "at a stage the record's alliance field says which stage it is for");
+    equal(await leaderA.inputValue("#city-planned"), "", "and shows who holds the city then");
+    await leaderA.selectOption("#city-planned", "sdk1");
+    equal(await leaderA.inputValue("#city-status"), "Unassigned", "the status, which is the full plan's, is left alone");
+    await leaderA.click("#save-city");
+    await leaderA.waitForFunction((id) => window.__planner.savedBy(id) === "sdk1", rec1, { timeout: 5000 });
+    assert((await leaderA.textContent("#toast")).includes("for the Level 1 unlock"), "the message says which stage was saved");
+    await converge();
+    const kept = await planOf(admin);
+    equal(holderAt(kept, rec1, 1), "sdk1", "SDK1 holds the city at the Level 1 unlock, with its full plan at the cap");
+    equal(kept.cities[rec1].planned || "", "", "the full plan has not been given the city");
+    equal(citiesOf(kept, "sdk1"), capOf(sdk), "and still counts what it did");
+    // On All the same form is the full plan, where the full plan's cap holds.
+    await leaderA.click('.stage-chip[data-stage="7"]');
+    equal(await leaderA.textContent("#city-planned-label"), "Planned alliance", "on All the field is the full plan's again");
+    equal(await leaderA.inputValue("#city-planned"), "", "which has nobody for this city");
+    await leaderA.selectOption("#city-planned", "sdk1");
+    await leaderA.click("#save-city");
+    await leaderA.waitForFunction(() => /already has \d+ of \d+ cities/.test(document.getElementById("toast").textContent), null, { timeout: 5000 });
+    await closeEditor(leaderA);
+    // A level still locked at the stage has no holder to choose there.
+    await leaderA.click('.stage-chip[data-stage="1"]');
+    await openCity(leaderA, upper[fill.length]);
+    assert(await leaderA.locator("#city-planned").isDisabled(), "a city still locked at the stage cannot be given an alliance there");
+    assert((await leaderA.textContent("#form-hint")).includes("Still locked"), "and the form says why");
+    // Clear, at a stage, takes the city off at that stage and no more.
+    await openCity(leaderA, rec1);
+    assert(!(await leaderA.locator("#city-planned").isDisabled()), "an open level can be chosen again");
+    await leaderA.click("#clear-city");
+    await leaderA.waitForFunction((id) => window.__planner.savedBy(id) === "", rec1, { timeout: 5000 });
+    await closeEditor(leaderA);
+    await leaderA.click('.stage-chip[data-stage="7"]');
+    for (const id of fill) equal((await send({ t: "city", id, patch: { planned: "", status: "Unassigned" } }, tokens.admin)).status, 200, `${id} is open again`);
+    await converge();
+
     // Someone watching steps through the stages and the targets.
     await viewer.evaluate(() => document.getElementById("map-frame").scrollIntoView({ block: "start", behavior: "instant" }));
     await viewer.locator('.stage-chip[data-stage="1"]').tap();

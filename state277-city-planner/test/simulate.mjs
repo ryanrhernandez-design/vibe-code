@@ -453,6 +453,9 @@ const cityForm = (p) =>
     const { store, ui } = window.__planner;
     const v = (id) => document.getElementById(id).value;
     const record = { owner: "", planned: "", backup: "", status: "Unassigned", priority: "normal", date: "", notes: "", coords: "", locked: false, ...(store.plan.cities[ui.selected] || {}) };
+    // At an unlock stage the alliance field is who holds the city at that stage; the rest is the full plan.
+    const staged = ui.stage < 7;
+    if (staged && !document.getElementById("city-form").hidden) record.planned = window.__planner.savedBy(ui.selected);
     const shown = { owner: v("city-owner"), planned: v("city-planned"), backup: v("city-backup"), status: v("city-status"), priority: v("city-priority"), date: v("city-date"), notes: v("city-notes"), coords: v("city-coords"), locked: document.getElementById("city-locked").checked };
     // Fields this person has not edited always show the plan, even while they are editing others.
     const differs = Object.keys(shown).filter((k) => !(ui.cityDirty && ui.cityTouched[k]) && shown[k] !== record[k]);
@@ -466,6 +469,10 @@ const cityForm = (p) =>
       actions: !document.getElementById("city-actions").hidden && !document.getElementById("save-city").disabled,
       differs,
       shown,
+      stage: ui.stage,
+      // A level still locked at the stage on screen has no holder there to choose.
+      sealed: document.getElementById("city-planned").disabled && !document.getElementById("city-fields").disabled,
+      label: document.getElementById("city-planned-label").textContent,
     };
   });
 
@@ -617,6 +624,8 @@ async function editCity(p) {
     await closeEditor(p);
     return /locked/.test(form.hint) ? "read-only: plan locked" : /Finalized/.test(form.hint) ? "read-only: finalized" : "read-only";
   }
+  const wantLabel = form.stage < FULL_STAGE ? `Planned alliance · L${form.stage}` : "Planned alliance";
+  if (form.label !== wantLabel) await anomaly(p, "edit city", `${id}: the alliance field is labelled "${form.label}" at stage ${form.stage}`);
   const plan = await planOf(p);
   const ids = plan.alliances.map((a) => a.id);
   const mine = ids.includes(p.alliance) ? p.alliance : p.r.pick(ids);
@@ -629,6 +638,7 @@ async function editCity(p) {
     const field = p.r.pick(fields);
     if (field in touched) continue;
     if (field === "planned") {
+      if (form.sealed) continue; // still locked at the stage on screen: the alliance cannot be chosen there
       const value = p.r.chance(0.8) ? (p.kind === "admin" ? p.r.pick(ids) : mine) : p.r.chance(0.5) ? "" : p.r.pick(ids);
       if (await choose(p, "#city-planned", value)) touched.planned = value;
     } else if (field === "owner" || field === "backup") {
@@ -705,8 +715,11 @@ async function editCity(p) {
   if (!outcome) await anomaly(p, "edit city", `${id}: unexpected message "${toast.text}"`);
   if (outcome === "saved") {
     // The server must now hold what this person saved, unless someone else has changed the city since.
-    const now = (await serverState(server.url, await tokenOf(admin)))?.plan?.cities?.[id];
-    if (now && now.by === p.name) {
+    const truth = (await serverState(server.url, await tokenOf(admin)))?.plan;
+    const record = truth?.cities?.[id];
+    // Saved at an unlock stage, the alliance is that stage's holder and the full plan keeps its own.
+    const now = record && form.stage < FULL_STAGE ? { ...record, planned: holderAt(truth, id, form.stage) } : record;
+    if (now && now.by === p.name && (await state(p)).stage === form.stage) {
       const lost = Object.keys(touched).filter((k) => now[k] !== sent[k]);
       if (lost.length) await anomaly(p, "edit city", `${id}: saved, but the server has a different ${lost.join(", ")} (sent ${JSON.stringify(sent[lost[0]])}, has ${JSON.stringify(now[lost[0]])})`);
     }
