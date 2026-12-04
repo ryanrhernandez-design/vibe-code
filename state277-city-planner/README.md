@@ -297,11 +297,13 @@ exit code is 0 only when there were no anomalies and no browser errors.
 ## Known limits
 
 - **Trade hub positions are read off screenshots, not measured.** No public map shows where
-  a state's hubs are. The ten on the map come from five in-game screenshots of state 277,
+  a state's hubs are. The ten on the map come from six in-game screenshots of state 277,
   each placed against the towns around it, so a hub can be a percent or two out. To correct
   one, open **Admin**, choose **Move cities and hubs on the map** and drag it. **Add hub**
   in the same place adds another (up to 40); a hub added that way has a dashed outline
-  until it is dragged into place.
+  until it is dragged into place. The level 3 hub was first placed too low, level with E4
+  and D6; it now sits just under the Capital's lower-left side, on the corner where F2, D6
+  and E4 meet, and a plan saved before the correction has its level 3 hub moved there once.
 - **City positions follow the lastz.guide layout**, which is a schematic of the state map
   and not an exact copy: in the screenshots a few towns sit a little differently (E4 and D7,
   for one pair). The admin can drag cities the same way. Hubs are placed relative to the

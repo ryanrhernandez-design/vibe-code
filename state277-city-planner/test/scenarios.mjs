@@ -1058,6 +1058,40 @@ async function main() {
     equal("H5" in added.hubs, false, "and no second hub is put on top of it");
     equal(Object.keys(added.hubs).length, 9, "the other new hubs are still added");
     equal(upgradeHubs(defaultPlan()), false, "a new plan needs nothing");
+
+    // The second list had the level 3 hub level with E4. It goes up to the corner under the Capital.
+    const spot = { x: fresh.hubs.H4.x, y: fresh.hubs.H4.y };
+    equal(JSON.stringify(spot), JSON.stringify({ x: 45.1, y: 56.7 }), "a new plan has the level 3 hub under the Capital's lower-left side");
+    const second = () => {
+      const plan = defaultPlan();
+      plan.hubs.H4 = { level: 3, x: 45.3, y: 59.6, holder: "stry", notes: "ours" };
+      return plan;
+    };
+    const asSaved = second();
+    equal(upgradeHubs(asSaved, 2), true, "a plan saved with the second list is changed");
+    equal(JSON.stringify(asSaved.hubs.H4), JSON.stringify({ level: 3, ...spot, holder: "stry", notes: "ours" }), "the level 3 hub moves, and what was planned for it stays");
+    equal(JSON.stringify({ ...asSaved.hubs, H4: 0 }), JSON.stringify({ ...fresh.hubs, H4: 0 }), "no other hub moves");
+    equal(upgradeHubs(asSaved, 2), false, "doing it again changes nothing");
+    equal(upgradeHubs(second(), 3), false, "a plan already on the current list is left alone");
+    const dragged = second();
+    dragged.hubs.H4 = { level: 3, x: 80, y: 20, approx: true };
+    delete dragged.hubs.H7; // removed by an admin since
+    upgradeHubs(dragged, 2);
+    equal(JSON.stringify(dragged.hubs.H4), JSON.stringify({ level: 3, ...spot }), "it moves from wherever it had been dragged to: it was reported as misplaced");
+    equal("H7" in dragged.hubs, false, "and a hub removed since is not brought back");
+    const swapped = second();
+    swapped.hubs.H4.level = 2; // an admin re-levelled it and made H9 the level 3 hub
+    swapped.hubs.H9.level = 3;
+    upgradeHubs(swapped, 2);
+    equal(JSON.stringify([swapped.hubs.H4.x, swapped.hubs.H4.y, swapped.hubs.H9.x, swapped.hubs.H9.y]), JSON.stringify([45.3, 59.6, spot.x, spot.y]), "if another hub is the only level 3 one, that is the one that moves");
+    const none = second();
+    none.hubs.H4.level = 1;
+    equal(upgradeHubs(none, 2), false, "with no level 3 hub on the map, nothing moves");
+    const two = second();
+    two.hubs.H4.level = 0;
+    two.hubs.H1.level = 3;
+    two.hubs.H2.level = 3;
+    equal(upgradeHubs(two, 2), false, "nor with two of them and neither being H4");
   });
 
   await scenario("moving a city redraws the territories for everyone", async () => {

@@ -173,9 +173,9 @@ export class PlannerRoom extends DurableObject {
       console.error("sign-in log", err?.stack || err); // the planner itself must still open
     }
     if ((this.config.hubSeed || 1) < HUB_SEED) {
-      // The hub list grew. A plan saved with the first list is brought up to date, once. Either
+      // The hub list changed. A plan saved with an earlier list is brought up to date, once. Either
       // way the version moves on, so a screen that is open reloads the plan when it reconnects.
-      if (saved) upgradeHubs(this.plan);
+      if (saved) upgradeHubs(this.plan, this.config.hubSeed || 1);
       this.version += 1;
       this.config.hubSeed = HUB_SEED;
       await this.ctx.storage.put({ plan: this.plan, version: this.version, config: this.config });
