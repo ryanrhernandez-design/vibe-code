@@ -95,6 +95,7 @@ const ui = {
   // edited since, `Dirty` whether there are any, `Merged` whether others changed the record meanwhile.
   cityDirty: false,
   cityBase: "",
+  cityStage: 0, // the unlock stage the open record was last drawn for
   cityTouched: {},
   cityMerged: false,
   hubDirty: false,
@@ -1007,6 +1008,22 @@ async function send(op, okMessage) {
   }
 }
 
+/** Sends several changes that belong together: all of them are saved, or none. */
+async function sendAll(ops, okMessage) {
+  if (ops.length === 1) return send(ops[0], okMessage);
+  ui.sending += 1;
+  try {
+    await store.sendAll(ops);
+    if (okMessage) toast(okMessage);
+    return true;
+  } catch (err) {
+    toast(err.message || "That change could not be saved.", true);
+    return false;
+  } finally {
+    ui.sending -= 1;
+  }
+}
+
 function activate(id, kind) {
   if (kind === "city" && ui.paint && canEdit() && !ui.moveMode) return void pickCity(id);
   select(id);
@@ -1196,8 +1213,24 @@ function renderEditor() {
   if (cityId) {
     const record = cityOf(p, cityId);
     const fields = cityFields(record);
+    // At an unlock stage the alliance field is who holds the city at that stage, saved for that
+    // stage alone; every other field is the full plan. A level still locked there has no holder.
+    const sealed = staged() && CITY_BY_ID[cityId].level > ui.stage;
+    if (staged()) fields.planned = sealed ? "" : holderAt(p, cityId, ui.stage);
+    const moved = ui.cityStage !== ui.stage;
+    if (moved) {
+      // Another stage came on screen: the alliance field starts again from that stage's holder.
+      if (ui.cityTouched.planned) {
+        delete ui.cityTouched.planned;
+        $("city-planned").value = fields.planned;
+        if (!Object.keys(ui.cityTouched).length) ui.cityDirty = false;
+      }
+      ui.cityStage = ui.stage;
+    }
     const base = JSON.stringify(fields);
     const editable = canEdit() && !lockedPlan && (!record.locked || isAdmin());
+    $("city-planned-label").textContent = staged() ? `Planned alliance · L${ui.stage}` : "Planned alliance";
+    $("city-planned").disabled = sealed;
     $("city-name").textContent = cityId === "Capital" ? "Capital" : cityId;
     $("city-level").textContent = LEVEL_LABELS[CITY_BY_ID[cityId].level];
     $("city-level").hidden = cityId === "Capital";
@@ -1211,17 +1244,16 @@ function renderEditor() {
     $("city-eyebrow").classList.toggle("final", !!record.locked);
     if (base !== ui.cityBase) {
       const fresh = !ui.cityDirty || !ui.cityBase;
-      ui.cityMerged = fillForm(CITY_INPUTS, fields, ui.cityTouched, fresh);
+      ui.cityMerged = fillForm(CITY_INPUTS, fields, ui.cityTouched, fresh) && !moved;
       ui.cityBase = base;
       if (fresh) ui.cityDirty = false;
     }
     if (ui.cityMerged && editable) hint = "Someone else just changed this city. Your edits are kept.";
     else if (staged() && (!hint || !canEdit())) {
-      // The form is always the full plan; at an earlier stage the line above it says who holds the city
-      // then. A reason the form is closed to a leader (finalized, plan locked) still comes first.
-      const who = allianceOf(p, holderAt(p, cityId, ui.stage));
-      const then = CITY_BY_ID[cityId].level > ui.stage ? `Still locked at ${stageUnlock(ui.stage)}` : `At ${stageUnlock(ui.stage)} ${who ? `${who.tag} holds it` : "nobody holds it"}`;
-      hint = `${then}. The fields below are the full plan.`;
+      // A reason the form is closed to a leader (finalized, plan locked) still comes first.
+      hint = sealed
+        ? `Still locked at ${stageUnlock(ui.stage)}. Press a later stage, or All, to plan it.`
+        : `The alliance is for ${stageUnlock(ui.stage)} only. The other fields are the full plan.`;
     }
     // Nothing below may change the height of the form because of what someone else did: on a
     // tablet the record is a sheet resting on the bottom of the screen, so one row more or less
@@ -2277,6 +2309,8 @@ function bindForms() {
   $("city-form").addEventListener("change", touchCity);
   $("city-planned").addEventListener("change", () => {
     // Giving a city to an alliance moves it out of "Unassigned" unless the leader picks otherwise.
+    // At an unlock stage the alliance is that stage's holder, and the status stays the full plan's.
+    if (staged()) return;
     const status = $("city-status").value;
     if ($("city-planned").value && status === "Unassigned") $("city-status").value = "Proposed";
     if (!$("city-planned").value && status === "Proposed") $("city-status").value = "Unassigned";
@@ -2291,10 +2325,19 @@ function bindForms() {
     const patch = {};
     for (const [key, value] of Object.entries(now)) if (value !== base[key]) patch[key] = value;
     if (!isAdmin()) delete patch.locked;
-    if (!Object.keys(patch).length) return toast("Nothing changed.");
+    // At an unlock stage the alliance goes to that stage, held to that stage's city cap, and
+    // the full plan keeps its own. Both parts are saved together or not at all.
+    const stage = ui.cityStage;
+    const ops = [];
+    if (stage < FULL_STAGE && "planned" in patch) {
+      ops.push({ t: "stage", s: stage, id, holder: patch.planned });
+      delete patch.planned;
+    }
+    if (Object.keys(patch).length) ops.push({ t: "city", id, patch });
+    if (!ops.length) return toast("Nothing changed.");
     ui.savingCity = true;
     $("save-city").disabled = true;
-    const ok = await send({ t: "city", id, patch }, `Saved ${id}.`);
+    const ok = await sendAll(ops, ops[0].t === "stage" ? `Saved ${id} for ${stageUnlock(stage)}.` : `Saved ${id}.`);
     ui.savingCity = false;
     if (ok && ui.selected === id) {
       ui.cityDirty = false;
@@ -2309,6 +2352,17 @@ function bindForms() {
     if (!CITY_BY_ID[id]) return;
     const patch = emptyCity();
     if (!isAdmin()) delete patch.locked;
+    // At an unlock stage Clear takes the city off whoever holds it at that stage, and no more.
+    if (staged()) {
+      if (!holderAt(plan(), id, ui.stage)) return toast(`Nobody holds ${id} at ${stageUnlock(ui.stage)}.`);
+      const off = await send({ t: "stage", s: ui.stage, id, holder: "" }, `Cleared ${id} for ${stageUnlock(ui.stage)}.`);
+      if (off) {
+        ui.cityDirty = false;
+        ui.cityBase = "";
+        render();
+      }
+      return;
+    }
     const ok = await send({ t: "city", id, patch }, `Cleared ${id}.`);
     if (ok) {
       ui.cityDirty = false;
