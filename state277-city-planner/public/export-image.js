@@ -1,7 +1,7 @@
 // Draws the current plan to a canvas so it can be saved as a PNG and dropped into
 // alliance mail or chat. Same geometry as the live map, laid out as a briefing sheet.
 
-import { MAP_W, MAP_H, CITIES, CORNERS, cityOf, hubsOf, positionOf, allianceOf, planStats, advanceRoutes, tradeRoutes, capAt } from "./core.js";
+import { MAP_W, MAP_H, CITIES, CORNERS, cityOf, hubsOf, positionOf, allianceOf, planStats, advanceRoutes, tradeRoutes, capAt, formatPower } from "./core.js";
 
 const DISPLAY = '"Big Shoulders Display", "Arial Narrow", Impact, sans-serif';
 const BODY = '"Barlow Semi Condensed", "Segoe UI", Arial, sans-serif';
@@ -254,11 +254,11 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
   g.textBaseline = "alphabetic";
   g.fillStyle = DIM;
   g.font = `500 16px ${MONO}`;
-  g.fillText("ALLIANCES  ·  PLANNED CITIES", lx, ly + 16);
+  g.fillText("ALLIANCES  ·  POWER  ·  PLANNED CITIES", lx, ly + 16);
   ly += 34;
   const levels = [1, 2, 3, 4, 5, 6, 7];
   const rowH = Math.min(92, Math.max(58, (mapH - 250) / Math.max(1, plan.alliances.length + 1)));
-  const drawRow = (color, tag, name, total, perLevel, cap = 0) => {
+  const drawRow = (color, tag, name, total, perLevel, cap = 0, power = "") => {
     g.fillStyle = color;
     g.fillRect(lx, ly, 14, rowH - 16);
     g.fillStyle = INK;
@@ -266,7 +266,16 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
     g.fillText(tag, lx + 28, ly + 22);
     g.fillStyle = DIM;
     g.font = `400 18px ${BODY}`;
-    g.fillText(name.length > 26 ? `${name.slice(0, 25)}…` : name, lx + 28 + g.measureText("").width + 110, ly + 21);
+    // With a power to show after it, the name gets less room.
+    const room = power ? 18 : 26;
+    const shown = name.length > room ? `${name.slice(0, room - 1)}…` : name;
+    g.fillText(shown, lx + 138, ly + 21);
+    if (power) {
+      const after = lx + 138 + g.measureText(shown).width + 12;
+      g.fillStyle = INK;
+      g.font = `600 17px ${MONO}`;
+      g.fillText(power, after, ly + 21.5);
+    }
     g.textAlign = "right";
     let right = lx + legendW;
     if (cap) {
@@ -289,7 +298,7 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
   };
   for (const a of plan.alliances) {
     const row = stats.perAlliance[a.id] || { cities: 0, cap: capAt(a, stage), levels: {} };
-    drawRow(safeColor(a.color), a.tag, a.name, row.cities, row.levels, row.cap);
+    drawRow(safeColor(a.color), a.tag, a.name, row.cities, row.levels, row.cap, formatPower(a.power));
   }
   const open = {};
   for (const city of CITIES) {

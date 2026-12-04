@@ -1348,7 +1348,13 @@ function renderStats() {
             {},
             h("b", { text: a.tag }),
             a.corner ? h("span", { class: "home", title: `Starts ${CORNERS[a.corner].toLowerCase()}`, text: CORNER_GLYPH[a.corner] }) : null,
-            h("small", { text: [a.name, formatPower(a.power)].filter(Boolean).join(" · ") }),
+            // Power first and in bright type: on a narrow screen the name is what gets cut short, never the power.
+            h(
+              "div",
+              { class: "sub" },
+              a.power ? h("span", { class: "pw", title: `Alliance power ${Number(a.power).toLocaleString("en-US")}`, text: formatPower(a.power) }) : null,
+              h("small", { text: a.name }),
+            ),
           ),
         ),
       ),
@@ -1389,8 +1395,8 @@ function renderStats() {
 }
 
 /**
- * Who is who: one chip for each alliance under the map, with its colour, its tag and how many
- * cities it has at the stage on screen. A tap picks that alliance out on the map; a second tap
+ * Who is who: one chip for each alliance under the map, with its colour, its tag, its power and
+ * how many cities it has at the stage on screen. A tap picks that alliance out on the map; a second tap
  * shows everyone again. The strip keeps its height whatever the roster holds.
  */
 function renderLegend(p, stats) {
@@ -1403,6 +1409,7 @@ function renderLegend(p, stats) {
     ...p.alliances.map((a) => {
       const row = stats.perAlliance[a.id] || { cities: 0, cap: capAt(a, ui.stage) };
       const on = ui.filters.alliance === a.id;
+      const power = formatPower(a.power);
       return h(
         "button",
         {
@@ -1410,12 +1417,13 @@ function renderLegend(p, stats) {
           class: `legend-chip${row.cities > row.cap ? " over" : ""}`,
           "data-alliance": a.id,
           "aria-pressed": String(on),
-          "aria-label": `${a.tag}, ${a.name}: ${row.cities} of ${row.cap} cities${when}. ${on ? "Tap to show every alliance again." : "Tap to pick it out on the map."}`,
-          title: `${a.tag} · ${a.name}: ${row.cities} of ${row.cap} cities${when}`,
+          "aria-label": `${a.tag}, ${a.name}${power ? `, power ${power}` : ""}: ${row.cities} of ${row.cap} cities${when}. ${on ? "Tap to show every alliance again." : "Tap to pick it out on the map."}`,
+          title: `${a.tag} · ${a.name}${power ? ` · power ${Number(a.power).toLocaleString("en-US")}` : ""}: ${row.cities} of ${row.cap} cities${when}`,
         },
         h("i", { style: { "--c": safeColor(a.color) } }),
         h("b", { text: a.tag }),
         h("span", { text: String(row.cities) }),
+        h("small", { text: power }), // always there, so a chip is the same height with or without it
       );
     }),
   );

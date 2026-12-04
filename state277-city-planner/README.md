@@ -19,8 +19,14 @@ Unofficial planning aid made by state 277 players. Not affiliated with Last Z or
   pinch and zoom on a phone.
 - **Who is who**: under each city's label is the tag of the alliance whose colour the
   territory has (STRY, NMVM and so on), in the saved image too. A strip under the map
-  lists every alliance with its colour and its city count at the stage on screen; a tap
-  on one picks it out on the map, and a second tap shows everyone again.
+  lists every alliance with its colour, its power and its city count at the stage on
+  screen; a tap on one picks it out on the map, and a second tap shows everyone again.
+- **Alliance power**: written out beside each alliance (33.44B) in the alliance table, in
+  the strip under the map and in the saved image. In the table it comes before the name,
+  so a narrow screen cuts the name short and never the power. The built-in numbers are the
+  game's Alliance Power board as last read; a roster saved with the earlier reading is
+  brought up to date once, and a power an admin typed is left as it is. An admin changes
+  them under **Alliances** > **Manage**.
 - **Roster**: the eight alliances from the Alliance Power board, with power, colour and
   starting corner. STRY top right, SA01 bottom right, NMVM bottom left, EMBR top left.
 - **City planning**: owner, planned owner, backup, status, priority, date, coordinates
@@ -230,7 +236,7 @@ Both suites start their own local server with an empty database and drive real b
 They need Playwright with Chromium (`npm i --no-save playwright && npx playwright install chromium`).
 
 ```sh
-npm run test:scenarios                               # 44 scripted scenarios, about 3 minutes
+npm run test:scenarios                               # 45 scripted scenarios, about 3 minutes
 npm run simulate -- --minutes=10 --users=10 --seed=7117
 npm test                                             # scenarios, then a 2-minute simulation
 ```
@@ -247,7 +253,8 @@ upgrading a plan saved with an older hub list, offline and back, reload,
 export and import, PNG export,
 pinch and pan, a 320 px phone, tapping every hub on a small phone, the map staying put
 for every role and name length, a tablet, keyboard use, the Guide (every Show me outlining
-its control), the alliance tags on the map and the strip of colours under it,
+its control), the alliance tags on the map and the strip of colours under it, alliance
+power in plain sight and the one-time update of a saved roster's power,
 hostile text, malformed requests,
 50 changes at once, passcode changes, server restart, return visits in the sign-in log,
 the wrong-passcode block.

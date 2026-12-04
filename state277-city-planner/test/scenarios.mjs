@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { OUT, loadPlaywright, startServer, openPage, snapshot, serverState, waitConverged, api, sleep, pinch, args } from "./lib.mjs";
-import { defaultPlan, upgradeHubs, hubsOf, CITIES, CITY_BY_ID, capOf, capAt, citiesOf, citiesAt, holderAt, stageTargets } from "../public/core.js";
+import { defaultPlan, upgradeHubs, upgradePower, formatPower, hubsOf, CITIES, CITY_BY_ID, capOf, capAt, citiesOf, citiesAt, holderAt, stageTargets } from "../public/core.js";
 
 const { chromium, devices } = loadPlaywright();
 const opt = args({ port: 8811, only: "", headed: false });
@@ -1355,6 +1355,15 @@ async function main() {
     await sleep(1200);
     const fit = await page.evaluate(() => ({ page: document.documentElement.scrollWidth, screen: document.documentElement.clientWidth }));
     assert(fit.page <= fit.screen, `the page (${fit.page} px) is no wider than the screen (${fit.screen} px)`);
+    const roster = await page.evaluate(() => {
+      const table = document.getElementById("roster-body").closest("table");
+      const edge = table.parentElement.getBoundingClientRect().right;
+      const last = [...table.querySelectorAll("tbody tr:first-child td")].pop().getBoundingClientRect();
+      const powers = [...table.querySelectorAll(".pw")].map((el) => el.getBoundingClientRect());
+      return { inside: last.right <= edge + 1, powers: powers.length, cut: powers.filter((b) => b.right > edge || b.width < 30).length };
+    });
+    assert(roster.inside, "the alliance table's last column is inside its panel");
+    assert(roster.powers >= 8 && !roster.cut, `every alliance's power is written out in full there (${roster.powers} shown, ${roster.cut} cut)`);
     await page.locator("#map-frame").scrollIntoViewIfNeeded();
     for (const id of ["A6", "E4", "C5", "A36"]) {
       await sleep(450);
@@ -1773,6 +1782,76 @@ async function main() {
     equal((await send({ t: "city", id: open.id, patch: { planned: "", status: "Unassigned" } })).status, 200, `${open.id} is open again`);
     await converge();
     await viewer.waitForFunction((id) => document.querySelector(`.marker[data-id="${id}"] text.who`).textContent === "", open.id, { timeout: 4000 });
+  });
+
+  await scenario("alliance power is in plain sight, and a roster saved with the first board's numbers is brought up to date", async () => {
+    await converge();
+    let { plan } = await serverState(server.url, tokens.admin);
+    equal(defaultPlan().alliances.map((a) => formatPower(a.power)).join(" "), "33.44B 32.36B 32.00B 27.39B 24.90B 23.79B 23.70B 18.11B", "a new plan starts with the Alliance Power board as it reads now");
+    /** The power each place on the page shows, and whether the roster's is in full view. */
+    const read = (page) =>
+      page.evaluate(() => {
+        const rows = [...document.querySelectorAll("#roster-body tr[data-alliance]")].filter((r) => r.dataset.alliance !== "__none");
+        const hidden = [];
+        const dim = [];
+        for (const r of rows) {
+          const pw = r.querySelector(".pw");
+          if (!pw) continue;
+          pw.scrollIntoView({ block: "center", behavior: "instant" });
+          const b = pw.getBoundingClientRect();
+          // Both ends of the number are on screen, with nothing over them.
+          if (document.elementFromPoint(b.left + 2, b.top + b.height / 2) !== pw || document.elementFromPoint(b.right - 2, b.top + b.height / 2) !== pw) hidden.push(r.dataset.alliance);
+          const name = r.querySelector(".sub small");
+          if (getComputedStyle(pw).color === getComputedStyle(name).color || Number(getComputedStyle(pw).fontWeight) < 600) dim.push(r.dataset.alliance);
+        }
+        return {
+          roster: rows.map((r) => `${r.dataset.alliance}:${r.querySelector(".pw")?.textContent || ""}`).join(" "),
+          strip: [...document.querySelectorAll("#legend .legend-chip")].map((c) => `${c.dataset.alliance}:${c.querySelector("small").textContent}`).join(" "),
+          hidden: hidden.join(","),
+          dim: dim.join(","),
+        };
+      });
+    const wanted = (p) => p.alliances.map((a) => `${a.id}:${formatPower(a.power)}`).join(" ");
+    for (const [who, page] of [["watching on a phone", viewer], ["a leader on a phone", leaderB], ["the admin's wide screen", admin]]) {
+      const got = await read(page);
+      equal(got.roster, wanted(plan), `${who}: the alliance table gives each alliance's power`);
+      equal(got.hidden, "", `${who}: with the whole number in view, not cut short`);
+      equal(got.dim, "", `${who}: in bold type, brighter than the name beside it`);
+      equal(got.strip, wanted(plan), `${who}: and the strip under the map gives it too`);
+    }
+
+    // The roster editor changes it everywhere at once.
+    const stry = plan.alliances.find((a) => a.id === "stry");
+    const set = (power) => api(server.url, "/api/op", { method: "POST", token: tokens.admin, body: { op: { t: "alliance", a: { id: stry.id, tag: stry.tag, name: stry.name, color: stry.color, power, corner: stry.corner } } } });
+    equal((await set(41234567890)).status, 200, "the admin gives STRY a new power");
+    await converge();
+    for (const page of [viewer, admin]) {
+      await page.waitForFunction(() => document.querySelector('#roster-body tr[data-alliance="stry"] .pw')?.textContent === "41.23B" && document.querySelector('#legend [data-alliance="stry"] small').textContent === "41.23B", null, { timeout: 4000 });
+    }
+    equal((await set(stry.power)).status, 200, "and puts it back");
+    await converge();
+    ({ plan } = await serverState(server.url, tokens.admin));
+    equal((await read(viewer)).roster, wanted(plan), "the table follows");
+
+    // A roster saved before the board was read again.
+    const FIRST = { sa01: 33428039443, embr: 32005321687, stry: 31542725749, nmvm: 26643507355, st3m: 24779374622, pyr0: 23372940125, sa03: 23113099687, sdk1: 17827768746 };
+    const old = defaultPlan();
+    for (const a of old.alliances) a.power = FIRST[a.id];
+    equal(upgradePower(old), true, "a roster with the first board's numbers is changed");
+    equal(JSON.stringify(old.alliances), JSON.stringify(defaultPlan().alliances), "to the board as it reads now, and nothing else about it");
+    equal(upgradePower(old), false, "doing it again changes nothing");
+    const edited = defaultPlan();
+    for (const a of edited.alliances) a.power = FIRST[a.id];
+    edited.alliances.find((a) => a.id === "stry").power = 40000000000; // an admin typed this
+    edited.alliances = edited.alliances.filter((a) => a.id !== "pyr0"); // and took one alliance off the roster
+    edited.alliances.push({ id: "new1", tag: "NEW1", name: "Newcomers", color: "#123456", power: FIRST.sa01, corner: "" });
+    equal(upgradePower(edited), true, "a roster an admin worked on is brought up to date too");
+    const powerOf = (id) => edited.alliances.find((a) => a.id === id)?.power;
+    equal(powerOf("stry"), 40000000000, "but a power an admin typed is left as it is");
+    equal(powerOf("new1"), FIRST.sa01, "and so is an alliance the admin added");
+    equal(powerOf("sa01"), defaultPlan().alliances.find((a) => a.id === "sa01").power, "the untouched ones follow the board");
+    assert(!edited.alliances.some((a) => a.id === "pyr0"), "a removed alliance stays removed");
+    equal(upgradePower(defaultPlan()), false, "a new plan needs nothing");
   });
 
   await scenario("hostile text is shown as text, never run", async () => {
