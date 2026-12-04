@@ -2447,7 +2447,7 @@ async function boot() {
   bindAdmin();
   bindExport();
   bindStages();
-  const guide = initGuide({ $, openDialog, closeDialog, toast });
+  const guide = initGuide({ $, openDialog, closeDialog });
 
   store = await createStore();
   store.on("change", onChange);

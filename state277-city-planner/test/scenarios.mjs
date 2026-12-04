@@ -1451,16 +1451,8 @@ async function main() {
     for (const page of [viewer, admin]) await page.waitForFunction(() => !document.querySelector("#watchers .watch") && !document.querySelector("#map .watched"), null, { timeout: 5000 });
   });
 
-  await scenario("the Guide says how the page works and shows where each control is, and the tips can be turned off and back on", async () => {
+  await scenario("the Guide says how the page works and shows where each control is", async () => {
     const mapTop = (page) => page.evaluate(() => Math.round(document.getElementById("map-frame").getBoundingClientRect().top + scrollY));
-    const tipsOf = (page) =>
-      page.evaluate(() => {
-        const map = document.getElementById("map").getBoundingClientRect();
-        return [...document.querySelectorAll(".tip")].map((tip) => {
-          const box = tip.getBoundingClientRect();
-          return { id: tip.id, shown: !tip.hidden && box.height > 0, inFlow: getComputedStyle(tip).position === "static", under: box.top >= map.bottom - 1 };
-        });
-      });
     const openGuide = async (page, touch) => {
       const button = page.locator("#open-guide");
       if (touch) await button.tap();
@@ -1500,10 +1492,7 @@ async function main() {
 
     // Someone watching, on a phone.
     const top = await mapTop(viewer);
-    let tips = await tipsOf(viewer);
-    equal(tips.map((t) => t.id).join(" "), "tip-stages tip-claim", "two tips on the page");
-    assert(tips.every((t) => t.shown), "both are shown to start with");
-    assert(tips.every((t) => t.inFlow && t.under), "as plain lines under the map: nothing is laid over the page");
+    equal(await viewer.locator(".tip, #guide-tips").count(), 0, "the page itself carries no tips: the Guide is one button at the top");
     await openGuide(viewer, true);
     equal(await viewer.locator("#guide-dialog .guide-item").count(), 7, "the Guide has seven short sections");
     const words = await viewer.textContent("#guide-dialog");
@@ -1524,28 +1513,6 @@ async function main() {
     await showMe(viewer, "stage-chips", true);
     await viewer.waitForFunction(() => !document.querySelector(".spot"), null, { timeout: 7000 });
 
-    // Closing one tip turns both off, and that is remembered on this device.
-    await viewer.locator("#tip-stages .tip-close").tap();
-    await viewer.waitForFunction(() => [...document.querySelectorAll(".tip")].every((t) => t.hidden), null, { timeout: 3000 });
-    assert((await viewer.textContent("#toast")).includes("Guide"), "a message says where to turn them back on");
-    equal(await viewer.evaluate(() => localStorage.getItem("state277.tips")), "off", "the choice is kept on the device");
-    equal(await mapTop(viewer), top, "the map has not moved");
-    await viewer.reload({ waitUntil: "load" });
-    await viewer.waitForFunction(() => window.__planner && window.__planner.store.version >= 0 && !window.__planner.store.access.blocked, null, { timeout: 15000 });
-    tips = await tipsOf(viewer);
-    assert(tips.length === 2 && tips.every((t) => !t.shown), "after a reload the tips are still off");
-    equal(await mapTop(viewer), top, "and the map is where it was");
-    await openGuide(viewer, true);
-    equal(await viewer.getAttribute("#guide-tips", "aria-pressed"), "false", "the Guide's switch shows they are off");
-    await viewer.locator("#guide-tips").tap();
-    equal(await viewer.getAttribute("#guide-tips", "aria-pressed"), "true", "and turns them back on");
-    await viewer.locator("#guide-dialog [data-close]").tap();
-    tips = await tipsOf(viewer);
-    assert(tips.every((t) => t.shown), "both tips are back");
-    equal(await viewer.evaluate(() => localStorage.getItem("state277.tips")), null, "and that is kept too");
-    await viewer.locator("#tip-claim .tip-guide").tap();
-    await viewer.waitForSelector("#guide-dialog[open]", { timeout: 4000 });
-    await viewer.locator("#guide-dialog [data-close]").tap();
     equal(await mapTop(viewer), top, "none of that moved the map");
 
     // A leader on a phone: Show me finds the real Choose cities button, and the bar around it while choosing.

@@ -47,11 +47,9 @@ Unofficial planning aid made by state 277 players. Not affiliated with Last Z or
 - **Who is online**: names and the territory each person has open. On the map a small eye,
   in that person's alliance colour, sits on every territory someone else has open, and the
   open record names them.
-- **Guide and tips**: the **?** button at the top (it reads **Guide** on a wide screen)
-  opens a short guide to the page. Each section has a **Show me** button that closes the
-  guide, scrolls to the control it is about and outlines it for a few seconds. Two one-line
-  tips sit under the map, at the stage buttons and at Choose cities. The × on either turns
-  both off on that device; the switch at the foot of the Guide turns them back on.
+- **Guide**: the **?** button at the top (it reads **Guide** on a wide screen) opens a
+  short guide to the page. Each section has a **Show me** button that closes the guide,
+  scrolls to the control it is about and outlines it for a few seconds.
 - **Activity log**: the last 200 changes with who made them.
 - **Export and import**: plan as a JSON file, map as a PNG image. Plans exported from the
   lastz.guide planner can be imported.
@@ -193,7 +191,7 @@ public/           the page, served as static files
   core.js         cities, hubs, roster and the rules for every change (shared with the server)
   stores.js       where the plan lives: this server, a Claude artifact, or the browser
   app.js          drawing and input
-  guide.js        the Guide, its Show me outlines and the tips
+  guide.js        the Guide and its Show me outlines
   guide.css       their look
   voronoi.js      territory shapes
   export-image.js PNG export
@@ -233,7 +231,7 @@ upgrading a plan saved with an older hub list, offline and back, reload,
 export and import, PNG export,
 pinch and pan, a 320 px phone, tapping every hub on a small phone, the map staying put
 for every role and name length, a tablet, keyboard use, the Guide (every Show me outlining
-its control, tips turned off, kept off over a reload and turned back on), hostile text, malformed requests,
+its control), hostile text, malformed requests,
 50 changes at once, passcode changes, server restart, return visits in the sign-in log,
 the wrong-passcode block.
 
@@ -242,7 +240,7 @@ the planner at the same time at human pace. They move a pointer or a finger to a
 check nothing is covering it, press, type letter by letter, pinch to zoom, lose signal,
 reload, sign out and in again, mistype passcodes. Leaders pick cities, save or cancel them, and set city caps.
 Everyone looks at the unlock stages, steps through targets and plays them, and opens the
-Guide, presses a Show me or flips the tips switch. The admin locks the
+Guide and press a Show me. The admin locks the
 plan, edits the roster, moves cities, adds, re-levels and removes trade hubs, imports a
 plan, wipes it, edits the unlock schedule and changes passcodes under everyone. Alongside:
 

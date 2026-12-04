@@ -1116,27 +1116,11 @@ async function useGuide(p) {
   await think(p, 500, 1600);
   const what = p.r.weighted([
     [5, "show"],
-    [2, "tips"],
     [2, "read"],
   ]);
   if (what === "read") {
     await press(p, "#guide-dialog [data-close]", { what: "close" });
     return "read it";
-  }
-  if (what === "tips") {
-    const was = await p.page.evaluate(() => window.__planner.guide.tipsOn());
-    await press(p, "#guide-tips", { what: "the tips switch" });
-    const now = await p.page.evaluate(() => ({
-      on: window.__planner.guide.tipsOn(),
-      pressed: document.getElementById("guide-tips").getAttribute("aria-pressed") === "true",
-      shown: [...document.querySelectorAll(".tip")].map((tip) => !tip.hidden),
-    }));
-    if (now.on === was) await anomaly(p, "guide", "the tips switch changed nothing");
-    if (now.pressed !== now.on || now.shown.length !== 2 || now.shown.some((shown) => shown !== now.on)) {
-      await anomaly(p, "guide", `tips are ${now.on ? "on" : "off"} but the switch and the page say ${JSON.stringify([now.pressed, now.shown])}`);
-    }
-    await press(p, "#guide-dialog [data-close]", { what: "close" });
-    return now.on ? "turned the tips on" : "turned the tips off";
   }
   const spots = await p.page.evaluate(() => [...document.querySelectorAll("#guide-dialog .guide-show")].map((b) => b.dataset.spot));
   const spot = p.r.pick(spots);
