@@ -1382,7 +1382,7 @@ async function roster(p) {
         did = "moved a starting corner and back";
       } else did = "no corner to move";
     } else if (what === "add") {
-      if (plan.alliances.length >= 12) did = "roster long enough";
+      if (plan.alliances.length >= 16) did = "roster long enough";
       else {
         const tag = `T${p.r.int(100, 999)}`;
         await typeInto(p, "#new-tag", tag);

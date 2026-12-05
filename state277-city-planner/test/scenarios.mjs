@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { OUT, loadPlaywright, startServer, openPage, snapshot, serverState, waitConverged, api, sleep, pinch, args } from "./lib.mjs";
-import { defaultPlan, upgradeHubs, upgradePower, formatPower, hubsOf, CITIES, CITY_BY_ID, capOf, capAt, citiesOf, citiesAt, holderAt, stageTargets } from "../public/core.js";
+import { defaultPlan, upgradeHubs, upgradeRoster, formatPower, hubsOf, CITIES, CITY_BY_ID, capOf, capAt, citiesOf, citiesAt, holderAt, stageTargets } from "../public/core.js";
 
 const { chromium, devices } = loadPlaywright();
 const opt = args({ port: 8811, only: "", headed: false });
@@ -172,7 +172,7 @@ async function main() {
     const closed = await api(server.url, "/api/state");
     equal(closed.status, 401, "the plan is not served to someone who has not signed in");
     assert(!("plan" in closed.data) && !("log" in closed.data), "nothing of the plan is in that answer");
-    equal(closed.data.roster.length, 8, "only the alliances to choose from");
+    equal(closed.data.roster.map((a) => a.tag).join(" "), "SA01 EMBR STRY NMVM ST3M PyR0 SA03 SDK1 UbK BLZF SA0F UP27", "only the alliances to choose from: the twelve on the board");
     const heard = await new Promise((resolve) => {
       const ws = new WebSocket(`${server.url.replace("http", "ws")}/api/ws`);
       ws.onopen = () => ws.send(JSON.stringify({ type: "auth", token: "" }));
@@ -1690,6 +1690,19 @@ async function main() {
           legend: box(document.getElementById("legend")),
           bar: box(document.getElementById("stage-bar")),
           fits: document.documentElement.scrollWidth <= innerWidth,
+          // Chips that are not whole inside the strip: off its side, or cut short.
+          cut: (() => {
+            const strip = document.getElementById("legend").getBoundingClientRect();
+            return [...document.querySelectorAll("#legend .legend-chip")]
+              .filter((c) => {
+                const r = c.getBoundingClientRect();
+                const tag = c.querySelector("b");
+                return r.left < strip.left - 1 || r.right > strip.right + 1 || r.bottom > strip.bottom + 1 || tag.scrollWidth > tag.clientWidth + 1;
+              })
+              .map((c) => c.dataset.alliance)
+              .join(",");
+          })(),
+          rows: new Set([...document.querySelectorAll("#legend .legend-chip")].map((c) => Math.round(c.getBoundingClientRect().top))).size,
         };
       });
     const expected = (plan, stage) => {
@@ -1720,6 +1733,9 @@ async function main() {
     equal(got.chips.join(" "), want.chips.join(" "), "the strip under the map lists each alliance in roster order, with its tag and its city count");
     assert(got.quiet, "the tags stay still and never take a tap");
     assert(got.fits, "nothing reaches past the side of the phone's screen");
+    equal(plan.alliances.length, 12, "the roster is the twelve alliances on the board");
+    equal(got.cut, "", "all twelve are in view in the strip at once, with nothing to scroll to");
+    equal(got.rows, 3, "in three rows of four on a phone");
     const first = got;
 
     // A city gains an alliance: its tag and the count follow, and nothing on the page moves.
@@ -1810,7 +1826,31 @@ async function main() {
     want = expected(plan, 7);
     equal(wrong(wide, want), "", "the admin's wide screen carries the same tags");
     equal(wide.chips.join(" "), want.chips.join(" "), "and the same strip");
-    assert(wide.legend.h < first.legend.h, `in one row there (${wide.legend.h} px against ${first.legend.h} on the phone)`);
+    equal(wide.cut, "", "with all twelve in view there too");
+    equal(wide.rows, 2, "in two rows of six");
+    assert(wide.legend.h < first.legend.h, `which is shorter than the phone's three (${wide.legend.h} px against ${first.legend.h})`);
+
+    // The strip is as tall as the roster needs and no taller: back to eight, it is one row on a
+    // wide screen and two on a phone, and the ninth alliance brings the extra row back.
+    const extra = plan.alliances.slice(8);
+    for (const a of extra) equal((await send({ t: "allianceRemove", id: a.id })).status, 200, `${a.tag} is taken off the roster`);
+    await converge();
+    await viewer.waitForFunction(() => document.querySelectorAll("#legend .legend-chip").length === 8, null, { timeout: 4000 });
+    await admin.waitForFunction(() => document.querySelectorAll("#legend .legend-chip").length === 8, null, { timeout: 4000 });
+    let small = await read(viewer);
+    let smallWide = await read(admin);
+    equal(`${small.rows} ${small.cut}|${smallWide.rows} ${smallWide.cut}`, "2 |1 ", "eight alliances: two rows of four on a phone and one row on a wide screen, all in view");
+    assert(small.legend.h < first.legend.h && smallWide.legend.h < wide.legend.h, "and the strip is a row shorter on both");
+    equal(await mapTop(viewer), top, "the map did not move");
+    for (const a of extra) equal((await send({ t: "alliance", a: { id: a.id, tag: a.tag, name: a.name, color: a.color, power: a.power, corner: a.corner } })).status, 200, `${a.tag} is put back`);
+    await converge();
+    await viewer.waitForFunction(() => document.querySelectorAll("#legend .legend-chip").length === 12, null, { timeout: 4000 });
+    await admin.waitForFunction(() => document.querySelectorAll("#legend .legend-chip").length === 12, null, { timeout: 4000 });
+    small = await read(viewer);
+    smallWide = await read(admin);
+    equal(`${small.rows} ${small.cut} ${small.legend.h}|${smallWide.rows} ${smallWide.cut} ${smallWide.legend.h}`, `3  ${first.legend.h}|2  ${wide.legend.h}`, "twelve again: the strip is as it was");
+    ({ plan } = await serverState(server.url, tokens.admin));
+    equal(plan.alliances.map((a) => a.id).join(" "), defaultPlan().alliances.map((a) => a.id).join(" "), "and the roster is in its order again");
 
     // Tidy up.
     equal((await send({ t: "city", id: open.id, patch: { planned: "", status: "Unassigned" } })).status, 200, `${open.id} is open again`);
@@ -1821,7 +1861,9 @@ async function main() {
   await scenario("alliance power is in plain sight, and a roster saved with the first board's numbers is brought up to date", async () => {
     await converge();
     let { plan } = await serverState(server.url, tokens.admin);
-    equal(defaultPlan().alliances.map((a) => formatPower(a.power)).join(" "), "33.44B 32.36B 32.00B 27.39B 24.90B 23.79B 23.70B 18.11B", "a new plan starts with the Alliance Power board as it reads now");
+    equal(defaultPlan().alliances.map((a) => `${a.tag} ${formatPower(a.power)}`).join(", "), "SA01 33.44B, EMBR 32.36B, STRY 32.03B, NMVM 27.39B, ST3M 24.90B, PyR0 23.29B, SA03 22.41B, SDK1 17.19B, UbK 16.35B, BLZF 13.02B, SA0F 12.50B, UP27 8.49B", "a new plan starts with the Alliance Power board as it reads now: twelve alliances");
+    const shown = defaultPlan().alliances.map((a) => a.color);
+    equal(new Set(shown).size, 12, "each in a map colour of its own");
     /** The power each place on the page shows, and whether the roster's is in full view. */
     const read = (page) =>
       page.evaluate(() => {
@@ -1867,25 +1909,45 @@ async function main() {
     ({ plan } = await serverState(server.url, tokens.admin));
     equal((await read(viewer)).roster, wanted(plan), "the table follows");
 
-    // A roster saved before the board was read again.
+    // A roster saved with an earlier reading of the board: eight alliances, with that reading's power.
     const FIRST = { sa01: 33428039443, embr: 32005321687, stry: 31542725749, nmvm: 26643507355, st3m: 24779374622, pyr0: 23372940125, sa03: 23113099687, sdk1: 17827768746 };
-    const old = defaultPlan();
-    for (const a of old.alliances) a.power = FIRST[a.id];
-    equal(upgradePower(old), true, "a roster with the first board's numbers is changed");
-    equal(JSON.stringify(old.alliances), JSON.stringify(defaultPlan().alliances), "to the board as it reads now, and nothing else about it");
-    equal(upgradePower(old), false, "doing it again changes nothing");
-    const edited = defaultPlan();
-    for (const a of edited.alliances) a.power = FIRST[a.id];
-    edited.alliances.find((a) => a.id === "stry").power = 40000000000; // an admin typed this
-    edited.alliances = edited.alliances.filter((a) => a.id !== "pyr0"); // and took one alliance off the roster
-    edited.alliances.push({ id: "new1", tag: "NEW1", name: "Newcomers", color: "#123456", power: FIRST.sa01, corner: "" });
-    equal(upgradePower(edited), true, "a roster an admin worked on is brought up to date too");
-    const powerOf = (id) => edited.alliances.find((a) => a.id === id)?.power;
-    equal(powerOf("stry"), 40000000000, "but a power an admin typed is left as it is");
-    equal(powerOf("new1"), FIRST.sa01, "and so is an alliance the admin added");
-    equal(powerOf("sa01"), defaultPlan().alliances.find((a) => a.id === "sa01").power, "the untouched ones follow the board");
-    assert(!edited.alliances.some((a) => a.id === "pyr0"), "a removed alliance stays removed");
-    equal(upgradePower(defaultPlan()), false, "a new plan needs nothing");
+    const SECOND = { sa01: 33438225762, embr: 32361451012, stry: 32003978747, nmvm: 27388800897, st3m: 24899026953, pyr0: 23785679240, sa03: 23700464882, sdk1: 18105681172 };
+    const savedWith = (board) => {
+      const made = defaultPlan();
+      made.alliances = made.alliances.filter((a) => a.id in board);
+      for (const a of made.alliances) a.power = board[a.id];
+      return made;
+    };
+    const now = JSON.stringify(defaultPlan().alliances);
+    const powerOf = (made, id) => made.alliances.find((a) => a.id === id)?.power;
+    for (const [seed, board, name] of [[1, FIRST, "first"], [2, SECOND, "second"]]) {
+      const old = savedWith(board);
+      equal(upgradeRoster(old, seed), true, `a roster saved with the ${name} reading is changed`);
+      equal(JSON.stringify(old.alliances), now, "to the board as it reads now: the newer power, and the four new alliances after the eight it had");
+      equal(upgradeRoster(old, 3), false, "which is then left alone");
+      const edited = savedWith(board);
+      edited.alliances.find((a) => a.id === "stry").power = 40000000000; // an admin typed this
+      edited.alliances = edited.alliances.filter((a) => a.id !== "pyr0"); // took one alliance off the roster
+      edited.alliances.push({ id: "new1", tag: "NEW1", name: "Newcomers", color: "#123456", power: board.sa01, corner: "" }); // added one
+      edited.alliances.push({ id: "a-9", tag: "ubk", name: "Unbroken", color: "#654321", power: 5, corner: "" }); // and had already added UbK by hand
+      equal(upgradeRoster(edited, seed), true, `${name} reading: a roster an admin worked on is brought up to date too`);
+      equal(powerOf(edited, "stry"), 40000000000, "but a power an admin typed is left as it is");
+      equal(powerOf(edited, "new1"), board.sa01, "and so is an alliance the admin added");
+      equal(powerOf(edited, "sa03"), powerOf(defaultPlan(), "sa03"), "the untouched ones follow the board");
+      assert(!edited.alliances.some((a) => a.id === "pyr0"), "a removed alliance stays removed");
+      equal(edited.alliances.filter((a) => a.tag.toLowerCase() === "ubk").map((a) => `${a.id}:${a.power}`).join(" "), "a-9:5", "an alliance already on the roster under that tag is not added a second time");
+      equal(edited.alliances.slice(-3).map((a) => a.id).join(" "), "blzf sa0f up27", "the other three join at the end");
+    }
+    // A power typed by hand that happens to equal the first reading is not touched on a roster saved with the second.
+    const typed = savedWith(SECOND);
+    typed.alliances.find((a) => a.id === "sdk1").power = FIRST.sdk1;
+    upgradeRoster(typed, 2);
+    equal(powerOf(typed, "sdk1"), FIRST.sdk1, "only the reading a roster was saved with counts as untouched");
+    const full = savedWith(SECOND);
+    for (let i = 0; full.alliances.length < 39; i++) full.alliances.push({ id: `x${i}`, tag: `X${i}`, name: `Extra ${i}`, color: "#123456", power: 0, corner: "" });
+    upgradeRoster(full, 2);
+    equal(`${full.alliances.length} ${full.alliances.at(-1).id}`, "40 ubk", "a roster with room for one more takes one and stops at the limit of forty");
+    equal(upgradeRoster(defaultPlan(), 3), false, "a new plan needs nothing");
   });
 
   await scenario("hostile text is shown as text, never run", async () => {

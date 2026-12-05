@@ -21,14 +21,20 @@ Unofficial planning aid made by state 277 players. Not affiliated with Last Z or
   territory has (STRY, NMVM and so on), in the saved image too. A strip under the map
   lists every alliance with its colour, its power and its city count at the stage on
   screen; a tap on one picks it out on the map, and a second tap shows everyone again.
+  The twelve alliances are all in view at once: three rows of four on a phone, two rows of
+  six on a wide screen. With eight or fewer the strip is a row shorter, and a roster past
+  twelve scrolls sideways inside it.
 - **Alliance power**: written out beside each alliance (33.44B) in the alliance table, in
   the strip under the map and in the saved image. In the table it comes before the name,
   so a narrow screen cuts the name short and never the power. The built-in numbers are the
-  game's Alliance Power board as last read; a roster saved with the earlier reading is
+  game's Alliance Power board as last read; a roster saved with an earlier reading is
   brought up to date once, and a power an admin typed is left as it is. An admin changes
   them under **Alliances** > **Manage**.
-- **Roster**: the eight alliances from the Alliance Power board, with power, colour and
-  starting corner. STRY top right, SA01 bottom right, NMVM bottom left, EMBR top left.
+- **Roster**: the top twelve alliances on the Alliance Power board, with power, colour and
+  starting corner. STRY top right, SA01 bottom right, NMVM bottom left, EMBR top left. The
+  roster began with the top eight; a plan saved then gains UbK, BLZF, SA0F and UP27 once,
+  after the alliances it has, unless one with that tag is already there. An alliance an
+  admin removed is not brought back.
 - **City planning**: owner, planned owner, backup, status, priority, date, coordinates
   and notes for each city. A city two alliances want is flagged as contested.
 - **Advance routes**: an animated path from each corner alliance towards the Capital
