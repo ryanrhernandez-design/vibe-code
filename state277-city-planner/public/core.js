@@ -63,30 +63,58 @@ export const CITY_BY_ID = lookup(CITIES);
 export const DEFAULT_ALLIANCES = [
   { id: "sa01", tag: "SA01", name: "Strong Alliance", color: "#8fc1f2", power: 33438225762, corner: "br" },
   { id: "embr", tag: "EMBR", name: "House Phoenix", color: "#d8412f", power: 32361451012, corner: "tl" },
-  { id: "stry", tag: "STRY", name: "SA Royal", color: "#2346c4", power: 32003978747, corner: "tr" },
+  { id: "stry", tag: "STRY", name: "SA Royal", color: "#2346c4", power: 32031661686, corner: "tr" },
   { id: "nmvm", tag: "NMVM", name: "Nemovavadem", color: "#d3c7a0", power: 27388800897, corner: "bl" },
   { id: "st3m", tag: "ST3M", name: "CELESTIAL FIRE", color: "#8e5bd8", power: 24899026953, corner: "" },
-  { id: "pyr0", tag: "PyR0", name: "BloodBound", color: "#cf3f97", power: 23785679240, corner: "" },
-  { id: "sa03", tag: "SA03", name: "Hunters of SVS", color: "#f08a24", power: 23700464882, corner: "" },
-  { id: "sdk1", tag: "SDK1", name: "Simons Army", color: "#2fa7a0", power: 18105681172, corner: "" },
+  { id: "pyr0", tag: "PyR0", name: "BloodBound", color: "#cf3f97", power: 23285843675, corner: "" },
+  { id: "sa03", tag: "SA03", name: "Hunters of SVS", color: "#f08a24", power: 22412012672, corner: "" },
+  { id: "sdk1", tag: "SDK1", name: "Simons Army", color: "#2fa7a0", power: 17191500422, corner: "" },
+  // Places 9 to 12 on the board. Their colours were picked to stay apart from the eight above,
+  // from an open territory and from the signal yellow, at every strength a status fills a territory with.
+  { id: "ubk", tag: "UbK", name: "UNBROKEN", color: "#debad0", power: 16350309371, corner: "" },
+  { id: "blzf", tag: "BLZF", name: "Blaze Farms", color: "#5fa630", power: 13015033763, corner: "" },
+  { id: "sa0f", tag: "SA0F", name: "Stäte Färms", color: "#bda60f", power: 12504845482, corner: "" },
+  { id: "up27", tag: "UP27", name: "UnknownPeace27", color: "#cbf6f3", power: 8485995569, corner: "" },
 ];
 
-// The power the roster was first built in with, from an earlier reading of the Alliance Power board.
-const FIRST_POWER = { sa01: 33428039443, embr: 32005321687, stry: 31542725749, nmvm: 26643507355, st3m: 24779374622, pyr0: 23372940125, sa03: 23113099687, sdk1: 17827768746 };
-export const POWER_SEED = 2; // goes up whenever the power in DEFAULT_ALLIANCES is brought up to date
+// Earlier readings of the Alliance Power board, in the order the roster was built in with them.
+// A saved power still equal to the reading its roster was saved with has never been typed over.
+const BOARDS = [
+  { sa01: 33428039443, embr: 32005321687, stry: 31542725749, nmvm: 26643507355, st3m: 24779374622, pyr0: 23372940125, sa03: 23113099687, sdk1: 17827768746 },
+  { sa01: 33438225762, embr: 32361451012, stry: 32003978747, nmvm: 27388800897, st3m: 24899026953, pyr0: 23785679240, sa03: 23700464882, sdk1: 18105681172 },
+];
+const JOINED_THIRD = ["ubk", "blzf", "sa0f", "up27"]; // not on the roster before the third reading
+// Goes up whenever DEFAULT_ALLIANCES is brought up to date. Kept in storage as `powerSeed`, its first name.
+export const ROSTER_SEED = 3;
 
 /**
- * Brings the power in a saved roster up to the board as DEFAULT_ALLIANCES has it, without
- * undoing anything an admin typed: only a value still equal to the one first built in is
- * replaced. Returns true if the plan changed.
+ * Brings a saved roster up to DEFAULT_ALLIANCES. `from` is the reading the roster was saved
+ * with. Returns true if the plan changed.
+ *
+ * Power: only a value still equal to the one built in at that reading is replaced, so nothing
+ * an admin typed is undone.
+ *
+ * Alliances the board gained since are added at the end, unless the roster already has one
+ * with that tag or is full. An alliance an admin removed is not brought back.
  */
-export function upgradePower(plan) {
+export function upgradeRoster(plan, from = 1) {
   let changed = false;
-  for (const a of plan.alliances || []) {
+  plan.alliances ||= [];
+  const was = BOARDS[from - 1];
+  for (const a of was ? plan.alliances : []) {
     const now = DEFAULT_ALLIANCES.find((d) => d.id === a.id);
-    if (!now || a.power !== FIRST_POWER[a.id] || a.power === now.power) continue;
+    if (!now || a.power !== was[a.id] || a.power === now.power) continue;
     a.power = now.power;
     changed = true;
+  }
+  if (from < 3) {
+    for (const id of JOINED_THIRD) {
+      const add = DEFAULT_ALLIANCES.find((d) => d.id === id);
+      const tag = add.tag.toLowerCase();
+      if (plan.alliances.length >= 40 || plan.alliances.some((a) => a.id === id || String(a.tag).toLowerCase() === tag)) continue;
+      plan.alliances.push({ ...add });
+      changed = true;
+    }
   }
   return changed;
 }

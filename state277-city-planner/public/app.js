@@ -1397,13 +1397,19 @@ function renderStats() {
 /**
  * Who is who: one chip for each alliance under the map, with its colour, its tag, its power and
  * how many cities it has at the stage on screen. A tap picks that alliance out on the map; a second tap
- * shows everyone again. The strip keeps its height whatever the roster holds.
+ * shows everyone again. Its height follows the size of the roster and nothing else: a row of
+ * eight on a wide screen and two rows of four on a phone, with one more row once the roster
+ * passes eight, so twelve alliances are all in view. A roster longer than that scrolls sideways.
  */
 function renderLegend(p, stats) {
   const box = $("legend");
   const n = p.alliances.length;
-  box.style.setProperty("--cols", String(Math.max(8, n)));
-  box.style.setProperty("--cols-phone", String(Math.max(4, Math.ceil(n / 2))));
+  const rows = n > 8 ? 2 : 1;
+  const rowsPhone = n > 8 ? 3 : 2;
+  box.style.setProperty("--rows", String(rows));
+  box.style.setProperty("--rows-phone", String(rowsPhone));
+  box.style.setProperty("--cols", String(n > 8 ? Math.ceil(n / rows) : 8));
+  box.style.setProperty("--cols-phone", String(Math.max(4, Math.ceil(n / rowsPhone))));
   const when = staged() ? ` at ${stageUnlock(ui.stage)}` : "";
   box.replaceChildren(
     ...p.alliances.map((a) => {

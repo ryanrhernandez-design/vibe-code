@@ -8,7 +8,7 @@
 // passcode for leaders and admins. Every sign-in is written to a log only an admin reads.
 
 import { DurableObject } from "cloudflare:workers";
-import { defaultPlan, checkOp, applyOp, describeOp, allianceOf, upgradeHubs, HUB_SEED, upgradePower, POWER_SEED, CITY_BY_ID, HUB_BY_ID } from "../public/core.js";
+import { defaultPlan, checkOp, applyOp, describeOp, allianceOf, upgradeHubs, HUB_SEED, upgradeRoster, ROSTER_SEED, CITY_BY_ID, HUB_BY_ID } from "../public/core.js";
 
 const ROOM_NAME = "state-277";
 const SESSION_DAYS = 30;
@@ -161,7 +161,7 @@ export class PlannerRoom extends DurableObject {
         adminHash: "",
         adminSalt: "",
         hubSeed: HUB_SEED,
-        powerSeed: POWER_SEED,
+        powerSeed: ROSTER_SEED,
       };
       await this.ctx.storage.put("config", this.config);
     }
@@ -180,12 +180,12 @@ export class PlannerRoom extends DurableObject {
       this.config.hubSeed = HUB_SEED;
       await this.ctx.storage.put({ plan: this.plan, version: this.version, config: this.config });
     }
-    if ((this.config.powerSeed || 1) < POWER_SEED) {
+    if ((this.config.powerSeed || 1) < ROSTER_SEED) {
       // The Alliance Power board moved on. A saved roster is brought up to it once, and only where
       // nobody has typed a power of their own. If anything changed the version moves on, so a
       // screen that is open reloads the plan when it reconnects.
-      if (saved && upgradePower(this.plan)) this.version += 1;
-      this.config.powerSeed = POWER_SEED;
+      if (saved && upgradeRoster(this.plan, this.config.powerSeed || 1)) this.version += 1;
+      this.config.powerSeed = ROSTER_SEED;
       await this.ctx.storage.put({ plan: this.plan, version: this.version, config: this.config });
     }
   }

@@ -7,7 +7,7 @@
 // Every store exposes: kind, plan, log, session, access, status, presence,
 // on(event, fn), send(op), and (where supported) login / setup / logout / admin*.
 
-import { defaultPlan, defaultMeta, checkOp, applyOp, describeOp, cityOf, allianceOf, CITY_BY_ID, HUB_BY_ID, isEmptyCity, hubExists, bareHub, upgradeHubs, HUB_SEED, upgradePower, POWER_SEED, withoutAlliance } from "./core.js";
+import { defaultPlan, defaultMeta, checkOp, applyOp, describeOp, cityOf, allianceOf, CITY_BY_ID, HUB_BY_ID, isEmptyCity, hubExists, bareHub, upgradeHubs, HUB_SEED, upgradeRoster, ROSTER_SEED, withoutAlliance } from "./core.js";
 
 class Emitter {
   constructor() {
@@ -417,10 +417,10 @@ export class LocalStore extends BaseStore {
         this.plan = { ...defaultPlan(), ...saved.plan };
         this.plan.hubs ||= {};
         this.log = Array.isArray(saved.log) ? saved.log : [];
-        if ((saved.hubSeed || 1) < HUB_SEED || (saved.powerSeed || 1) < POWER_SEED) {
+        if ((saved.hubSeed || 1) < HUB_SEED || (saved.powerSeed || 1) < ROSTER_SEED) {
           if ((saved.hubSeed || 1) < HUB_SEED) upgradeHubs(this.plan, saved.hubSeed || 1);
-          if ((saved.powerSeed || 1) < POWER_SEED) upgradePower(this.plan);
-          storage.set(LOCAL_KEY, JSON.stringify({ plan: this.plan, log: this.log, hubSeed: HUB_SEED, powerSeed: POWER_SEED }));
+          if ((saved.powerSeed || 1) < ROSTER_SEED) upgradeRoster(this.plan, saved.powerSeed || 1);
+          storage.set(LOCAL_KEY, JSON.stringify({ plan: this.plan, log: this.log, hubSeed: HUB_SEED, powerSeed: ROSTER_SEED }));
         }
       }
     } catch {
@@ -438,7 +438,7 @@ export class LocalStore extends BaseStore {
     applyOp(this.plan, checked.op, { by: "You", at: entry.at });
     this.log.unshift(entry);
     if (this.log.length > 60) this.log.length = 60;
-    storage.set(LOCAL_KEY, JSON.stringify({ plan: this.plan, log: this.log, hubSeed: HUB_SEED, powerSeed: POWER_SEED }));
+    storage.set(LOCAL_KEY, JSON.stringify({ plan: this.plan, log: this.log, hubSeed: HUB_SEED, powerSeed: ROSTER_SEED }));
     this.emit("change", { op: checked.op, entry });
   }
 }
