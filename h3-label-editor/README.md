@@ -1,4 +1,4 @@
-# H3 Label Editor Simulator (rev N, 10.16.26)
+# H3 Label Editor Simulator (rev O, 12.07.26)
 
 A working browser simulator of the H3 fruit-label editor. It shows the label layout and generates real barcodes and QR codes:
 
@@ -11,6 +11,8 @@ A working browser simulator of the H3 fruit-label editor. It shows the label lay
 The page also has the engineering controls, a 1-bit 300 dpi print preview, a test print and send-to-lanes.
 
 **Open it:** https://ryanrhernandez-design.github.io/vibe-code/h3-label-editor/
+
+**New in rev O:** a Promo field. Add → Field → Promo puts free text for the job on the label, such as NEW CROP or SCAN TO WIN. Type it in Label data (up to 30 characters); it prints as typed. A label with a Promo field and no promo is flagged, with a one-tap way to the box.
 
 **New in rev N:** the move and resize handles say what they are. The selected item has two orange tags in big white letters, **MOVE** and **RESIZE**, placed where they don't cover other items. While you drag, only the one in use shows.
 
