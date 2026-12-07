@@ -483,7 +483,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     <button class="btn" id="btnLang" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>English</button>
     <button class="btn" id="btnExit" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m9 9 6 6M15 9l-6 6"/></svg>Exit</button>
   </nav>
-  <div class="foot"><span>Label Editor simulator rev N &middot; DRAFT 2026-10-16 &middot; Hurst International</span><span>DataBar ISO/IEC 24724 &middot; EAN/UPC ISO/IEC 15420 &middot; Code 128 ISO/IEC 15417 &middot; QR ISO/IEC 18004 &middot; print dots (DataBar bars in half dots)</span></div>
+  <div class="foot"><span>Label Editor simulator rev O &middot; DRAFT 2026-12-07 &middot; Hurst International</span><span>DataBar ISO/IEC 24724 &middot; EAN/UPC ISO/IEC 15420 &middot; Code 128 ISO/IEC 15417 &middot; QR ISO/IEC 18004 &middot; print dots (DataBar bars in half dots)</span></div>
 </div>
 
 <div class="toast" id="toast" hidden></div>
@@ -2262,7 +2262,7 @@ if (typeof module !== "undefined") { module.exports = H3; }
 
 /*
  * H3 Label Core - label model, engineering controls, placement rules, 1-bit renderer and checks.
- * DRAFT - Hurst International, H3 Label Editor simulator rev K, 2026-10-16 (rev J 2026-10-16; rev H 2026-10-07; revs E-G 2026-10-05; D, C, B 2026-10-02; A 2026-09-29).
+ * DRAFT - Hurst International, H3 Label Editor simulator rev O, 2026-12-07 (rev K 2026-10-16; rev J 2026-10-16; rev H 2026-10-07; revs E-G 2026-10-05; D, C, B 2026-10-02; A 2026-09-29).
  *
  * Everything here is UI-independent and deterministic, so it can be ported class-for-class to C#:
  *
@@ -2678,7 +2678,9 @@ H3.Core = (function () {
         time: { label: "Time", formats: [{ id: "HH:MM", label: "14:05" }] },
         counter: { label: "Counter", formats: [{ id: "000000", label: "000123 (+1 per label)" }] },
         grower: { label: "Grower / block", formats: [{ id: "as-is", label: "As entered" }] },
-        country: { label: "Country", formats: [{ id: "as-is", label: "As entered" }] }
+        country: { label: "Country", formats: [{ id: "as-is", label: "As entered" }] },
+        // rev O (Ryan 12.07.26: "add a new field called Promo"): free text from the job, printed as entered
+        promo: { label: "Promo", formats: [{ id: "as-is", label: "As entered" }] }
     };
     var MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
@@ -2703,6 +2705,7 @@ H3.Core = (function () {
             case "lot": v = job.lot || ""; break;
             case "grower": v = job.grower || ""; break;
             case "country": v = job.country || ""; break;
+            case "promo": v = job.promo || ""; break;
             case "time": v = job.time || ""; break;
             case "counter": v = (job.counter === "" || job.counter === null || job.counter === undefined) ? "" : pad(job.counter, 6); break;
             case "packDate":
@@ -3425,7 +3428,7 @@ H3.Core = (function () {
 
     function defaultJob() {
         return { gtin: "0950600013435", lot: "L2609A", packDate: "2026-09-29", time: "14:05", counter: 123,
-                 grower: "B-17", country: "PRODUCT OF USA" };
+                 grower: "B-17", country: "PRODUCT OF USA", promo: "NEW CROP" };
     }
 
     /** New empty label on a shape: a built-in shape id, or a shape object from the shape library. */
@@ -3460,7 +3463,7 @@ H3.Core = (function () {
         throw new Error("Unknown element type " + type);
     }
     function defaultFormat(field) { return FIELD_DEFS[field].formats[0].id; }
-    function defaultPrefix(field) { return { lot: "LOT ", packDate: "PACKED ", time: "", counter: "#", grower: "", country: "" }[field] || ""; }
+    function defaultPrefix(field) { return { lot: "LOT ", packDate: "PACKED ", time: "", counter: "#", grower: "", country: "", promo: "" }[field] || ""; }
 
     function extend(a, b) { for (var k in b) if (Object.prototype.hasOwnProperty.call(b, k)) a[k] = b[k]; return a; }
 
@@ -3553,7 +3556,7 @@ if (typeof module !== "undefined") { module.exports = H3; }
 
 /*
  * H3 Label Editor simulator - user interface (browser only).
- * DRAFT - Hurst International, rev L, 2026-10-16 (revs J, K 2026-10-16; rev I 2026-10-15; rev H 2026-10-07; revs G, F, E 2026-10-05; D, C, B 2026-10-02; A 2026-09-29).
+ * DRAFT - Hurst International, rev O, 2026-12-07 (rev L 2026-10-16; revs J, K 2026-10-16; rev I 2026-10-15; rev H 2026-10-07; revs G, F, E 2026-10-05; D, C, B 2026-10-02; A 2026-09-29).
  *
  * The UI only calls H3.Core / H3.Gs1 / H3.DataBar / H3.Qr (the portable core). In H3 this layer is rebuilt
  * in the C# UI toolkit; the behaviour (flows, prompts, fixes, lane simulation) is described in the port guide.
@@ -5938,6 +5941,9 @@ if (typeof module !== "undefined") { module.exports = H3; }
             oninput: function (e) { job.grower = e.target.value; refresh(false); }, onchange: function () { commit(true); } })]));
         box.appendChild(sec("Country", null, [h("input", { class: "inp", id: "job-country", value: job.country, maxlength: "30",
             oninput: function (e) { job.country = e.target.value; refresh(false); }, onchange: function () { commit(true); } })]));
+        // rev O (Ryan 12.07.26: "add a new field called Promo"): free text, up to 30 characters, printed as entered
+        box.appendChild(sec("Promo", "up to 30 characters", [h("input", { class: "inp", id: "job-promo", value: job.promo || "", maxlength: "30",
+            oninput: function (e) { job.promo = e.target.value; refresh(false); }, onchange: function () { commit(true); } })]));
     }
     function updateGtinHint() {
         var hh = el$("gtinHint"); if (!hh) return;
