@@ -89,7 +89,7 @@ Use the XIAO's pin names as printed on Seeed's pinout. Do not fit header pins to
 
 Notes on the sign's power:
 
-- **Status-line resistors are 2.2 kΩ, not 47 kΩ.** The firmware reads these lines with the XIAO's internal pull-up (about 13 kΩ). A 47 kΩ series resistor would hold the pin at about 2.6 V when the charger pulls low, which reads as high. 2.2 kΩ gives about 0.5 V. Before connecting them, check with a meter that the two pads never sit above 3.6 V with wall power in; Adafruit's page does not say what the status LEDs are tied to. If they do, leave both lines unconnected and set `PIN_PGOOD` and `PIN_CHG` to -1.
+- **Keep the status-line resistors at 2.2 kΩ.** The firmware reads these lines with the XIAO's internal pull-up (about 13 kΩ). With 2.2 kΩ in series the pin sits at about 0.5 V when the charger pulls low. A large protective value such as 47 kΩ would leave it at about 2.6 V, which reads as high. Before connecting them, check with a meter that the two pads never sit above 3.6 V with wall power in; Adafruit's page does not say what the status LEDs are tied to. If they do, leave both lines unconnected and set `PIN_PGOOD` and `PIN_CHG` to -1.
 - **Charge current.** The charger's default is 1 A. Leave it there: the cells' charge rating was not found.
 - **Strip supply.** The strip runs from the charger's load output, 3.0 to 4.4 V, not from 5 V. Colours may shift toward red as the cells run down. If that is objectionable, a 5 V boost converter between the switch and the strip is the fix.
 - **Two USB sockets.** The wall inlet carries power only. The XIAO's own socket (for firmware and USB setup) is reachable with the rear cover off. Plugging it in with the cells connected is safe: the XIAO's small charger adds about 50 mA.
