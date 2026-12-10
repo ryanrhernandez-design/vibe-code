@@ -29,13 +29,13 @@
     "name": "rear_cover",
     "make": "print",
     "material": "Printed PETG, black (solid)",
-    "mass_g": 71.5,
+    "mass_g": 71.6,
     "size_mm": [
      204.6,
      139.6,
-     2.0
+     2.8
     ],
-    "note": "rear cover with keyholes; print flat"
+    "note": "rear cover with keyholes and four pads under the tray; print outer face down"
    },
    {
     "name": "cavity_floor",
@@ -53,13 +53,13 @@
     "name": "tray",
     "make": "print",
     "material": "Printed PETG, black (solid)",
-    "mass_g": 14.6,
+    "mass_g": 14.5,
     "size_mm": [
      46.0,
      139.2,
-     12.7
+     11.9
     ],
-    "note": "carries the boards (takes the place of the main board); posts taped to the chassis"
+    "note": "carries the boards (takes the place of the main board); posts taped to the chassis; print plate down"
    },
    {
     "name": "window",
@@ -260,7 +260,7 @@
     "a": "cell_1",
     "b": "rear_cover",
     "need": 0.7,
-    "got": 2.8,
+    "got": 2.358,
     "ok": true,
     "what": "cell to rear cover (swell allowance)"
    },
@@ -286,7 +286,7 @@
     "need": 0.15,
     "got": 0.2,
     "ok": true,
-    "what": "tray bumps to rear cover"
+    "what": "cover pads to tray"
    },
    {
     "a": "charger",
