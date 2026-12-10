@@ -31,6 +31,7 @@ To build the prototype, start with [`prototype/PROTOTYPE.md`](prototype/PROTOTYP
 | `concept/` | Earlier 2D concept images, kept for reference |
 | [`prototype/PROTOTYPE.md`](prototype/PROTOTYPE.md) | Prototype build guide: what differs from the product, wiring, bring-up order, assembly, fit checks, risks |
 | [`prototype/BOM.md`](prototype/BOM.md) | Prototype parts list with sources, prices and stock as seen |
+| [`prototype/ORDER-STAGE-1.md`](prototype/ORDER-STAGE-1.md) | Order sheet for the first purchase: what to put in each vendor's cart |
 | `prototype/research/` | The sourcing research behind the parts list |
 | `mechanical/out/proto/` | Prototype files: STL to print, DXF to laser cut, STEP assemblies, drawings, fit report |
 | [`webapp/`](webapp/README.md) | The setup page for writing statuses and loading them into both devices. `webapp/dist/door-sign-setup.html` is the whole app in one file |

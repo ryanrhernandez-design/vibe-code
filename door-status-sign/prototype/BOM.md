@@ -2,7 +2,7 @@
 
 - **What this buys:** every part for one working prototype of both devices, as laid out in the prototype CAD (`mechanical/cad/proto.py`) and the build guide (`PROTOTYPE.md`). Nothing on this list has been ordered.
 - **Cost seen:** USD $196.83 for the lines that had a USD price. That sum is the electronics ($159.70), the bearing ($24.99), the heat-set inserts ($8.15) and the battery adhesive strips ($3.99).
-- **Outside that sum:** the two cells (CAD $92.92 for the pair), the magnets (EUR 9.60), three laser-cut parts (quote needed), filament, unpriced hardware, shipping and tax.
+- **Outside that sum:** the two cells (CAD $92.92 for the pair), the magnets (EUR 21.00), three laser-cut parts (quote needed), filament, unpriced hardware, shipping and tax.
 - **Biggest sourcing risk:** the cells. The only distributor-stocked cell that fits was seen on DigiKey Canada's Marketplace, and it does not ship by air. The sign's first bring-up needs no cells, so this does not hold up the rest.
 - **Order in two stages:** stage 1 is everything needed to prove the light frame and bring both boards up on the bench. Stage 2 is the cells and the mechanical parts, ordered after the bought boards have been measured.
 
@@ -22,11 +22,11 @@
 - 3 x XIAO nRF52840 (sign, selector, spare), $31.14.
 - GDEY075T7 panel with DESPI-C02 adapter, $41.42 list.
 - Seeed Round Display for XIAO, $18.00.
-- 4 x DRV5011ADLPG Hall latches, $3.64, and one 20-pack of magnets (EUR 4.80), to try the knob input by hand.
+- 4 x DRV5011ADLPG Hall latches, $3.64, and the magnets (EUR 21.00 for 100: the shop has a EUR 20 minimum order), to try the knob input by hand.
 - 1 m side-emitting strip for the selector, $17.98.
 - Generic: one 470 µF low-ESR capacitor, one 100 nF capacitor, two 330 ohm resistors, hook-up wire.
 
-Priced USD items in stage 1 come to $133.16.
+Priced USD items in stage 1 come to $133.16. [`ORDER-STAGE-1.md`](ORDER-STAGE-1.md) is the order sheet for this stage: one section per vendor, with the options to select.
 
 ## Sign electronics
 
@@ -84,7 +84,7 @@ The prototype selector has no battery. The Round Display has a small charger and
 | Item | Qty | Chosen part | Price seen | Stock seen | Key facts | Alternate |
 |---|---|---|---|---|---|---|
 | Bearing | 1 | [VXB 6810-2RS](https://vxb.com/products/6810-2rs-bearing-50x65x7-sealed) | $24.99 (the page also shows $34.99 with the labels swapped) | Not stated | 50 x 65 x 7 mm, sealed | [McMaster 4668K273](https://www.mcmaster.com/products/bearings/bearing-trade-number~6810-2rs/), not priced |
-| Magnets | 24 (buy two 20-packs) | [supermagnete S-03-02-N](https://www.supermagnete.de/eng/disc-magnets-neodymium/disc-magnet-3mm-2mm_S-03-02-N) | EUR 4.80 per 20, incl. VAT | About 373,160 pieces | 3 mm diameter x 2 mm, N48, magnetised through the 2 mm length. They press into 24 pockets printed in the ring, poles alternating | [The Magnet Baron](https://themagnetbaron.com/products/100pcs-3mm-x-2mm-1-8-x-1-16-disc-magnets), N52, $15.99 per 100 |
+| Magnets | 24 (buy 100: minimum order value EUR 20) | [supermagnete S-03-02-N](https://www.supermagnete.de/eng/disc-magnets-neodymium/disc-magnet-3mm-2mm_S-03-02-N) | EUR 21.00 per 100 (EUR 0.21 each from 60), incl. VAT | About 373,160 pieces | 3 mm diameter x 2 mm, N48, magnetised through the 2 mm length. They press into 24 pockets printed in the ring, poles alternating | [The Magnet Baron](https://themagnetbaron.com/products/100pcs-3mm-x-2mm-1-8-x-1-16-disc-magnets), N52, $15.99 per 100 |
 | Detent ball plungers | 2 | Misumi BPK4, light load ([2014 catalogue page](https://uk.misumi-ec.com/pdf/fa/2014/P1_1765-1766_F24_EN.pdf)) | Not priced | Unconfirmed | Coarse M4, 6 mm long, 2.5 mm ball, 1.1 to 3.7 N. Part number unconfirmed on a live page | Standard M4 x 9 plunger, 4 to 10 N: [McMaster 85015A46](https://www.mcmaster.com/products/plungers/thread-size~m4-1/), not priced, or [TE-CO 64001](https://catalog.te-co.com/item/metric-ball-plungers/ball-plungers-metric---ss-body--ss-ball/64001), $14.08 list. Stiff for a light printed knob: fit one, not two |
 
 ## Parts to make
