@@ -46,7 +46,7 @@ Priced USD items in stage 1 come to $133.16.
 | Cells | 2 | [Jauch LP906090JH with PCM and wires](https://www.digikey.ca/en/products/detail/jauch-america/LP906090JH-PCM-2-WIRES-70MM/22468689), DigiKey Marketplace | CAD $46.46 each on digikey.ca. No USD price seen | 66 | 6 Ah each, 12 Ah as a pair. 92.0 x 60.5 x 9.9 mm, protection board fitted, bare wire leads. No air shipping. Charge-current rating not found | See "Cells" below |
 | Cell fuses | 2 | [Bourns MF-R300](https://www.digikey.com/en/products/detail/bourns-inc/MF-R300/259975) resettable fuse | $0.60 each | 42,358 | One in each cell's positive lead, before the two cells join. 3 A hold, 6 A trip. Through-hole, 18.3 mm tall: lay it flat in the wiring and sleeve it | None |
 | Battery and load leads | 2 | Generic JST-PH 2-pin plug with wire leads | Not priced | n/a | For the charger's battery and load sockets. Check polarity against the board's markings before plugging in | None |
-| Status-line resistors | 2 | Generic 2.2 k | Not priced | n/a | One in series with each charger status line to the XIAO. (An earlier note of mine said 47 k: that value is wrong, see the build guide) | None |
+| Status-line resistors | 2 | Generic 2.2 k | Not priced | n/a | One in series with each charger status line to the XIAO. The value must stay low: see the build guide | None |
 
 **Cells.** The prototype bay takes a cell up to 60.5 mm wide and up to 11 mm thick; the cells stand free beside the centre tray, so there are no pockets to resize.
 
