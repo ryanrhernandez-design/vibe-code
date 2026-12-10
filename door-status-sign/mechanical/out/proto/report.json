@@ -1,0 +1,759 @@
+{
+ "sign": {
+  "unit": "sign",
+  "envelope_mm": [
+   209.0,
+   144.0,
+   21.5
+  ],
+  "envelope_expected": [
+   209.0,
+   144.0,
+   21.5
+  ],
+  "mass_total_g": 665.0,
+  "parts": [
+   {
+    "name": "frame",
+    "make": "print",
+    "material": "Printed PETG, black (solid)",
+    "mass_g": 74.6,
+    "size_mm": [
+     209.0,
+     144.0,
+     21.5
+    ],
+    "note": "housing; print front face down"
+   },
+   {
+    "name": "rear_cover",
+    "make": "print",
+    "material": "Printed PETG, black (solid)",
+    "mass_g": 71.5,
+    "size_mm": [
+     204.6,
+     139.6,
+     2.0
+    ],
+    "note": "rear cover with keyholes; print flat"
+   },
+   {
+    "name": "cavity_floor",
+    "make": "print",
+    "material": "Printed PETG, white (solid)",
+    "mass_g": 5.8,
+    "size_mm": [
+     204.6,
+     139.6,
+     0.8
+    ],
+    "note": "closes the back of the light cavity (takes the place of the LED board); white, glued in"
+   },
+   {
+    "name": "tray",
+    "make": "print",
+    "material": "Printed PETG, black (solid)",
+    "mass_g": 14.6,
+    "size_mm": [
+     46.0,
+     139.2,
+     12.7
+    ],
+    "note": "carries the boards (takes the place of the main board); posts taped to the chassis"
+   },
+   {
+    "name": "window",
+    "make": "cut",
+    "material": "PMMA, clear",
+    "mass_g": 53.3,
+    "size_mm": [
+     185.6,
+     120.6,
+     2.0
+    ],
+    "note": "2.0 clear acrylic; anti-glare film on the front, black mask on the rear"
+   },
+   {
+    "name": "diffuser",
+    "make": "cut",
+    "material": "PMMA, opal diffuser",
+    "mass_g": 14.4,
+    "size_mm": [
+     201.8,
+     136.8,
+     3.0
+    ],
+    "note": "3.0 opal acrylic ring"
+   },
+   {
+    "name": "chassis",
+    "make": "cut",
+    "material": "Aluminium 5052",
+    "mass_g": 94.5,
+    "size_mm": [
+     185.0,
+     120.0,
+     1.6
+    ],
+    "note": "0.063 in (1.6) 5052 aluminium"
+   },
+   {
+    "name": "led_strip",
+    "make": "buy",
+    "material": "FR-4",
+    "mass_g": 3.0,
+    "size_mm": [
+     200.5,
+     135.5,
+     4.0
+    ],
+    "note": "LED strip on edge against the outer wall of the cavity, LEDs facing inward"
+   },
+   {
+    "name": "panel",
+    "make": "buy",
+    "material": "E-paper panel, as datasheet mass",
+    "mass_g": 44.0,
+    "size_mm": [
+     170.2,
+     111.2,
+     1.25
+    ],
+    "note": "GDEY075T7 e-paper panel"
+   },
+   {
+    "name": "panel_tail",
+    "make": "buy",
+    "material": "Electronic component",
+    "mass_g": 0.3,
+    "size_mm": [
+     12.5,
+     11.57,
+     8.01
+    ],
+    "note": "display tail, 24 long"
+   },
+   {
+    "name": "foam",
+    "make": "buy",
+    "material": "PU foam",
+    "mass_g": 3.6,
+    "size_mm": [
+     168.0,
+     107.6,
+     0.8
+    ],
+    "note": "0.8 foam sheet behind the panel"
+   },
+   {
+    "name": "chassis_screws",
+    "make": "buy",
+    "material": "Steel",
+    "mass_g": 0.9,
+    "size_mm": [
+     184.6,
+     82.0,
+     1.8
+    ],
+    "note": "4 M2 x 6 screws with 6 mm washers"
+   },
+   {
+    "name": "cell_1",
+    "make": "buy",
+    "material": "Li-polymer pouch cell",
+    "mass_g": 126.7,
+    "size_mm": [
+     60.5,
+     92.0,
+     9.9
+    ],
+    "note": "6 Ah Li-polymer cell with protection board"
+   },
+   {
+    "name": "cell_2",
+    "make": "buy",
+    "material": "Li-polymer pouch cell",
+    "mass_g": 126.7,
+    "size_mm": [
+     60.5,
+     92.0,
+     9.9
+    ],
+    "note": "6 Ah Li-polymer cell with protection board"
+   },
+   {
+    "name": "usb_board",
+    "make": "buy",
+    "material": "FR-4",
+    "mass_g": 0.9,
+    "size_mm": [
+     20.4,
+     14.2,
+     1.6
+    ],
+    "note": "USB-C breakout, power only"
+   },
+   {
+    "name": "usb_c",
+    "make": "buy",
+    "material": "Steel",
+    "mass_g": 0.5,
+    "size_mm": [
+     8.94,
+     7.35,
+     3.26
+    ],
+    "note": "USB-C socket, bottom edge"
+   },
+   {
+    "name": "despi",
+    "make": "buy",
+    "material": "FR-4",
+    "mass_g": 6.7,
+    "size_mm": [
+     22.0,
+     41.0,
+     4.0
+    ],
+    "note": "display adapter DESPI-C02, connector end down"
+   },
+   {
+    "name": "load_switch",
+    "make": "buy",
+    "material": "FR-4",
+    "mass_g": 1.1,
+    "size_mm": [
+     15.2,
+     15.2,
+     2.5
+    ],
+    "note": "switch for the strip's supply"
+   },
+   {
+    "name": "charger",
+    "make": "buy",
+    "material": "FR-4",
+    "mass_g": 18.6,
+    "size_mm": [
+     33.0,
+     38.1,
+     8.0
+    ],
+    "note": "charger with power path"
+   },
+   {
+    "name": "xiao",
+    "make": "buy",
+    "material": "FR-4",
+    "mass_g": 3.1,
+    "size_mm": [
+     17.8,
+     21.0,
+     4.5
+    ],
+    "note": "XIAO nRF52840, antenna end at the top"
+   }
+  ],
+  "interference": [],
+  "clearances": [
+   {
+    "a": "cell_1",
+    "b": "rear_cover",
+    "need": 0.7,
+    "got": 2.8,
+    "ok": true,
+    "what": "cell to rear cover (swell allowance)"
+   },
+   {
+    "a": "cell_1",
+    "b": "tray",
+    "need": 0.5,
+    "got": 0.75,
+    "ok": true,
+    "what": "cell to tray"
+   },
+   {
+    "a": "cell_2",
+    "b": "chassis_screws",
+    "need": 1.5,
+    "got": 2.05,
+    "ok": true,
+    "what": "cell to chassis clamp screws"
+   },
+   {
+    "a": "tray",
+    "b": "rear_cover",
+    "need": 0.15,
+    "got": 0.2,
+    "ok": true,
+    "what": "tray bumps to rear cover"
+   },
+   {
+    "a": "charger",
+    "b": "chassis",
+    "need": 1.0,
+    "got": 1.3,
+    "ok": true,
+    "what": "tallest board to chassis"
+   },
+   {
+    "a": "despi",
+    "b": "tray",
+    "need": 0.9,
+    "got": 1.0,
+    "ok": true,
+    "what": "adapter board on its tape"
+   },
+   {
+    "a": "despi",
+    "b": "load_switch",
+    "need": 0.5,
+    "got": 0.7,
+    "ok": true,
+    "what": "adapter board to switch"
+   },
+   {
+    "a": "despi",
+    "b": "usb_board",
+    "need": 4.0,
+    "got": 6.5,
+    "ok": true,
+    "what": "room for the display tail to come down"
+   },
+   {
+    "a": "xiao",
+    "b": "cavity_floor",
+    "need": 1.0,
+    "got": 1.6,
+    "ok": true,
+    "what": "XIAO to the cavity floor"
+   },
+   {
+    "a": "xiao",
+    "b": "frame",
+    "need": 0.5,
+    "got": 0.6,
+    "ok": true,
+    "what": "XIAO to the top wall"
+   },
+   {
+    "a": "xiao",
+    "b": "chassis",
+    "need": 4.0,
+    "got": 4.8,
+    "ok": true,
+    "what": "XIAO to chassis"
+   },
+   {
+    "a": "usb_c",
+    "b": "frame",
+    "need": 0.05,
+    "got": 1.894,
+    "ok": true,
+    "what": "USB-C socket to the wall"
+   },
+   {
+    "a": "led_strip",
+    "b": "diffuser",
+    "need": 1.5,
+    "got": 2.0,
+    "ok": true,
+    "what": "strip edge to diffuser"
+   },
+   {
+    "a": "window",
+    "b": "panel",
+    "need": 0.9,
+    "got": 0.95,
+    "ok": true,
+    "what": "window to panel face"
+   },
+   {
+    "a": "chassis",
+    "b": "frame",
+    "need": 0.15,
+    "got": 0.2,
+    "ok": true,
+    "what": "chassis to frame"
+   },
+   {
+    "a": "panel_tail",
+    "b": "usb_c",
+    "need": 2.0,
+    "got": 6.004,
+    "ok": true,
+    "what": "display tail to USB-C socket"
+   },
+   {
+    "a": "panel_tail",
+    "b": "despi",
+    "need": 0.3,
+    "got": 0.472,
+    "ok": true,
+    "what": "display tail over the adapter board"
+   },
+   {
+    "a": "panel_tail",
+    "b": "despi",
+    "need": 2.0,
+    "got": 5.19,
+    "ok": true,
+    "what": "display tail length to spare"
+   }
+  ],
+  "strip_length_mm": 656.0,
+  "strip_leds_at_5mm": 131
+ },
+ "selector": {
+  "unit": "selector",
+  "envelope_mm": [
+   80.0,
+   80.0,
+   34.0
+  ],
+  "envelope_expected": [
+   80.0,
+   80.0,
+   34.0
+  ],
+  "mass_total_g": 197.0,
+  "parts": [
+   {
+    "name": "foot",
+    "make": "print",
+    "material": "Printed PETG, black (solid)",
+    "mass_g": 11.3,
+    "size_mm": [
+     76.0,
+     76.0,
+     2.0
+    ],
+    "note": "closes the base, same diameter; add stick-on rubber feet"
+   },
+   {
+    "name": "stator",
+    "make": "print",
+    "material": "Printed PETG, black (solid)",
+    "mass_g": 38.2,
+    "size_mm": [
+     76.0,
+     76.0,
+     16.6
+    ],
+    "note": "base, bearing seat and wiring column"
+   },
+   {
+    "name": "ring",
+    "make": "print",
+    "material": "Printed PETG, black (solid)",
+    "mass_g": 64.8,
+    "size_mm": [
+     80.0,
+     80.0,
+     22.6
+    ],
+    "note": "rotating ring with 24 magnet pockets; print top face down"
+   },
+   {
+    "name": "cup",
+    "make": "print",
+    "material": "Printed PETG, white (solid)",
+    "mass_g": 4.8,
+    "size_mm": [
+     53.0,
+     53.0,
+     13.4
+    ],
+    "note": "head: clamps the bearing, holds the two Hall sensors and the strip"
+   },
+   {
+    "name": "bezel",
+    "make": "print",
+    "material": "Printed PETG, natural/translucent (solid)",
+    "mass_g": 2.0,
+    "size_mm": [
+     52.8,
+     52.8,
+     3.8
+    ],
+    "note": "translucent top ring: seats the display glass and spreads the light; print top face down"
+   },
+   {
+    "name": "bearing",
+    "make": "buy",
+    "material": "Bearing, as catalogue mass",
+    "mass_g": 52.0,
+    "size_mm": [
+     65.0,
+     65.0,
+     7.0
+    ],
+    "note": "6810-2RS, 50 x 65 x 7"
+   },
+   {
+    "name": "magnets",
+    "make": "buy",
+    "material": "Bonded NdFeB",
+    "mass_g": 1.7,
+    "size_mm": [
+     58.57,
+     58.57,
+     3.0
+    ],
+    "note": "24 disc magnets, 3 x 2, poles alternating"
+   },
+   {
+    "name": "plungers",
+    "make": "buy",
+    "material": "Steel",
+    "mass_g": 0.8,
+    "size_mm": [
+     3.3,
+     72.3,
+     6.58
+    ],
+    "note": "2 M4 spring ball plungers, in holes tapped M4"
+   },
+   {
+    "name": "usb_board",
+    "make": "buy",
+    "material": "FR-4",
+    "mass_g": 0.9,
+    "size_mm": [
+     14.2,
+     20.4,
+     1.6
+    ],
+    "note": "USB-C breakout, power only, on 0.5 tape on the foot"
+   },
+   {
+    "name": "usb_c",
+    "make": "buy",
+    "material": "Steel",
+    "mass_g": 0.5,
+    "size_mm": [
+     7.35,
+     8.94,
+     3.26
+    ],
+    "note": "USB-C socket, rear"
+   },
+   {
+    "name": "display",
+    "make": "buy",
+    "material": "Memory LCD glass",
+    "mass_g": 18.0,
+    "size_mm": [
+     43.0,
+     43.0,
+     13.15
+    ],
+    "note": "Seeed Round Display with the XIAO plugged in underneath"
+   },
+   {
+    "name": "hall_sensors",
+    "make": "buy",
+    "material": "Electronic component",
+    "mass_g": 0.4,
+    "size_mm": [
+     12.1,
+     17.12,
+     3.15
+    ],
+    "note": "2 Hall latches in TO-92, flat against the cup wall"
+   },
+   {
+    "name": "led_strip",
+    "make": "buy",
+    "material": "FR-4",
+    "mass_g": 1.5,
+    "size_mm": [
+     50.9,
+     50.9,
+     4.0
+    ],
+    "note": "side-emitting strip round the inside of the cup, emitting upward"
+   }
+  ],
+  "interference": [],
+  "clearances": [
+   {
+    "a": "ring",
+    "b": "stator",
+    "need": 0.45,
+    "got": 0.5,
+    "ok": true,
+    "what": "shadow gap, ring to base"
+   },
+   {
+    "a": "ring",
+    "b": "cup",
+    "need": 0.45,
+    "got": 0.5,
+    "ok": true,
+    "what": "ring bore to cup"
+   },
+   {
+    "a": "ring",
+    "b": "bezel",
+    "need": 0.5,
+    "got": 0.6,
+    "ok": true,
+    "what": "ring bore to bezel"
+   },
+   {
+    "a": "magnets",
+    "b": "cup",
+    "need": 0.6,
+    "got": 0.75,
+    "ok": true,
+    "what": "magnets to cup"
+   },
+   {
+    "a": "magnets",
+    "b": "bearing",
+    "need": 3.0,
+    "got": 3.4,
+    "ok": true,
+    "what": "magnets to bearing"
+   },
+   {
+    "a": "magnets",
+    "b": "hall_sensors",
+    "need": 1.5,
+    "got": 1.774,
+    "ok": true,
+    "what": "magnet face to sensor body"
+   },
+   {
+    "a": "hall_sensors",
+    "b": "led_strip",
+    "need": 0.3,
+    "got": 0.5,
+    "ok": true,
+    "what": "sensors to strip"
+   },
+   {
+    "a": "led_strip",
+    "b": "bezel",
+    "need": 0.4,
+    "got": 0.6,
+    "ok": true,
+    "what": "strip to bezel skirt"
+   },
+   {
+    "a": "led_strip",
+    "b": "display",
+    "need": 1.5,
+    "got": 3.7,
+    "ok": true,
+    "what": "strip LEDs to display board"
+   },
+   {
+    "a": "display",
+    "b": "cup",
+    "need": 0.5,
+    "got": 4.136,
+    "ok": true,
+    "what": "display stack to cup"
+   },
+   {
+    "a": "display",
+    "b": "bezel",
+    "need": 0.04,
+    "got": 0.05,
+    "ok": true,
+    "what": "glass in its recess"
+   },
+   {
+    "a": "usb_c",
+    "b": "stator",
+    "need": 0.05,
+    "got": 0.44,
+    "ok": true,
+    "what": "USB-C socket in its pocket"
+   },
+   {
+    "a": "usb_board",
+    "b": "foot",
+    "need": 0.4,
+    "got": 0.5,
+    "ok": true,
+    "what": "tape under the USB-C breakout"
+   },
+   {
+    "a": "plungers",
+    "b": "foot",
+    "need": 0.3,
+    "got": 2.831,
+    "ok": true,
+    "what": "plungers to foot"
+   }
+  ],
+  "strip_length_mm": 159.0,
+  "strip_leds_at_6_94mm": 22
+ },
+ "bought_part_sizes": {
+  "cell": [
+   60.5,
+   92.0,
+   9.9
+  ],
+  "usb_board": [
+   20.4,
+   14.2,
+   1.6
+  ],
+  "usb": [
+   8.94,
+   7.35,
+   3.26
+  ],
+  "despi": [
+   22.0,
+   41.0,
+   4.0
+  ],
+  "charger": [
+   33.0,
+   38.1,
+   8.0
+  ],
+  "switch": [
+   15.2,
+   15.2,
+   2.5
+  ],
+  "xiao": [
+   17.8,
+   21.0,
+   4.5
+  ],
+  "tape": 1.0,
+  "strip": [
+   4.0,
+   1.3
+  ],
+  "glass_d": 43.0,
+  "glass_t": 0.95,
+  "lcd_d": 38.0,
+  "module_t": 3.05,
+  "rd_pcb_d": 39.0,
+  "rd_pcb_t": 1.6,
+  "rd_stack": 8.5,
+  "hall": [
+   1.52,
+   4.0,
+   3.15
+  ],
+  "side_strip": [
+   4.0,
+   2.25
+  ],
+  "magnet": [
+   3.0,
+   2.0
+  ],
+  "plunger_len": 6.0
+ }
+}

@@ -8,7 +8,14 @@ A battery-powered sign for an office door that shows a status message in text an
 - **Selector:** Ø80 × 34 mm puck. A knurled aluminium ring with 24 detents, a round reflective display and a matching light ring.
 - **Link:** Bluetooth LE. No phone app for day-to-day use.
 
-Status: concept-level mechanical design. Nothing has been built or measured. Electronics and firmware are not started.
+Status: designed and ready for a first prototype build. Nothing has been built, wired or measured yet.
+
+- **Mechanical:** product design specified and modelled; a prototype variant of both housings fits off-the-shelf boards and passes its CAD fit checks.
+- **Setup page:** complete, tested in a browser against a built-in simulator of both devices.
+- **Firmware:** the logic is tested on a PC against that simulator. The hardware layer has not been compiled for the board or run.
+- **Parts:** sourced, with prices and stock as seen on 9 to 10 December 2026.
+
+To build the prototype, start with [`prototype/PROTOTYPE.md`](prototype/PROTOTYPE.md).
 
 ## What is here
 
@@ -22,6 +29,13 @@ Status: concept-level mechanical design. Nothing has been built or measured. Ele
 | [`prompts/chatgpt-photo-video-prompt.md`](prompts/chatgpt-photo-video-prompt.md) | Prompt pack for photorealistic images and video of the design |
 | [`prompts/chatgpt-master-prompt.txt`](prompts/chatgpt-master-prompt.txt) | The same brief and shots as one message to paste into ChatGPT, built from the prompt pack |
 | `concept/` | Earlier 2D concept images, kept for reference |
+| [`prototype/PROTOTYPE.md`](prototype/PROTOTYPE.md) | Prototype build guide: what differs from the product, wiring, bring-up order, assembly, fit checks, risks |
+| [`prototype/BOM.md`](prototype/BOM.md) | Prototype parts list with sources, prices and stock as seen |
+| `prototype/research/` | The sourcing research behind the parts list |
+| `mechanical/out/proto/` | Prototype files: STL to print, DXF to laser cut, STEP assemblies, drawings, fit report |
+| [`webapp/`](webapp/README.md) | The setup page for writing statuses and loading them into both devices. `webapp/dist/door-sign-setup.html` is the whole app in one file |
+| [`firmware/`](firmware/README.md) | Arduino firmware for both devices (Seeed XIAO nRF52840) and its PC tests |
+| [`firmware/PROTOCOL.md`](firmware/PROTOCOL.md) | The link protocol and the format of the list sent to each device |
 
 ## Rebuilding
 
@@ -35,6 +49,21 @@ python3 power.py       # battery-life and detent estimates
 ```
 
 `build.py` exits non-zero if any part interferes or a clearance is below its limit. To change the design, edit `params.py` and rebuild.
+
+The prototype variant is built separately:
+
+```sh
+python3 proto.py       # prototype housings: STL, DXF, STEP, drawings and fit report into ../out/proto
+```
+
+It applies the same checks. The sizes of the bought parts are in the `BUY` block at the top of `proto.py`.
+
+The web app and firmware tests need Node, and g++ or clang++:
+
+```sh
+cd webapp && node test/node-test.js && node test/browser-test.js
+sh firmware/test/run.sh
+```
 
 The shaded renders need Node with `playwright` and `three`:
 

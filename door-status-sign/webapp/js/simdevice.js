@@ -1,5 +1,5 @@
 /* Simulated sign and selector. They implement the device side of the
- * protocol in the same way as the firmware (firmware/core), so the whole app
+ * protocol in the same way as the firmware (firmware/libraries/DoorSignCore), so the whole app
  * can be used and tested with no hardware: the pack is uploaded, checked,
  * stored, and the screens shown in the preview are decoded from it.
  */
@@ -386,10 +386,14 @@
       return;
     }
     this.synced = 1;
-    if (st.current < this.parsed.header.count && st.current !== this.shown && !this.sending && !this.sendTimer) {
+    if (this.sending || this.sendTimer) return;
+    if (st.current < this.parsed.header.count && st.current !== this.shown) {
       this.shown = st.current;
       this.display = DS.codec.decodeImage(this.parsed.entries[st.current].image, this.imgW, this.imgH);
       this.footer = FOOTER.ON_DOOR;
+      this.broadcastState();
+    } else if (st.current === this.shown && this.footer === FOOTER.OUT_OF_SYNC) {
+      this.footer = FOOTER.ON_DOOR;       // the sign has been given the same list again
       this.broadcastState();
     }
   };
@@ -418,7 +422,7 @@
       if (!l) return;
       for (let o = 0; o < bytes.length; o += l.maxPayload) self.reply(l, T.EVT_RELAY, 0, bytes.subarray(o, o + l.maxPayload));
     };
-    this.broadcastState();
+    this.signReady();
   };
 
   /* Drive a sign the app is already connected to (real hardware, say). The
@@ -427,7 +431,32 @@
     this.dropSign();
     this.sign = device || null;
     this.ownsSign = false;
+    if (this.sign) this.signReady(); else this.broadcastState();
+  };
+
+  /* The link to the sign has just come up. Send a choice that was made while
+   * the sign was out of reach; otherwise ask the sign what it is showing and
+   * follow it. Same as SelectorDevice::signUp() in the firmware. */
+  SimDevice.prototype.signReady = async function () {
     this.broadcastState();
+    if (!this.parsed) return;
+    if (this.footer === FOOTER.NO_LINK && this.shown < this.parsed.header.count) { this.sendNow(); return; }
+    if (this.sending) return;
+    const sign = this.sign;
+    let st;
+    try { st = await sign.getState(); } catch (e) { return; }
+    if (this.sign !== sign || !this.parsed) return;
+    if (!st.packValid || st.configId !== this.parsed.header.configId) {
+      this.synced = 0;
+      if (!this.sending && !this.sendTimer) this.footer = FOOTER.OUT_OF_SYNC;
+      this.broadcastState();
+      return;
+    }
+    this.signState(st);
+    if (st.current === this.shown && !this.sending && !this.sendTimer && this.footer !== FOOTER.ON_DOOR) {
+      this.footer = FOOTER.ON_DOOR;
+      this.broadcastState();
+    }
   };
 
   // Send the shown status to the sign, as the firmware does after the pause.
