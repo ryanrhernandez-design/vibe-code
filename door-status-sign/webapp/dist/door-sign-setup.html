@@ -1,0 +1,3426 @@
+<!DOCTYPE html>
+<!-- Door Sign Setup, single-file build. The embedded typeface is Barlow Condensed Bold,
+     Copyright 2017 The Barlow Project Authors, SIL Open Font License 1.1 (see fonts/OFL.txt in the source). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Door Sign Setup</title>
+<style>
+@font-face {
+  font-family: "Barlow Condensed";
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+  src: url("data:font/woff2;base64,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") format("woff2");
+}
+
+:root {
+  --bg: #0e0f11;
+  --panel: #17181b;
+  --panel2: #1e2023;
+  --line: #2a2d32;
+  --text: #ecebe7;
+  --muted: #9a9da5;
+  --accent: #f3efe6;
+  --accent-ink: #141517;
+  --good: #3ecf7a;
+  --warn: #f4a63a;
+  --bad: #ff5a4f;
+  --radius: 14px;
+  --display: "Barlow Condensed", "Arial Narrow", Arial, sans-serif;
+  --body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.45 var(--body);
+  -webkit-text-size-adjust: 100%;
+  min-height: 100vh;
+}
+[hidden] { display: none !important; }
+h2, h3 { font-family: var(--display); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; margin: 0; }
+h2 { font-size: 20px; }
+h3 { font-size: 18px; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.hint { color: var(--muted); font-size: 13px; }
+em { font-style: normal; color: var(--muted); font-weight: 400; }
+
+/* ── top bar ── */
+.top {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: 14px;
+  padding: 10px max(16px, env(safe-area-inset-left)) 10px max(16px, env(safe-area-inset-right));
+  background: rgba(14, 15, 17, .92);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 10px; font: 700 21px/1 var(--display); letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+.mark { width: 26px; height: 18px; border-radius: 5px; background: #0a0a0b; box-shadow: inset 0 0 0 2.5px #ff3026, 0 0 10px rgba(255, 48, 38, .55); }
+.tabs { display: flex; gap: 2px; margin-left: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+.tabs button {
+  position: relative;
+  appearance: none; border: 0; background: transparent; color: var(--muted);
+  font: 600 14px/1 var(--body); padding: 9px 16px; border-radius: 999px; cursor: pointer;
+}
+.tabs button[aria-selected="true"] { background: var(--panel2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.pip { position: absolute; top: 5px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+#sendTop { margin-left: auto; }
+
+/* ── buttons ── */
+.btn {
+  appearance: none; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel2); color: var(--text);
+  font: 600 14px/1 var(--body); padding: 11px 16px; border-radius: 10px;
+  transition: background .12s, border-color .12s, opacity .12s, transform .05s;
+  white-space: nowrap;
+}
+.btn:hover { border-color: #3c4047; background: #24272b; }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: .45; cursor: default; transform: none; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.primary:hover { background: #fff; border-color: #fff; }
+.btn.primary.calm { background: transparent; color: var(--good); border-color: rgba(62, 207, 122, .45); }
+.btn.ghost { background: transparent; }
+.btn.small { padding: 8px 12px; font-size: 13px; border-radius: 8px; }
+.btn.big { padding: 15px 26px; font-size: 16px; border-radius: 12px; }
+.btn.wide { width: 100%; }
+.btn.danger { color: #ff8a82; }
+.btn.round { width: 48px; height: 48px; padding: 0; border-radius: 50%; font-size: 24px; line-height: 1; }
+:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+
+/* ── layout ── */
+main { max-width: 1240px; margin: 0 auto; padding: 18px max(16px, env(safe-area-inset-left)) 60px max(16px, env(safe-area-inset-right)); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.cols { display: grid; grid-template-columns: minmax(250px, 320px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.editor { display: grid; gap: 16px; min-width: 0; }
+
+/* ── status list ── */
+.rows { list-style: none; margin: 10px 0 12px; padding: 0; display: grid; gap: 6px; }
+.row { display: flex; align-items: stretch; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); overflow: hidden; }
+.row.sel { border-color: #6b7078; background: #26292e; box-shadow: 0 0 0 1px #6b7078; }
+.pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 9px 10px; background: transparent; border: 0; color: inherit; cursor: pointer; text-align: left; font: inherit; }
+.num { color: var(--muted); font: 700 15px/1 var(--display); width: 16px; text-align: right; flex: none; }
+.dot { width: 18px; height: 18px; border-radius: 50%; flex: none; background: var(--c); box-shadow: 0 0 9px var(--c); }
+.dot.off { background: transparent; box-shadow: inset 0 0 0 2px #5a5e66; }
+.txt { min-width: 0; display: grid; }
+.txt b { font: 700 17px/1.15 var(--display); letter-spacing: .03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.txt small { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ord { display: grid; border-left: 1px solid var(--line); }
+.ord button { appearance: none; border: 0; background: transparent; color: var(--muted); width: 34px; cursor: pointer; font-size: 10px; padding: 0; }
+.ord button:hover:not(:disabled) { color: var(--text); background: #2b2e33; }
+.ord button:disabled { opacity: .25; cursor: default; }
+.ord button + button { border-top: 1px solid var(--line); }
+
+/* ── preview stage ── */
+.stagewrap { padding: 0; overflow: hidden; scroll-margin-top: 120px; }
+#previewStage { scroll-margin-top: 120px; }
+.stage {
+  display: flex; align-items: center; justify-content: center; gap: 2%;
+  padding: 10px 14px 4px;
+  background: radial-gradient(120% 90% at 50% 0%, #e0ddd6 0%, #d2cfc7 55%, #c4c0b7 100%);
+}
+.fig { margin: 0; text-align: center; min-width: 0; }
+.fig.sign { flex: 241 1 0; max-width: 560px; }
+.fig.knob { flex: 100 1 0; max-width: 232px; align-self: flex-end; }
+.fig canvas { display: block; width: 100%; }
+.fig figcaption { font: 700 12px/1 var(--display); letter-spacing: .12em; text-transform: uppercase; color: #6c6962; padding: 0 0 8px; }
+.readout { padding: 10px 16px 12px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); }
+.readout b { color: var(--text); font-weight: 600; }
+
+/* ── form ── */
+.form { display: grid; gap: 14px; }
+.group { border: 0; margin: 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
+.group > legend, .more > summary { font: 700 14px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding: 0; margin-bottom: 8px; }
+.more > summary { cursor: pointer; margin-bottom: 0; padding: 4px 0; }
+.more[open] > summary { margin-bottom: 8px; }
+.lines { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.field { display: grid; gap: 5px; min-width: 0; }
+.field > span, .slider > span { font-size: 13px; color: var(--muted); }
+.slider > span { display: flex; justify-content: space-between; gap: 8px; }
+.slider output { color: var(--text); font-variant-numeric: tabular-nums; }
+input[type="text"], textarea, select {
+  width: 100%; background: #101113; color: var(--text); border: 1px solid var(--line); border-radius: 9px;
+  padding: 11px 12px; font: 600 16px/1.2 var(--body);
+}
+textarea { resize: vertical; min-height: 64px; }
+input[type="text"]:focus, textarea:focus, select:focus { outline: none; border-color: #8ab4ff; box-shadow: 0 0 0 3px rgba(138, 180, 255, .18); }
+input::placeholder, textarea::placeholder { color: #575a61; font-weight: 500; }
+.inline { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.slider { display: grid; gap: 6px; flex: 1 1 220px; min-width: 0; }
+input[type="range"] { width: 100%; accent-color: var(--accent); height: 28px; margin: 0; }
+.check { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; font-weight: 600; font-size: 14px; user-select: none; }
+.check input { width: 20px; height: 20px; accent-color: var(--accent); margin: 0; }
+.headbtns, .btnrow { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.swatches { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.sw {
+  appearance: none; cursor: pointer; width: 44px; height: 44px; border-radius: 50%; padding: 0;
+  border: 3px solid var(--panel); background: var(--c); box-shadow: 0 0 0 1px var(--line);
+}
+.sw[aria-checked="true"] { box-shadow: 0 0 0 2px var(--text), 0 0 14px var(--c); }
+.sw.custom { position: relative; overflow: hidden; background: conic-gradient(#ff3026, #ff9e16, #f4e04d, #28d75f, #2d7dff, #eb37c8, #ff3026); }
+.sw.custom.picked { background: var(--c); }
+.sw.custom input { position: absolute; inset: -6px; width: 60px; height: 60px; opacity: 0; cursor: pointer; }
+.swname { color: var(--muted); font-size: 13px; margin-left: 2px; }
+
+/* ── devices ── */
+.sendpanel { display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; margin-bottom: 14px; }
+.sendtext { min-width: 220px; flex: 1; display: grid; gap: 4px; }
+.sendbtns { display: grid; gap: 10px; justify-items: end; }
+.connect { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.notice { border: 1px solid var(--line); border-left: 3px solid #8ab4ff; background: #15181d; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; font-size: 14px; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.notice.warn { border-left-color: var(--warn); }
+.devgrid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.dev { display: grid; gap: 12px; padding: 0; overflow: hidden; }
+.devhead { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 0; }
+.dev .stage { padding: 6px 12px; }
+.dev .stage canvas { display: block; width: 100%; max-width: 560px; margin: 0 auto; }
+.dev .stage.desk { background: radial-gradient(120% 90% at 50% 0%, #d6d3cb 0%, #c8c4bb 60%, #bcb8ae 100%); }
+.dev .stage.desk canvas { max-width: 270px; outline: none; }
+.dev .stage.desk canvas:focus-visible { filter: drop-shadow(0 0 6px #8ab4ff); }
+.knob-ctl { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 0 16px; }
+.facts { margin: 0; padding: 0 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+.facts div { min-width: 0; }
+.facts dt { font-size: 12px; color: var(--muted); }
+.facts dd { margin: 0; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 16px 16px; }
+.chip { font: 700 12px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; padding: 6px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.chip.live { color: var(--good); border-color: rgba(62, 207, 122, .4); }
+.chip.sim { color: #b9a7ff; border-color: rgba(185, 167, 255, .35); }
+.ok { color: var(--good); }
+.attn { color: var(--warn); }
+.bar { height: 6px; margin: 0 16px; border-radius: 3px; background: #0c0d0e; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .12s linear; }
+
+.diag { margin-top: 16px; }
+.diag > summary { cursor: pointer; font: 700 14px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.diaggrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; margin-top: 12px; }
+.kv { border-collapse: collapse; width: 100%; font-size: 13px; }
+.kv th, .kv td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line); font-weight: 400; vertical-align: top; }
+.kv th { color: var(--muted); white-space: nowrap; }
+.kv td { font-variant-numeric: tabular-nums; }
+.logbar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.logbar span { flex: 1; font-size: 13px; }
+.log { margin: 0; height: 220px; overflow: auto; background: #0b0c0d; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #b8bbc2; white-space: pre; }
+
+/* ── settings ── */
+.settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.help ol { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 6px; }
+.help .hint + .hint { margin-top: 8px; }
+
+/* ── toast ── */
+.toast {
+  position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  background: #f3efe6; color: #141517; border-radius: 12px; padding: 11px 14px; font-weight: 600; font-size: 14px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .5); display: flex; align-items: center; gap: 12px; z-index: 50; max-width: min(92vw, 560px);
+}
+.toast.bad { background: #ffd9d6; }
+.toast button { appearance: none; border: 0; background: #141517; color: #f3efe6; font: 700 13px/1 var(--body); padding: 8px 12px; border-radius: 8px; cursor: pointer; }
+
+/* ── narrow screens ── */
+@media (max-width: 860px) {
+  .cols, .devgrid, .settings, .diaggrid { grid-template-columns: minmax(0, 1fr); }
+  .lines { grid-template-columns: minmax(0, 1fr); }
+  .sendbtns { justify-items: stretch; width: 100%; }
+  .connect { justify-content: space-between; }
+}
+@media (max-width: 640px) {
+  .top { flex-wrap: wrap; gap: 8px 10px; }
+  .brand { font-size: 18px; }
+  .tabs { order: 3; width: 100%; margin-left: 0; }
+  .tabs button { flex: 1; padding: 10px 6px; }
+  #sendTop { padding: 9px 12px; font-size: 13px; }
+  main { padding-top: 12px; }
+  .panel { padding: 14px; }
+  .stagewrap, .dev { padding: 0; }
+  .stage { padding: 6px 8px 2px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span><span>Door Sign Setup</span></div>
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" id="tabbtn-edit" data-tab="edit" aria-selected="true" aria-controls="tab-edit">Statuses</button>
+    <button role="tab" id="tabbtn-devices" data-tab="devices" aria-selected="false" aria-controls="tab-devices">Devices<span class="pip" id="devPip" hidden></span></button>
+    <button role="tab" id="tabbtn-settings" data-tab="settings" aria-selected="false" aria-controls="tab-settings">Settings</button>
+  </nav>
+  <button id="sendTop" class="btn primary" type="button">Send to devices</button>
+</header>
+
+<main>
+<!-- ───────────── Statuses ───────────── -->
+<section id="tab-edit" class="tab" role="tabpanel" aria-labelledby="tabbtn-edit">
+  <div class="cols">
+    <aside class="panel list" aria-label="Status list">
+      <div class="panel-head">
+        <h2>Statuses</h2>
+        <span class="muted" id="countLabel"></span>
+      </div>
+      <p class="hint">In knob order. Turning the selector steps through this list.</p>
+      <ol id="statusList" class="rows"></ol>
+      <button id="addBtn" class="btn ghost wide" type="button">+ Add a status</button>
+    </aside>
+
+    <div class="editor">
+      <div class="panel stagewrap">
+        <div class="stage" id="previewStage">
+          <figure class="fig sign"><canvas id="pvSign" aria-label="Preview of the door sign"></canvas><figcaption>Sign</figcaption></figure>
+          <figure class="fig knob"><canvas id="pvSel" aria-label="Preview of the desk selector"></canvas><figcaption>Selector</figcaption></figure>
+        </div>
+        <p class="readout" id="readout"></p>
+      </div>
+
+      <form class="panel form" id="editForm" autocomplete="off" onsubmit="return false">
+        <div class="panel-head">
+          <h2 id="editTitle">Edit status</h2>
+          <div class="headbtns">
+            <button id="showNowBtn" class="btn small" type="button" title="Put this status on the sign now">Show on the sign</button>
+            <button id="dupBtn" class="btn small ghost" type="button">Duplicate</button>
+            <button id="delBtn" class="btn small ghost danger" type="button">Delete</button>
+          </div>
+        </div>
+
+        <fieldset class="group">
+          <legend>Words on the sign</legend>
+          <div class="lines">
+            <label class="field"><span>Line 1</span><input id="fLine0" type="text" maxlength="24" placeholder="e.g. IN A" spellcheck="false"></label>
+            <label class="field"><span>Line 2</span><input id="fLine1" type="text" maxlength="24" placeholder="optional" spellcheck="false"></label>
+            <label class="field"><span>Line 3</span><input id="fLine2" type="text" maxlength="24" placeholder="optional" spellcheck="false"></label>
+          </div>
+          <label class="field"><span>Small line underneath</span><input id="fCaption" type="text" maxlength="40" placeholder="optional, e.g. BACK AT 2:30" spellcheck="false"></label>
+          <div class="inline">
+            <label class="slider"><span>Text size <output id="oScale"></output></span><input id="fScale" type="range" min="40" max="100" step="5"></label>
+            <label class="check"><input id="fUpper" type="checkbox"><span>ALL CAPITALS</span></label>
+          </div>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>Light</legend>
+          <div class="swatches" id="swatches" role="radiogroup" aria-label="Light colour"></div>
+          <div class="inline">
+            <label class="check"><input id="fLightOn" type="checkbox"><span>Light on for this status</span></label>
+            <label class="slider"><span>Brightness <output id="oLevel"></output></span><input id="fLevel" type="range" min="10" max="100" step="5"></label>
+          </div>
+        </fieldset>
+
+        <details class="group more">
+          <summary>More options</summary>
+          <label class="field"><span>Words on the selector <em>(leave empty to copy the sign; one or two short lines)</em></span>
+            <textarea id="fSelText" rows="2" maxlength="33" spellcheck="false"></textarea></label>
+          <label class="field"><span>Short name <em>(used in lists only)</em></span><input id="fLabel" type="text" maxlength="24" spellcheck="false"></label>
+        </details>
+      </form>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── Devices ───────────── -->
+<section id="tab-devices" class="tab" role="tabpanel" aria-labelledby="tabbtn-devices" hidden>
+  <div class="panel sendpanel">
+    <div class="sendtext">
+      <h2 id="sendTitle">Devices</h2>
+      <p id="sendNote" class="muted"></p>
+    </div>
+    <div class="sendbtns">
+      <button id="sendMain" class="btn primary big" type="button">Send to devices</button>
+      <div class="connect">
+        <span class="muted">Connect hardware:</span>
+        <button id="bleBtn" class="btn small" type="button">Bluetooth</button>
+        <button id="usbBtn" class="btn small" type="button">USB</button>
+      </div>
+    </div>
+  </div>
+  <div class="notice" id="hwNotice" hidden></div>
+  <div class="notice warn" id="diffNotice" hidden></div>
+
+  <div class="devgrid">
+    <article class="panel dev" id="dev-sign" data-kind="sign">
+      <header class="devhead"><h3>Sign</h3><span class="chip" data-f="mode"></span></header>
+      <div class="stage door"><canvas id="cvSign" aria-label="What the sign is showing"></canvas></div>
+      <div class="bar" data-f="bar" hidden><i></i></div>
+      <dl class="facts">
+        <div><dt>Device</dt><dd data-f="name"></dd></div>
+        <div><dt>Showing</dt><dd data-f="showing"></dd></div>
+        <div><dt>Battery</dt><dd data-f="batt"></dd></div>
+        <div><dt>Statuses</dt><dd data-f="sync"></dd></div>
+      </dl>
+      <div class="actions">
+        <button class="btn small ghost" data-a="identify" type="button">Flash its light</button>
+        <button class="btn small ghost" data-a="load" type="button">Load its statuses into the editor</button>
+        <button class="btn small ghost" data-a="disconnect" type="button">Disconnect</button>
+      </div>
+    </article>
+
+    <article class="panel dev" id="dev-selector" data-kind="selector">
+      <header class="devhead"><h3>Selector</h3><span class="chip" data-f="mode"></span></header>
+      <div class="stage desk"><canvas id="cvSel" tabindex="0" aria-label="What the selector is showing. Arrow keys turn the knob, Enter presses it."></canvas></div>
+      <div class="knob-ctl" id="knobCtl">
+        <button class="btn round" id="turnL" type="button" aria-label="Turn the knob one click left">&#8634;</button>
+        <button class="btn small" id="pressBtn" type="button">Press</button>
+        <button class="btn round" id="turnR" type="button" aria-label="Turn the knob one click right">&#8635;</button>
+      </div>
+      <div class="bar" data-f="bar" hidden><i></i></div>
+      <dl class="facts">
+        <div><dt>Device</dt><dd data-f="name"></dd></div>
+        <div><dt>Showing</dt><dd data-f="showing"></dd></div>
+        <div><dt>Battery</dt><dd data-f="batt"></dd></div>
+        <div><dt>Statuses</dt><dd data-f="sync"></dd></div>
+      </dl>
+      <div class="actions">
+        <button class="btn small ghost" data-a="identify" type="button">Flash its light</button>
+        <button class="btn small ghost" data-a="load" type="button">Load its statuses into the editor</button>
+        <button class="btn small ghost" data-a="disconnect" type="button">Disconnect</button>
+      </div>
+    </article>
+  </div>
+
+  <details class="panel diag" id="diag">
+    <summary>Diagnostics</summary>
+    <div class="diaggrid">
+      <table id="diagInfo" class="kv"></table>
+      <div>
+        <div class="logbar"><span class="muted">Link log (newest last)</span>
+          <button id="copyLog" class="btn small ghost" type="button">Copy</button>
+          <button id="clearLog" class="btn small ghost" type="button">Clear</button></div>
+        <pre id="logBox" class="log" tabindex="0"></pre>
+      </div>
+    </div>
+  </details>
+</section>
+
+<!-- ───────────── Settings ───────────── -->
+<section id="tab-settings" class="tab" role="tabpanel" aria-labelledby="tabbtn-settings" hidden>
+  <div class="settings">
+    <form class="panel form" autocomplete="off" onsubmit="return false">
+      <div class="panel-head"><h2>Sign</h2></div>
+      <label class="slider"><span>Overall light brightness <output id="oBright"></output></span>
+        <input id="sBright" type="range" min="5" max="100" step="5"></label>
+      <p class="hint">Scales every status. Brighter is easier to see from across the shop and uses the battery faster.</p>
+      <label class="field"><span>Status shown after power-up</span><select id="sDefault"></select></label>
+    </form>
+
+    <form class="panel form" autocomplete="off" onsubmit="return false">
+      <div class="panel-head"><h2>Selector</h2></div>
+      <label class="slider"><span>Pause before a new choice is sent <output id="oDelay"></output></span>
+        <input id="sDelay" type="range" min="300" max="3000" step="100"></label>
+      <p class="hint">Stop turning for this long and the choice goes to the sign. Pressing the top sends at once.</p>
+      <label class="slider"><span>Light ring stays on <output id="oLight"></output></span>
+        <input id="sLight" type="range" min="0" max="30" step="1"></label>
+      <label class="slider"><span>Screen stays awake <output id="oScreen"></output></span>
+        <input id="sScreen" type="range" min="3" max="60" step="1"></label>
+    </form>
+
+    <form class="panel form" autocomplete="off" onsubmit="return false">
+      <div class="panel-head"><h2>This set of statuses</h2></div>
+      <label class="field"><span>Name</span><input id="sName" type="text" maxlength="32"></label>
+      <div class="btnrow">
+        <button id="exportBtn" class="btn small" type="button">Save to a file</button>
+        <button id="importBtn" class="btn small" type="button">Open a file</button>
+        <button id="resetBtn" class="btn small ghost danger" type="button">Start again from the examples</button>
+        <input id="importFile" type="file" accept=".json,application/json" hidden>
+      </div>
+      <p class="hint" id="storeNote"></p>
+    </form>
+
+    <div class="panel help">
+      <div class="panel-head"><h2>How it works</h2></div>
+      <ol>
+        <li>Write your statuses on the <b>Statuses</b> page. The pictures show exactly what each device will display.</li>
+        <li>On the <b>Devices</b> page, connect the sign and the selector, then press <b>Send</b>. Both must hold the same list, so send to both.</li>
+        <li>From then on the knob does everything. This page is only needed to change the list.</li>
+      </ol>
+      <p class="hint">With no hardware connected, the page drives a built-in simulator of both devices, so you can try everything first.
+      Bluetooth and USB connections need Chrome or Edge on a computer or Android phone, on a secure page (https or localhost).
+      On an iPhone, use the Bluefy browser for Bluetooth.</p>
+      <p class="hint" id="aboutLine"></p>
+    </div>
+  </div>
+</section>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+/* js/codec.js */
+/* Checksums and 1-bit image coding shared by the web app, the simulator and
+ * (as a C++ port in firmware/common) the devices.
+ *
+ * A 1-bit image is {w, h, data}: data is a Uint8Array of h rows, each
+ * stride = ceil(w / 8) bytes, most significant bit leftmost, 1 = ink.
+ */
+(function (DS) {
+  'use strict';
+
+  // CRC-16/CCITT-FALSE: polynomial 0x1021, initial value 0xFFFF, no reflection.
+  function crc16(bytes, start, end) {
+    let crc = 0xFFFF;
+    const a = start || 0;
+    const b = end === undefined ? bytes.length : end;
+    for (let i = a; i < b; i++) {
+      crc ^= bytes[i] << 8;
+      for (let k = 0; k < 8; k++) {
+        crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF;
+      }
+    }
+    return crc;
+  }
+
+  // CRC-32 (IEEE 802.3): reflected, initial value and final XOR 0xFFFFFFFF.
+  let crcTable = null;
+  function crc32(bytes, seed) {
+    if (!crcTable) {
+      crcTable = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+        crcTable[n] = c >>> 0;
+      }
+    }
+    let crc = ((seed === undefined ? 0 : seed) ^ 0xFFFFFFFF) >>> 0;
+    for (let i = 0; i < bytes.length; i++) {
+      crc = (crcTable[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8)) >>> 0;
+    }
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function stride(w) { return (w + 7) >> 3; }
+
+  function newImage(w, h) {
+    return { w: w, h: h, data: new Uint8Array(stride(w) * h) };
+  }
+
+  function getPixel(img, x, y) {
+    return (img.data[y * stride(img.w) + (x >> 3)] >> (7 - (x & 7))) & 1;
+  }
+
+  function setPixel(img, x, y, v) {
+    const i = y * stride(img.w) + (x >> 3);
+    const m = 0x80 >> (x & 7);
+    if (v) img.data[i] |= m; else img.data[i] &= ~m;
+  }
+
+  // PackBits. Control byte n: 0..127 copy the next n + 1 bytes;
+  // 129..255 repeat the next byte 257 - n times; 128 is never written.
+  function packBitsEncode(src) {
+    const out = [];
+    const n = src.length;
+    let i = 0;
+    while (i < n) {
+      let run = 1;
+      while (i + run < n && run < 128 && src[i + run] === src[i]) run++;
+      if (run >= 3) {
+        out.push(257 - run, src[i]);
+        i += run;
+        continue;
+      }
+      const start = i;
+      let len = 0;
+      while (i < n && len < 128) {
+        let r = 1;
+        while (i + r < n && r < 3 && src[i + r] === src[i]) r++;
+        if (r >= 3) break;
+        i++; len++;
+      }
+      out.push(len - 1);
+      for (let k = 0; k < len; k++) out.push(src[start + k]);
+    }
+    return Uint8Array.from(out);
+  }
+
+  function packBitsDecode(src, outLen) {
+    const out = new Uint8Array(outLen);
+    let i = 0, o = 0;
+    while (i < src.length && o < outLen) {
+      const c = src[i++];
+      if (c < 128) {
+        const len = c + 1;
+        if (i + len > src.length || o + len > outLen) throw new Error('PackBits: literal overruns');
+        out.set(src.subarray(i, i + len), o);
+        i += len; o += len;
+      } else if (c > 128) {
+        const len = 257 - c;
+        if (i >= src.length || o + len > outLen) throw new Error('PackBits: run overruns');
+        out.fill(src[i++], o, o + len);
+        o += len;
+      }
+    }
+    if (o !== outLen) throw new Error('PackBits: short data');
+    return out;
+  }
+
+  const METHOD_RAW = 0;
+  const METHOD_XOR_PACKBITS = 1;
+
+  // Encoded image: one method byte, then the payload.
+  // Method 1 XORs every row with the row above it (the first row is stored as
+  // is) and PackBits-compresses the result. Text has long vertical strokes,
+  // so most delta bytes are zero.
+  function encodeImage(img) {
+    const st = stride(img.w);
+    const delta = new Uint8Array(img.data.length);
+    for (let y = 0; y < img.h; y++) {
+      for (let x = 0; x < st; x++) {
+        const i = y * st + x;
+        delta[i] = y === 0 ? img.data[i] : img.data[i] ^ img.data[i - st];
+      }
+    }
+    const packed = packBitsEncode(delta);
+    if (packed.length < img.data.length) {
+      const out = new Uint8Array(packed.length + 1);
+      out[0] = METHOD_XOR_PACKBITS;
+      out.set(packed, 1);
+      return out;
+    }
+    const out = new Uint8Array(img.data.length + 1);
+    out[0] = METHOD_RAW;
+    out.set(img.data, 1);
+    return out;
+  }
+
+  function decodeImage(bytes, w, h) {
+    const st = stride(w);
+    const img = newImage(w, h);
+    const method = bytes[0];
+    const body = bytes.subarray(1);
+    if (method === METHOD_RAW) {
+      if (body.length !== st * h) throw new Error('Image: wrong raw length');
+      img.data.set(body);
+    } else if (method === METHOD_XOR_PACKBITS) {
+      const delta = packBitsDecode(body, st * h);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < st; x++) {
+          const i = y * st + x;
+          img.data[i] = y === 0 ? delta[i] : delta[i] ^ img.data[i - st];
+        }
+      }
+    } else {
+      throw new Error('Image: unknown method ' + method);
+    }
+    return img;
+  }
+
+  function hex(bytes) {
+    let s = '';
+    for (let i = 0; i < bytes.length; i++) s += (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
+    return s;
+  }
+
+  DS.codec = {
+    crc16: crc16, crc32: crc32, stride: stride, newImage: newImage,
+    getPixel: getPixel, setPixel: setPixel,
+    packBitsEncode: packBitsEncode, packBitsDecode: packBitsDecode,
+    encodeImage: encodeImage, decodeImage: decodeImage, hex: hex,
+    METHOD_RAW: METHOD_RAW, METHOD_XOR_PACKBITS: METHOD_XOR_PACKBITS,
+  };
+})(globalThis.DS = globalThis.DS || {});
+</script>
+<script>
+/* js/model.js */
+/* The editable configuration: a list of statuses plus a few global settings. */
+(function (DS) {
+  'use strict';
+
+  const PRESETS = [
+    { name: 'Red', hex: '#FF3026' },
+    { name: 'Amber', hex: '#FF9E16' },
+    { name: 'Green', hex: '#28D75F' },
+    { name: 'Blue', hex: '#2D7DFF' },
+    { name: 'Magenta', hex: '#EB37C8' },
+    { name: 'White', hex: '#FFF4E0' },
+  ];
+
+  const LIMITS = {
+    maxStatuses: 16, maxLines: 3, lineChars: 24, captionChars: 40,
+    labelBytes: 15, nameChars: 32,
+  };
+
+  function newId() {
+    return Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
+  }
+
+  function status(lines, caption, color, lightOn, extra) {
+    return Object.assign({
+      id: newId(), label: '', lines: lines, caption: caption || '',
+      selectorText: '', color: color, level: 100, lightOn: lightOn !== false,
+      uppercase: true, scale: 100,
+    }, extra || {});
+  }
+
+  function defaultConfig() {
+    return {
+      version: 1,
+      name: 'Office door',
+      brightness: 60,
+      defaultIndex: 0,
+      selector: { sendDelayMs: 800, lightSecs: 6, screenSecs: 10 },
+      statuses: [
+        status(['AVAILABLE'], 'KNOCK AND COME IN', '#28D75F'),
+        status(['ON THE', 'PHONE'], '', '#FF9E16'),
+        status(['IN A', 'MEETING'], '', '#FF3026'),
+        status(['FOCUS', 'TIME'], '', '#2D7DFF'),
+        status(['BACK AT', '2:30'], '', '#EB37C8'),
+        status(['OUT OF', 'OFFICE'], '', '#FFF4E0', false),
+      ],
+    };
+  }
+
+  function clamp(v, lo, hi, dflt) {
+    v = Number(v);
+    if (!isFinite(v)) return dflt;
+    return Math.min(hi, Math.max(lo, Math.round(v)));
+  }
+
+  function cleanText(s, max) {
+    return String(s === undefined || s === null ? '' : s)
+      .replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max);
+  }
+
+  function cleanColor(c) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(c || ''));
+    return m ? '#' + m[1].toUpperCase() : '#FFFFFF';
+  }
+
+  // Returns a sanitised deep copy. Anything missing or out of range is
+  // replaced with a default, so imported files and device read-backs are safe.
+  function normalize(cfg) {
+    const d = defaultConfig();
+    cfg = cfg && typeof cfg === 'object' ? cfg : {};
+    const sel = cfg.selector && typeof cfg.selector === 'object' ? cfg.selector : {};
+    const out = {
+      version: 1,
+      name: cleanText(cfg.name === undefined ? d.name : cfg.name, LIMITS.nameChars),
+      brightness: clamp(cfg.brightness, 1, 100, d.brightness),
+      defaultIndex: 0,
+      selector: {
+        sendDelayMs: clamp(sel.sendDelayMs, 200, 3000, d.selector.sendDelayMs),
+        lightSecs: clamp(sel.lightSecs, 0, 600, d.selector.lightSecs),
+        screenSecs: clamp(sel.screenSecs, 3, 120, d.selector.screenSecs),
+      },
+      statuses: [],
+    };
+    const list = Array.isArray(cfg.statuses) ? cfg.statuses.slice(0, LIMITS.maxStatuses) : [];
+    for (const s of list) {
+      if (!s || typeof s !== 'object') continue;
+      let lines = Array.isArray(s.lines) ? s.lines : [];
+      lines = lines.slice(0, LIMITS.maxLines).map(function (l) { return cleanText(l, LIMITS.lineChars); });
+      while (lines.length < LIMITS.maxLines) lines.push('');
+      out.statuses.push({
+        id: typeof s.id === 'string' && s.id ? s.id.slice(0, 16) : newId(),
+        label: cleanText(s.label, 24),
+        lines: lines,
+        caption: cleanText(s.caption, LIMITS.captionChars),
+        selectorText: String(s.selectorText === undefined || s.selectorText === null ? '' : s.selectorText)
+          .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').split('\n').slice(0, 2)
+          .map(function (l) { return l.slice(0, 16); }).join('\n'),
+        color: cleanColor(s.color),
+        level: clamp(s.level, 0, 100, 100),
+        lightOn: s.lightOn !== false,
+        uppercase: s.uppercase !== false,
+        scale: clamp(s.scale, 40, 100, 100),
+      });
+    }
+    if (!out.statuses.length) out.statuses = d.statuses;
+    out.defaultIndex = clamp(cfg.defaultIndex, 0, out.statuses.length - 1, 0);
+    return out;
+  }
+
+  function applyCase(s, text) { return s.uppercase ? text.toUpperCase() : text; }
+
+  // The lines actually drawn on the sign (empty lines dropped).
+  function signLines(s) {
+    return s.lines.map(function (l) { return applyCase(s, l.trim()); })
+      .filter(function (l) { return l.length > 0; });
+  }
+
+  function signCaption(s) { return applyCase(s, s.caption.trim()); }
+
+  // The lines drawn on the selector: its own text if given, else the sign's
+  // first two lines.
+  function selectorLines(s) {
+    const own = s.selectorText.split('\n').map(function (l) { return applyCase(s, l.trim()); })
+      .filter(function (l) { return l.length > 0; });
+    if (own.length) return own.slice(0, 2);
+    const lines = signLines(s);
+    return lines.length > 2 ? [lines[0], lines.slice(1).join(' ')] : lines;
+  }
+
+  // Short name used in lists, logs and the pack's name field.
+  function labelFor(s) {
+    if (s.label.trim()) return s.label.trim();
+    const t = signLines(s).join(' ');
+    return t || 'Blank';
+  }
+
+  function hexToRgb(hex) {
+    const c = cleanColor(hex);
+    return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
+  }
+
+  function rgbToHex(r, g, b) {
+    function h(v) { v = Math.max(0, Math.min(255, v | 0)); return (v < 16 ? '0' : '') + v.toString(16); }
+    return ('#' + h(r) + h(g) + h(b)).toUpperCase();
+  }
+
+  // Everything both devices must agree on, with a fixed key order. Status ids
+  // are left out: they only matter to the editor.
+  function canonical(cfg) {
+    const c = normalize(cfg);
+    return JSON.stringify({
+      v: 1, b: c.brightness, d: c.defaultIndex,
+      sel: [c.selector.sendDelayMs, c.selector.lightSecs, c.selector.screenSecs],
+      s: c.statuses.map(function (s) {
+        return [s.label, s.lines, s.caption, s.selectorText, s.color, s.level,
+          s.lightOn ? 1 : 0, s.uppercase ? 1 : 0, s.scale];
+      }),
+    });
+  }
+
+  function utf8(str) { return new TextEncoder().encode(str); }
+
+  // A 32-bit fingerprint of the configuration. Both devices store it, so the
+  // app and the selector can tell whether the two hold the same statuses.
+  function configId(cfg) {
+    const id = DS.codec.crc32(utf8(canonical(cfg)));
+    return id === 0 ? 1 : id;   // 0 means "no configuration" on the devices
+  }
+
+  DS.model = {
+    PRESETS: PRESETS, LIMITS: LIMITS, defaultConfig: defaultConfig, normalize: normalize,
+    newStatus: function () { return status(['NEW', 'STATUS'], '', '#2D7DFF'); },
+    newId: newId, signLines: signLines, signCaption: signCaption, selectorLines: selectorLines,
+    labelFor: labelFor, hexToRgb: hexToRgb, rgbToHex: rgbToHex, canonical: canonical,
+    configId: configId, utf8: utf8,
+  };
+})(globalThis.DS = globalThis.DS || {});
+</script>
+<script>
+/* js/pack.js */
+/* The "pack": one binary blob per device holding every status, its light
+ * colour and its pre-rendered screen image. The app builds it, the device
+ * stores it and reads images out of it by offset. All integers little-endian.
+ *
+ * Header, 40 bytes
+ *   0  char[4] "DSPK"
+ *   4  u8  version (1)
+ *   5  u8  kind: 1 sign, 2 selector
+ *   6  u8  status count
+ *   7  u8  default status index
+ *   8  u32 config id (same value in the sign's and the selector's pack)
+ *   12 u16 image width, 14 u16 image height
+ *   16 u8  master brightness, 0..255
+ *   17 u8  flags (0)
+ *   18 u16 selector: pause before sending, ms
+ *   20 u16 selector: seconds its light stays on after a change (0 = never on)
+ *   22 u16 selector: seconds its screen stays on
+ *   24 u8  sprite count
+ *   25 u8  entry size (32)
+ *   26 u16 header size (40)
+ *   28 u32 sprite table offset
+ *   32 u32 source JSON offset, 36 u32 source JSON length
+ * Entry, 32 bytes each, straight after the header
+ *   0  u8 r, g, b    light colour, sRGB
+ *   3  u8 level      0..255, scales the colour
+ *   4  u8 flags      bit 0: light on for this status
+ *   8  u32 image offset, 12 u32 image length (encoded, see codec.js)
+ *   16 char[16] name, NUL padded
+ * Sprite table entry, 16 bytes
+ *   0  u8 id, 2 u16 width, 4 u16 height,
+ *   6  u16 y of the top edge (sprites are drawn centred left to right),
+ *   8  u32 offset, 12 u32 length
+ * Then the image and sprite data, then the source JSON (the editable
+ * configuration, so the app can read a device back).
+ */
+(function (DS) {
+  'use strict';
+
+  const MAGIC = [0x44, 0x53, 0x50, 0x4B];
+  const HEADER = 40;
+  const ENTRY = 32;
+  const SPRITE = 16;
+  const KIND_SIGN = 1;
+  const KIND_SELECTOR = 2;
+
+  const SPRITE_ON_DOOR = 1;      // selector footer: sign has confirmed
+  const SPRITE_SENDING = 2;      // selector footer: waiting for the sign
+  const SPRITE_NO_LINK = 3;      // selector footer: sign not reachable
+  const SPRITE_OUT_OF_SYNC = 4;  // selector footer: sign holds a different status list
+  const SPRITE_LOW_BATT = 16;    // sign: badge drawn when its battery is low
+
+  function nameBytes(text) {
+    const enc = new TextEncoder().encode(text);
+    let n = Math.min(enc.length, 15);
+    while (n > 0 && (enc[n] & 0xC0) === 0x80) n--;   // do not cut a UTF-8 sequence
+    return enc.subarray(0, n);
+  }
+
+  /* opts: { kind, cfg (normalised), configId, imgW, imgH,
+   *         images: [Uint8Array encoded image per status],
+   *         sprites: [{ id, w, h, y, data: Uint8Array encoded }] } */
+  function build(opts) {
+    const cfg = opts.cfg;
+    const n = cfg.statuses.length;
+    const sprites = opts.sprites || [];
+    const src = new TextEncoder().encode(JSON.stringify(cfg));
+    const tableOff = HEADER + n * ENTRY;
+    let off = tableOff + sprites.length * SPRITE;
+    const imgOff = [];
+    for (let i = 0; i < n; i++) { imgOff.push(off); off += opts.images[i].length; }
+    const sprOff = [];
+    for (const s of sprites) { sprOff.push(off); off += s.data.length; }
+    const srcOff = off;
+    const total = off + src.length;
+
+    const out = new Uint8Array(total);
+    const dv = new DataView(out.buffer);
+    out.set(MAGIC, 0);
+    out[4] = 1;
+    out[5] = opts.kind;
+    out[6] = n;
+    out[7] = cfg.defaultIndex;
+    dv.setUint32(8, opts.configId >>> 0, true);
+    dv.setUint16(12, opts.imgW, true);
+    dv.setUint16(14, opts.imgH, true);
+    out[16] = Math.round(cfg.brightness * 2.55);
+    out[17] = 0;
+    dv.setUint16(18, cfg.selector.sendDelayMs, true);
+    dv.setUint16(20, cfg.selector.lightSecs, true);
+    dv.setUint16(22, cfg.selector.screenSecs, true);
+    out[24] = sprites.length;
+    out[25] = ENTRY;
+    dv.setUint16(26, HEADER, true);
+    dv.setUint32(28, tableOff, true);
+    dv.setUint32(32, srcOff, true);
+    dv.setUint32(36, src.length, true);
+
+    for (let i = 0; i < n; i++) {
+      const s = cfg.statuses[i];
+      const e = HEADER + i * ENTRY;
+      const rgb = DS.model.hexToRgb(s.color);
+      out[e] = rgb[0]; out[e + 1] = rgb[1]; out[e + 2] = rgb[2];
+      out[e + 3] = Math.round(s.level * 2.55);
+      out[e + 4] = s.lightOn && s.level > 0 ? 1 : 0;
+      dv.setUint32(e + 8, imgOff[i], true);
+      dv.setUint32(e + 12, opts.images[i].length, true);
+      out.set(nameBytes(DS.model.labelFor(s)), e + 16);
+      out.set(opts.images[i], imgOff[i]);
+    }
+    sprites.forEach(function (s, i) {
+      const e = tableOff + i * SPRITE;
+      out[e] = s.id;
+      dv.setUint16(e + 2, s.w, true);
+      dv.setUint16(e + 4, s.h, true);
+      dv.setUint16(e + 6, s.y || 0, true);
+      dv.setUint32(e + 8, sprOff[i], true);
+      dv.setUint32(e + 12, s.data.length, true);
+      out.set(s.data, sprOff[i]);
+    });
+    out.set(src, srcOff);
+    return out;
+  }
+
+  function parseHeader(b) {
+    if (b.length < HEADER) throw new Error('Pack: too short');
+    for (let i = 0; i < 4; i++) if (b[i] !== MAGIC[i]) throw new Error('Pack: bad magic');
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const h = {
+      version: b[4], kind: b[5], count: b[6], defaultIndex: b[7],
+      configId: dv.getUint32(8, true), imgW: dv.getUint16(12, true), imgH: dv.getUint16(14, true),
+      master: b[16], flags: b[17], sendDelayMs: dv.getUint16(18, true),
+      lightSecs: dv.getUint16(20, true), screenSecs: dv.getUint16(22, true),
+      spriteCount: b[24], entrySize: b[25], headerSize: dv.getUint16(26, true),
+      spriteTableOff: dv.getUint32(28, true), srcOff: dv.getUint32(32, true),
+      srcLen: dv.getUint32(36, true),
+    };
+    if (h.version !== 1) throw new Error('Pack: unsupported version ' + h.version);
+    if (h.entrySize < ENTRY || h.headerSize < HEADER) throw new Error('Pack: bad sizes');
+    return h;
+  }
+
+  // Full parse with bounds checks. Returns views into the same buffer.
+  function parse(b) {
+    const h = parseHeader(b);
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    function span(off, len, what) {
+      if (off + len > b.length || off < h.headerSize) throw new Error('Pack: ' + what + ' out of range');
+      return b.subarray(off, off + len);
+    }
+    const entries = [];
+    for (let i = 0; i < h.count; i++) {
+      const e = h.headerSize + i * h.entrySize;
+      if (e + h.entrySize > b.length) throw new Error('Pack: entry table out of range');
+      let end = e + 16;
+      while (end < e + 32 && b[end] !== 0) end++;
+      entries.push({
+        r: b[e], g: b[e + 1], b: b[e + 2], level: b[e + 3], lightOn: (b[e + 4] & 1) === 1,
+        image: span(dv.getUint32(e + 8, true), dv.getUint32(e + 12, true), 'image'),
+        name: new TextDecoder().decode(b.subarray(e + 16, end)),
+      });
+    }
+    const sprites = [];
+    for (let i = 0; i < h.spriteCount; i++) {
+      const e = h.spriteTableOff + i * SPRITE;
+      if (e + SPRITE > b.length) throw new Error('Pack: sprite table out of range');
+      sprites.push({
+        id: b[e], w: dv.getUint16(e + 2, true), h: dv.getUint16(e + 4, true),
+        y: dv.getUint16(e + 6, true),
+        data: span(dv.getUint32(e + 8, true), dv.getUint32(e + 12, true), 'sprite'),
+      });
+    }
+    let source = null;
+    if (h.srcLen) {
+      try { source = JSON.parse(new TextDecoder().decode(span(h.srcOff, h.srcLen, 'source'))); }
+      catch (err) { source = null; }
+    }
+    return { header: h, entries: entries, sprites: sprites, source: source };
+  }
+
+  DS.pack = {
+    build: build, parse: parse, parseHeader: parseHeader, HEADER: HEADER, ENTRY: ENTRY,
+    KIND_SIGN: KIND_SIGN, KIND_SELECTOR: KIND_SELECTOR,
+    SPRITE_ON_DOOR: SPRITE_ON_DOOR, SPRITE_SENDING: SPRITE_SENDING,
+    SPRITE_NO_LINK: SPRITE_NO_LINK, SPRITE_OUT_OF_SYNC: SPRITE_OUT_OF_SYNC,
+    SPRITE_LOW_BATT: SPRITE_LOW_BATT,
+  };
+})(globalThis.DS = globalThis.DS || {});
+</script>
+<script>
+/* js/protocol.js */
+/* The link protocol spoken over Bluetooth LE (a UART-style service), USB
+ * serial and the built-in simulator. The same frames go from the app to a
+ * device and from the selector to the sign.
+ *
+ * Frame:  D5 5A | LEN u16 | TYPE u8 | SEQ u8 | PAYLOAD | CRC16 u16
+ *   LEN counts TYPE, SEQ and PAYLOAD. CRC16 (CCITT-FALSE) covers LEN..PAYLOAD.
+ *   Integers are little-endian. A reply carries the SEQ of its request.
+ *   SEQ 0 is used for unsolicited events.
+ */
+(function (DS) {
+  'use strict';
+
+  const T = {
+    HELLO: 0x01, GET_STATE: 0x02, SET_STATUS: 0x03, PACK_BEGIN: 0x04, PACK_DATA: 0x05,
+    PACK_END: 0x06, PREVIEW_LIGHT: 0x07, IDENTIFY: 0x08, PACK_READ: 0x09,
+    RELAY_OPEN: 0x0A, RELAY_DATA: 0x0B, RELAY_CLOSE: 0x0C,
+    ACK: 0x80, INFO: 0x81, STATE: 0x82, PACK_CHUNK: 0x89, NAK: 0x8F,
+    EVT_STATE: 0xC2, EVT_RELAY: 0xCB, EVT_RELAY_CLOSED: 0xCC,
+  };
+
+  const NAK_TEXT = {
+    1: 'unknown request', 2: 'bad argument', 3: 'no configuration on the device',
+    4: 'configuration too large for the device', 5: 'data arrived out of order',
+    6: 'checksum mismatch', 7: 'storage error', 8: 'device busy',
+    9: 'configuration not valid for this device',
+    10: 'the selector is not connected to the sign',
+  };
+
+  const SOF0 = 0xD5, SOF1 = 0x5A;
+  const MAX_PAYLOAD = 1024;
+  const PROTO_VERSION = 1;
+
+  function encodeFrame(type, seq, payload) {
+    payload = payload || new Uint8Array(0);
+    const len = payload.length + 2;
+    const out = new Uint8Array(len + 6);
+    out[0] = SOF0; out[1] = SOF1;
+    out[2] = len & 0xFF; out[3] = len >> 8;
+    out[4] = type; out[5] = seq;
+    out.set(payload, 6);
+    const crc = DS.codec.crc16(out, 2, 6 + payload.length);
+    out[6 + payload.length] = crc & 0xFF;
+    out[7 + payload.length] = crc >> 8;
+    return out;
+  }
+
+  // Byte-stream parser. Feed it whatever arrives; it returns whole frames and
+  // resynchronises on the start bytes after any corruption.
+  function FrameParser() {
+    this.buf = new Uint8Array(0);
+    this.errors = 0;
+  }
+  FrameParser.prototype.push = function (bytes) {
+    const joined = new Uint8Array(this.buf.length + bytes.length);
+    joined.set(this.buf, 0);
+    joined.set(bytes, this.buf.length);
+    let b = joined;
+    const frames = [];
+    let i = 0;
+    for (;;) {
+      while (i < b.length && b[i] !== SOF0) i++;
+      if (b.length - i < 2) break;
+      if (b[i + 1] !== SOF1) { i++; continue; }
+      if (b.length - i < 4) break;
+      const len = b[i + 2] | (b[i + 3] << 8);
+      if (len < 2 || len > MAX_PAYLOAD + 2) { i++; this.errors++; continue; }
+      if (b.length - i < len + 6) break;
+      const crc = b[i + 4 + len] | (b[i + 5 + len] << 8);
+      if (crc !== DS.codec.crc16(b, i + 2, i + 4 + len)) { i++; this.errors++; continue; }
+      frames.push({ type: b[i + 4], seq: b[i + 5], payload: b.slice(i + 6, i + 4 + len) });
+      i += len + 6;
+    }
+    this.buf = b.slice(i);
+    return frames;
+  };
+
+  function u32(b, o) { return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0; }
+  function u16(b, o) { return b[o] | (b[o + 1] << 8); }
+  function putU32(b, o, v) { b[o] = v & 0xFF; b[o + 1] = (v >>> 8) & 0xFF; b[o + 2] = (v >>> 16) & 0xFF; b[o + 3] = (v >>> 24) & 0xFF; }
+  function putU16(b, o, v) { b[o] = v & 0xFF; b[o + 1] = (v >>> 8) & 0xFF; }
+
+  // INFO, 36 bytes
+  function encodeInfo(i) {
+    const b = new Uint8Array(36);
+    b[0] = PROTO_VERSION; b[1] = i.kind; b[2] = i.fwMajor; b[3] = i.fwMinor;
+    putU16(b, 4, i.maxPayload); putU16(b, 6, i.linkMtu);
+    putU16(b, 8, i.imgW); putU16(b, 10, i.imgH);
+    b[12] = i.maxStatuses; b[13] = 0;
+    putU32(b, 16, i.packCapacity);
+    b.set(new TextEncoder().encode(i.name).subarray(0, 15), 20);
+    return b;
+  }
+  function parseInfo(b) {
+    if (b.length < 36) throw new Error('Device sent a short INFO reply');
+    let end = 20;
+    while (end < 36 && b[end] !== 0) end++;
+    return {
+      proto: b[0], kind: b[1], fwMajor: b[2], fwMinor: b[3],
+      maxPayload: u16(b, 4), linkMtu: u16(b, 6), imgW: u16(b, 8), imgH: u16(b, 10),
+      maxStatuses: b[12], packCapacity: u32(b, 16),
+      name: new TextDecoder().decode(b.subarray(20, end)),
+    };
+  }
+
+  /* STATE, 16 bytes
+   *   0 pack valid, 1 status count, 2 current status (0xFF none), 3 light on,
+   *   4 u32 config id, 8 u16 battery mV, 10 battery %, 
+   *   11 link:   sign = number of connections; selector = 1 when connected to the sign
+   *   12 synced: selector only, 1 same status list as the sign, 0 different, 0xFF unknown
+   *   13 aux:    selector = footer shown (0 none, 1 on the door, 2 sending, 3 no link,
+   *              4 out of sync); sign = bit 0 external power, bit 1 charging */
+  function encodeState(s) {
+    const b = new Uint8Array(16);
+    b[0] = s.packValid ? 1 : 0; b[1] = s.count; b[2] = s.current; b[3] = s.lightOn ? 1 : 0;
+    putU32(b, 4, s.configId >>> 0);
+    putU16(b, 8, s.battMv); b[10] = s.battPct; b[11] = s.link; b[12] = s.synced;
+    b[13] = s.aux || 0;
+    return b;
+  }
+  function parseState(b) {
+    if (b.length < 16) throw new Error('Device sent a short STATE reply');
+    return {
+      packValid: b[0] === 1, count: b[1], current: b[2], lightOn: b[3] === 1,
+      configId: u32(b, 4), battMv: u16(b, 8), battPct: b[10], link: b[11], synced: b[12],
+      aux: b[13],
+    };
+  }
+
+  /* Request/response client over a transport.
+   * A transport provides: write(bytes) -> Promise, close() -> Promise, and
+   * calls its onData(bytes) and onClose() properties. */
+  function Client(transport, opts) {
+    const self = this;
+    opts = opts || {};
+    this.transport = transport;
+    this.parser = new FrameParser();
+    this.seqMin = opts.seqMin || 1;        // a relayed client uses its own range
+    this.seqMax = opts.seqMax || 255;
+    this.seq = this.seqMin - 1;
+    this.pending = null;
+    this.queue = Promise.resolve();
+    this.onEvent = null;
+    this.onLog = null;
+    this.closed = false;
+    transport.onData = function (bytes) { self._rx(bytes); };
+    const prevClose = transport.onClose;
+    transport.onClose = function () {
+      self.closed = true;
+      if (self.pending) { self.pending.fail(new Error('Connection closed')); }
+      if (prevClose) prevClose();
+      if (self.onClose) self.onClose();
+    };
+  }
+
+  Client.prototype._rx = function (bytes) {
+    const frames = this.parser.push(bytes);
+    for (const f of frames) {
+      if (this.onLog) this.onLog('rx', f);
+      if (f.seq === 0 || f.type >= 0xC0) {
+        if (this.onEvent) this.onEvent(f);
+      } else if (this.pending && f.seq === this.pending.seq) {
+        this.pending.done(f);
+      }
+    }
+  };
+
+  Client.prototype._once = function (type, payload, timeout, seq) {
+    const self = this;
+    return new Promise(function (resolve, reject) {
+      const timer = setTimeout(function () {
+        self.pending = null;
+        const e = new Error('No reply from the device');
+        e.timeout = true;
+        reject(e);
+      }, timeout);
+      self.pending = {
+        seq: seq,
+        done: function (f) { clearTimeout(timer); self.pending = null; resolve(f); },
+        fail: function (e) { clearTimeout(timer); self.pending = null; reject(e); },
+      };
+      const frame = encodeFrame(type, seq, payload);
+      if (self.onLog) self.onLog('tx', { type: type, seq: seq, payload: payload || new Uint8Array(0) });
+      Promise.resolve(self.transport.write(frame)).catch(function (e) {
+        if (self.pending && self.pending.seq === seq) self.pending.fail(e);
+      });
+    });
+  };
+
+  // Sends a request and resolves with the reply frame. A NAK rejects with an
+  // Error carrying .nak (the code). Timeouts are retried with the same SEQ.
+  Client.prototype.request = function (type, payload, opts) {
+    const self = this;
+    opts = opts || {};
+    const timeout = opts.timeout || 3000;
+    const retries = opts.retries === undefined ? 2 : opts.retries;
+    const run = function () {
+      if (self.closed) return Promise.reject(new Error('Not connected'));
+      self.seq = self.seq >= self.seqMax ? self.seqMin : self.seq + 1;
+      const seq = self.seq;
+      let attempt = 0;
+      const tryOnce = function () {
+        return self._once(type, payload, timeout, seq).catch(function (e) {
+          if (e.timeout && attempt < retries && !self.closed) { attempt++; return tryOnce(); }
+          throw e;
+        });
+      };
+      return tryOnce().then(function (f) {
+        if (f.type === T.NAK) {
+          const code = f.payload[1];
+          const e = new Error('Device refused: ' + (NAK_TEXT[code] || 'error ' + code));
+          e.nak = code;
+          throw e;
+        }
+        return f;
+      });
+    };
+    const p = this.queue.then(run, run);
+    this.queue = p.catch(function () {});
+    return p;
+  };
+
+  /* A connected sign or selector. */
+  function Device(transport, opts) {
+    const self = this;
+    this.transport = transport;
+    this.client = new Client(transport, opts);
+    this.info = null;
+    this.state = null;
+    this.relay = null;         // RelayTransport riding on this device, if any
+    this.onState = null;
+    this.onClose = null;
+    this.client.onEvent = function (f) {
+      if (f.type === T.EVT_STATE) {
+        try { self.state = parseState(f.payload); } catch (e) { return; }
+        if (self.onState) self.onState(self.state);
+      } else if (f.type === T.EVT_RELAY || f.type === T.EVT_RELAY_CLOSED) {
+        if (self.relay) self.relay.feed(f);
+      }
+    };
+    this.client.onClose = function () {
+      if (self.relay) self.relay.dropped();
+      if (self.onClose) self.onClose();
+    };
+  }
+
+  Device.prototype.hello = async function () {
+    const f = await this.client.request(T.HELLO, null, { timeout: 2500, retries: 3 });
+    this.info = parseInfo(f.payload);
+    if (this.info.proto !== PROTO_VERSION) throw new Error('Device speaks protocol ' + this.info.proto + ', this app speaks ' + PROTO_VERSION);
+    if (this.transport.setChunk) this.transport.setChunk(this.info.linkMtu);
+    return this.info;
+  };
+
+  Device.prototype.getState = async function () {
+    const f = await this.client.request(T.GET_STATE);
+    this.state = parseState(f.payload);
+    if (this.onState) this.onState(this.state);
+    return this.state;
+  };
+
+  Device.prototype.setStatus = async function (index) {
+    await this.client.request(T.SET_STATUS, Uint8Array.of(index), { timeout: 8000 });
+    return this.getState();
+  };
+
+  // Shows a colour on the light for a few seconds without changing the
+  // stored configuration. seconds = 0 cancels.
+  Device.prototype.previewLight = function (rgb, level, seconds) {
+    const p = new Uint8Array(6);
+    p[0] = rgb[0]; p[1] = rgb[1]; p[2] = rgb[2]; p[3] = level;
+    putU16(p, 4, seconds);
+    return this.client.request(T.PREVIEW_LIGHT, p);
+  };
+
+  Device.prototype.identify = function () { return this.client.request(T.IDENTIFY); };
+
+  Device.prototype.upload = async function (pack, configId, onProgress) {
+    const begin = new Uint8Array(12);
+    putU32(begin, 0, pack.length);
+    putU32(begin, 4, DS.codec.crc32(pack));
+    putU32(begin, 8, configId >>> 0);
+    await this.client.request(T.PACK_BEGIN, begin, { timeout: 30000, retries: 0 });
+    const step = Math.max(16, Math.min(this.info.maxPayload, MAX_PAYLOAD) - 4);
+    let off = 0;
+    while (off < pack.length) {
+      const n = Math.min(step, pack.length - off);
+      const p = new Uint8Array(4 + n);
+      putU32(p, 0, off);
+      p.set(pack.subarray(off, off + n), 4);
+      const f = await this.client.request(T.PACK_DATA, p, { timeout: 4000, retries: 3 });
+      const next = u32(f.payload, 1);
+      if (next <= off && next !== pack.length) throw new Error('Upload stalled at byte ' + off);
+      off = next;
+      if (onProgress) onProgress(off, pack.length);
+    }
+    await this.client.request(T.PACK_END, null, { timeout: 30000, retries: 0 });
+    return this.getState();
+  };
+
+  // Reads the stored pack back from the device.
+  Device.prototype.readPack = async function (onProgress) {
+    const want = Math.max(1, Math.min(this.info.maxPayload, MAX_PAYLOAD) - 4);
+    const req = new Uint8Array(6);
+    let out = new Uint8Array(DS.pack.HEADER);
+    let total = DS.pack.HEADER;
+    let sized = false;
+    let off = 0;
+    while (off < total) {
+      putU32(req, 0, off); putU16(req, 4, Math.min(want, total - off));
+      const f = await this.client.request(T.PACK_READ, req);
+      const got = f.payload.subarray(4, 4 + (total - off));
+      if (f.type !== T.PACK_CHUNK || u32(f.payload, 0) !== off || got.length === 0) {
+        throw new Error('Read-back failed at byte ' + off);
+      }
+      out.set(got, off);
+      off += got.length;
+      if (!sized && off >= DS.pack.HEADER) {
+        const h = DS.pack.parseHeader(out);
+        total = h.srcOff + h.srcLen;
+        if (total < DS.pack.HEADER || total > 8 * 1024 * 1024) throw new Error('Device holds a damaged configuration');
+        const grown = new Uint8Array(total);
+        grown.set(out.subarray(0, Math.min(off, total)), 0);
+        out = grown;
+        sized = true;
+      }
+      if (onProgress && sized) onProgress(Math.min(off, total), total);
+    }
+    return out;
+  };
+
+  // Reads only the editable configuration stored at the end of the pack.
+  Device.prototype.readSource = async function () {
+    const self = this;
+    const want = Math.max(1, Math.min(this.info.maxPayload, MAX_PAYLOAD) - 4);
+    async function span(from, len) {
+      const out = new Uint8Array(len);
+      const req = new Uint8Array(6);
+      let got = 0;
+      while (got < len) {
+        putU32(req, 0, from + got); putU16(req, 4, Math.min(want, len - got));
+        const f = await self.client.request(T.PACK_READ, req);
+        const part = f.payload.subarray(4, 4 + (len - got));
+        if (f.type !== T.PACK_CHUNK || u32(f.payload, 0) !== from + got || part.length === 0) {
+          throw new Error('Read-back failed at byte ' + (from + got));
+        }
+        out.set(part, got);
+        got += part.length;
+      }
+      return out;
+    }
+    const h = DS.pack.parseHeader(await span(0, DS.pack.HEADER));
+    if (!h.srcLen || h.srcLen > 256 * 1024) return { header: h, source: null };
+    let source = null;
+    try { source = JSON.parse(new TextDecoder().decode(await span(h.srcOff, h.srcLen))); } catch (e) { source = null; }
+    return { header: h, source: source };
+  };
+
+  Device.prototype.close = function () { return this.transport.close(); };
+
+  /* A byte tunnel to the sign through a connected selector. The selector
+   * forwards RELAY_DATA payloads to the sign over its own radio link and
+   * returns whatever the sign sends as EVT_RELAY. It closes the tunnel by
+   * itself when the knob is used; the next write reopens it. */
+  function RelayTransport(via) {
+    this.via = via;
+    this.label = 'through the selector';
+    this.isOpen = false;
+    this.closed = false;
+    this.onData = null;
+    this.onClose = null;
+    this.idle = null;
+    this.chain = Promise.resolve();
+  }
+  RelayTransport.prototype.feed = function (f) {
+    if (this.closed) return;
+    if (f.type === T.EVT_RELAY_CLOSED) { this.isOpen = false; return; }
+    if (this.onData) this.onData(f.payload);
+  };
+  RelayTransport.prototype.dropped = function () {
+    if (this.closed) return;
+    this.closed = true;
+    this.isOpen = false;
+    clearTimeout(this.idle);
+    if (this.via.relay === this) this.via.relay = null;
+    if (this.onClose) this.onClose();
+  };
+  RelayTransport.prototype._send = async function (bytes) {
+    if (this.closed) throw new Error('Not connected');
+    const c = this.via.client;
+    const max = Math.max(16, Math.min(this.via.info.maxPayload, MAX_PAYLOAD));
+    for (let o = 0; o < bytes.length; o += max) {
+      const piece = bytes.subarray(o, o + max);
+      for (let attempt = 0; ; attempt++) {
+        try {
+          if (!this.isOpen) { await c.request(T.RELAY_OPEN, null, { timeout: 3000, retries: 1 }); this.isOpen = true; }
+          await c.request(T.RELAY_DATA, piece, { timeout: 3000, retries: 1 });
+          break;
+        } catch (e) {
+          if (e.nak === 8 && attempt < 2) { this.isOpen = false; continue; }   // tunnel was closed under us
+          throw e;
+        }
+      }
+    }
+    const self = this;
+    clearTimeout(this.idle);
+    this.idle = setTimeout(function () {
+      if (self.closed || !self.isOpen) return;
+      self.isOpen = false;
+      c.request(T.RELAY_CLOSE, null, { timeout: 2000, retries: 0 }).catch(function () {});
+    }, 2500);
+  };
+  RelayTransport.prototype.write = function (bytes) {
+    const self = this;
+    const p = this.chain.then(function () { return self._send(bytes); });
+    this.chain = p.catch(function () {});
+    return p;
+  };
+  RelayTransport.prototype.close = function () {
+    if (this.closed) return Promise.resolve();
+    const open = this.isOpen;
+    this.dropped();
+    if (open && !this.via.client.closed) {
+      return this.via.client.request(T.RELAY_CLOSE, null, { timeout: 2000, retries: 0 }).catch(function () {});
+    }
+    return Promise.resolve();
+  };
+
+  Device.prototype.openRelay = function () {
+    if (this.relay) this.relay.dropped();
+    this.relay = new RelayTransport(this);
+    return this.relay;
+  };
+
+  DS.proto = {
+    T: T, NAK_TEXT: NAK_TEXT, PROTO_VERSION: PROTO_VERSION, MAX_PAYLOAD: MAX_PAYLOAD,
+    encodeFrame: encodeFrame, FrameParser: FrameParser, Client: Client, Device: Device,
+    RelayTransport: RelayTransport,
+    encodeInfo: encodeInfo, parseInfo: parseInfo, encodeState: encodeState, parseState: parseState,
+    u16: u16, u32: u32, putU16: putU16, putU32: putU32,
+  };
+})(globalThis.DS = globalThis.DS || {});
+</script>
+<script>
+/* js/simdevice.js */
+/* Simulated sign and selector. They implement the device side of the
+ * protocol in the same way as the firmware (firmware/core), so the whole app
+ * can be used and tested with no hardware: the pack is uploaded, checked,
+ * stored, and the screens shown in the preview are decoded from it.
+ */
+(function (DS) {
+  'use strict';
+
+  const T = DS.proto.T;
+  const NAK = { UNKNOWN: 1, BAD_ARG: 2, NO_PACK: 3, TOO_BIG: 4, BAD_OFFSET: 5, CRC: 6, STORAGE: 7, BUSY: 8, BAD_PACK: 9, NO_SIGN: 10 };
+  const FOOTER = { NONE: 0, ON_DOOR: 1, SENDING: 2, NO_LINK: 3, OUT_OF_SYNC: 4 };
+  const LOW_BATT_PCT = 15;
+
+  /* One end-to-end byte pipe. `host` is a transport for DS.proto.Device;
+   * the device end calls back into a SimDevice. Writes are split into
+   * `mtu`-sized pieces and delivered asynchronously, like a radio link. */
+  function simLink(device, opts) {
+    opts = opts || {};
+    const mtu = opts.mtu || 180;
+    const latency = opts.latency === undefined ? 4 : opts.latency;
+    let open = true;
+    const link = {
+      id: Math.random().toString(36).slice(2, 8),
+      mtu: mtu,
+      maxPayload: opts.maxPayload || Math.min(mtu, 240),
+      send: function (bytes) {            // device -> host
+        for (let o = 0; o < bytes.length; o += mtu) {
+          const piece = bytes.slice(o, o + mtu);
+          setTimeout(function () { if (open && host.onData) host.onData(piece); }, latency);
+        }
+      },
+    };
+    const host = {
+      label: 'simulator',
+      onData: null, onClose: null,
+      setChunk: function () {},
+      write: function (bytes) {
+        if (!open) return Promise.reject(new Error('Not connected'));
+        return new Promise(function (resolve) {
+          let left = Math.ceil(bytes.length / mtu);
+          if (!left) { resolve(); return; }
+          for (let o = 0; o < bytes.length; o += mtu) {
+            const piece = bytes.slice(o, o + mtu);
+            setTimeout(function () {
+              if (open) device.onBytes(piece, link);
+              if (--left === 0) resolve();
+            }, latency);
+          }
+        });
+      },
+      close: function () {
+        if (!open) return Promise.resolve();
+        open = false;
+        device.detach(link);
+        if (host.onClose) host.onClose();
+        return Promise.resolve();
+      },
+    };
+    device.attach(link);
+    return host;
+  }
+
+  function SimDevice(kind, opts) {
+    opts = opts || {};
+    this.kind = kind;
+    this.name = opts.name || (kind === DS.pack.KIND_SIGN ? 'DoorSign-SIM' : 'DoorSel-SIM');
+    this.imgW = opts.imgW || (kind === DS.pack.KIND_SIGN ? 800 : 240);
+    this.imgH = opts.imgH || (kind === DS.pack.KIND_SIGN ? 480 : 240);
+    this.capacity = opts.capacity || 480 * 1024;
+    this.refreshMs = opts.refreshMs === undefined ? 900 : opts.refreshMs;
+    this.maxStatuses = 16;
+    this.links = [];
+    this.parsers = {};
+    this.pack = null;          // stored, verified pack (Uint8Array)
+    this.parsed = null;        // DS.pack.parse(pack)
+    this.sprites = {};         // decoded sprites by id
+    this.rx = null;            // upload in progress: { size, crc, buf, next }
+    this.current = 0xFF;
+    this.battMv = 3920;
+    this.battPct = 74;
+    this.preview = null;       // { r, g, b, level, until }
+    this.identifyUntil = 0;
+    this.refreshUntil = 0;     // sign: e-paper refresh in progress
+    this.display = null;       // decoded 1-bit status image now on the screen
+    // selector only
+    this.shown = 0xFF;         // what the knob points at
+    this.footer = FOOTER.NONE;
+    this.synced = 0xFF;
+    this.sign = null;          // DS.proto.Device to the sign
+    this.ownsSign = false;
+    this.relayLink = null;     // host link that has the tunnel to the sign open
+    this.sendTimer = null;
+    this.awakeUntil = 0;
+    this.lightUntil = 0;
+    this.sending = false;
+    this.sleepTimer = null;
+    this.onChange = null;      // UI hook
+  }
+
+  SimDevice.prototype.attach = function (link) {
+    this.links.push(link);
+    this.parsers[link.id] = new DS.proto.FrameParser();
+  };
+  SimDevice.prototype.detach = function (link) {
+    this.links = this.links.filter(function (l) { return l !== link; });
+    delete this.parsers[link.id];
+    if (this.relayLink === link) this.relayLink = null;
+  };
+
+  SimDevice.prototype.changed = function () { if (this.onChange) this.onChange(this); };
+
+  SimDevice.prototype.onBytes = function (bytes, link) {
+    const parser = this.parsers[link.id];
+    if (!parser) return;
+    const frames = parser.push(bytes);
+    for (const f of frames) this.handle(f, link);
+  };
+
+  SimDevice.prototype.reply = function (link, type, seq, payload) {
+    link.send(DS.proto.encodeFrame(type, seq, payload));
+  };
+  SimDevice.prototype.ack = function (link, f, extra) {
+    const p = new Uint8Array(1 + (extra ? extra.length : 0));
+    p[0] = f.type;
+    if (extra) p.set(extra, 1);
+    this.reply(link, T.ACK, f.seq, p);
+  };
+  SimDevice.prototype.nak = function (link, f, code) {
+    this.reply(link, T.NAK, f.seq, Uint8Array.of(f.type, code));
+  };
+
+  SimDevice.prototype.stateBytes = function () {
+    const sel = this.kind === DS.pack.KIND_SELECTOR;
+    return DS.proto.encodeState({
+      packValid: !!this.pack,
+      count: this.parsed ? this.parsed.header.count : 0,
+      current: sel ? this.shown : this.current,
+      lightOn: this.lightNow().on,
+      configId: this.parsed ? this.parsed.header.configId : 0,
+      battMv: this.battMv, battPct: this.battPct,
+      link: sel ? (this.sign ? 1 : 0) : this.links.length,
+      synced: sel ? this.synced : 0xFF,
+      aux: sel ? this.footer : 0,
+    });
+  };
+
+  SimDevice.prototype.broadcastState = function () {
+    const bytes = this.stateBytes();
+    for (const l of this.links) this.reply(l, T.EVT_STATE, 0, bytes);
+    this.changed();
+  };
+
+  SimDevice.prototype.setBattery = function (pct) {
+    this.battPct = Math.max(0, Math.min(100, Math.round(pct)));
+    this.battMv = Math.round(3300 + 8.4 * this.battPct);
+    this.broadcastState();
+  };
+
+  // Structure checks on a received pack, as the firmware does before commit.
+  SimDevice.prototype.validate = function (bytes) {
+    let p;
+    try { p = DS.pack.parse(bytes); } catch (e) { return null; }
+    const h = p.header;
+    if (h.kind !== this.kind) return null;
+    if (h.count < 1 || h.count > this.maxStatuses) return null;
+    if (h.imgW !== this.imgW || h.imgH !== this.imgH) return null;
+    if (h.defaultIndex >= h.count) return null;
+    return p;
+  };
+
+  SimDevice.prototype.handle = function (f, link) {
+    const self = this;
+    const P = DS.proto;
+    switch (f.type) {
+      case T.HELLO:
+        this.reply(link, T.INFO, f.seq, P.encodeInfo({
+          kind: this.kind, fwMajor: 0, fwMinor: 1, maxPayload: link.maxPayload, linkMtu: link.mtu,
+          imgW: this.imgW, imgH: this.imgH, maxStatuses: this.maxStatuses,
+          packCapacity: this.capacity, name: this.name,
+        }));
+        return;
+      case T.GET_STATE:
+        this.reply(link, T.STATE, f.seq, this.stateBytes());
+        return;
+      case T.SET_STATUS: {
+        if (!this.pack) return this.nak(link, f, NAK.NO_PACK);
+        if (f.payload.length < 1 || f.payload[0] >= this.parsed.header.count) return this.nak(link, f, NAK.BAD_ARG);
+        this.ack(link, f);
+        if (this.kind === DS.pack.KIND_SIGN) this.apply(f.payload[0]);
+        else { this.select(f.payload[0]); this.sendNow(); }
+        return;
+      }
+      case T.PACK_BEGIN: {
+        if (f.payload.length < 12) return this.nak(link, f, NAK.BAD_ARG);
+        const size = P.u32(f.payload, 0);
+        if (size > this.capacity) return this.nak(link, f, NAK.TOO_BIG);
+        if (size < DS.pack.HEADER) return this.nak(link, f, NAK.BAD_ARG);
+        this.rx = { size: size, crc: P.u32(f.payload, 4), buf: new Uint8Array(size), next: 0 };
+        return this.ack(link, f);
+      }
+      case T.PACK_DATA: {
+        if (!this.rx) return this.nak(link, f, NAK.BAD_OFFSET);
+        if (f.payload.length < 5) return this.nak(link, f, NAK.BAD_ARG);
+        const off = P.u32(f.payload, 0);
+        const data = f.payload.subarray(4);
+        if (off === this.rx.next) {
+          if (off + data.length > this.rx.size) return this.nak(link, f, NAK.BAD_ARG);
+          this.rx.buf.set(data, off);
+          this.rx.next += data.length;
+        }
+        const next = new Uint8Array(4);
+        P.putU32(next, 0, this.rx.next);
+        return this.ack(link, f, next);
+      }
+      case T.PACK_END: {
+        if (!this.rx || this.rx.next !== this.rx.size) return this.nak(link, f, NAK.BAD_OFFSET);
+        const rx = this.rx;
+        this.rx = null;
+        if (DS.codec.crc32(rx.buf) !== rx.crc) return this.nak(link, f, NAK.CRC);
+        const parsed = this.validate(rx.buf);
+        if (!parsed) return this.nak(link, f, NAK.BAD_PACK);
+        this.pack = rx.buf;
+        this.parsed = parsed;
+        this.sprites = {};
+        this.ack(link, f);
+        const keep = this.kind === DS.pack.KIND_SIGN ? this.current : this.shown;
+        const idx = keep < parsed.header.count ? keep : parsed.header.defaultIndex;
+        if (this.kind === DS.pack.KIND_SIGN) this.apply(idx);
+        else { this.synced = 0xFF; this.select(idx); this.sendNow(); }
+        return;
+      }
+      case T.PREVIEW_LIGHT: {
+        if (f.payload.length < 6) return this.nak(link, f, NAK.BAD_ARG);
+        const secs = P.u16(f.payload, 4);
+        this.preview = secs ? {
+          r: f.payload[0], g: f.payload[1], b: f.payload[2], level: f.payload[3],
+          until: Date.now() + secs * 1000,
+        } : null;
+        if (secs) setTimeout(function () { self.changed(); }, secs * 1000 + 30);
+        this.ack(link, f);
+        this.changed();
+        return;
+      }
+      case T.IDENTIFY:
+        this.identifyUntil = Date.now() + 1500;
+        setTimeout(function () { self.changed(); }, 1530);
+        this.ack(link, f);
+        this.changed();
+        return;
+      case T.PACK_READ: {
+        if (!this.pack) return this.nak(link, f, NAK.NO_PACK);
+        if (f.payload.length < 6) return this.nak(link, f, NAK.BAD_ARG);
+        const off = P.u32(f.payload, 0);
+        if (off >= this.pack.length) return this.nak(link, f, NAK.BAD_ARG);
+        const len = Math.min(P.u16(f.payload, 4), link.maxPayload - 4, this.pack.length - off);
+        const out = new Uint8Array(4 + len);
+        P.putU32(out, 0, off);
+        out.set(this.pack.subarray(off, off + len), 4);
+        return this.reply(link, T.PACK_CHUNK, f.seq, out);
+      }
+      case T.RELAY_OPEN:
+        if (this.kind !== DS.pack.KIND_SELECTOR) return this.nak(link, f, NAK.UNKNOWN);
+        if (!this.sign || !this.ownsSign) return this.nak(link, f, NAK.NO_SIGN);
+        if (this.sending || (this.relayLink && this.relayLink !== link)) return this.nak(link, f, NAK.BUSY);
+        this.relayLink = link;
+        return this.ack(link, f);
+      case T.RELAY_DATA:
+        if (this.relayLink !== link || !this.sign) return this.nak(link, f, NAK.BUSY);
+        this.sign.transport.write(f.payload.slice()).catch(function () {});
+        return this.ack(link, f);
+      case T.RELAY_CLOSE:
+        if (this.relayLink === link) this.relayLink = null;
+        return this.ack(link, f);
+      default:
+        return this.nak(link, f, NAK.UNKNOWN);
+    }
+  };
+
+  // The light the device is showing right now.
+  SimDevice.prototype.lightNow = function () {
+    const now = Date.now();
+    if (this.identifyUntil > now) return { on: true, r: 255, g: 255, b: 255, level: 255, master: 255 };
+    if (this.preview && this.preview.until > now) {
+      return { on: true, r: this.preview.r, g: this.preview.g, b: this.preview.b, level: this.preview.level, master: this.parsed ? this.parsed.header.master : 255 };
+    }
+    if (!this.parsed) return { on: false, r: 0, g: 0, b: 0, level: 0, master: 0 };
+    const idx = this.kind === DS.pack.KIND_SELECTOR ? this.shown : this.current;
+    const e = this.parsed.entries[idx];
+    if (!e) return { on: false, r: 0, g: 0, b: 0, level: 0, master: 0 };
+    let on = e.lightOn;
+    if (this.kind === DS.pack.KIND_SELECTOR && now > this.lightUntil) on = false;
+    return { on: on, r: e.r, g: e.g, b: e.b, level: e.level, master: this.parsed.header.master };
+  };
+
+  SimDevice.prototype.sprite = function (id) {
+    if (!this.parsed) return null;
+    if (this.sprites[id] === undefined) {
+      const s = this.parsed.sprites.filter(function (x) { return x.id === id; })[0];
+      this.sprites[id] = s ? { w: s.w, h: s.h, y: s.y, data: DS.codec.decodeImage(s.data, s.w, s.h).data } : null;
+    }
+    return this.sprites[id];
+  };
+
+  /* What is on the screen: the status image with any footer or badge drawn
+   * over it, centred left to right at the sprite's stored y. */
+  SimDevice.prototype.screen = function () {
+    if (!this.display) return null;
+    let id = 0;
+    if (this.kind === DS.pack.KIND_SELECTOR) id = this.footer;
+    else if (this.battPct <= LOW_BATT_PCT) id = DS.pack.SPRITE_LOW_BATT;
+    const sp = id ? this.sprite(id) : null;
+    if (!sp) return this.display;
+    const out = { w: this.display.w, h: this.display.h, data: this.display.data.slice() };
+    const x0 = (out.w - sp.w) >> 1;
+    for (let y = 0; y < sp.h; y++) {
+      const Y = sp.y + y;
+      if (Y < 0 || Y >= out.h) continue;
+      for (let x = 0; x < sp.w; x++) {
+        const X = x0 + x;
+        if (X >= 0 && X < out.w) DS.codec.setPixel(out, X, Y, DS.codec.getPixel(sp, x, y));
+      }
+    }
+    return out;
+  };
+
+  // ---- sign ----
+  SimDevice.prototype.apply = function (index) {
+    const self = this;
+    this.current = index;
+    const e = this.parsed.entries[index];
+    const img = DS.codec.decodeImage(e.image, this.imgW, this.imgH);
+    this.refreshUntil = Date.now() + this.refreshMs;
+    setTimeout(function () {
+      if (self.current !== index) return;
+      self.display = img;
+      self.refreshUntil = 0;
+      self.changed();
+    }, this.refreshMs);
+    this.broadcastState();
+  };
+
+  // ---- selector ----
+  SimDevice.prototype.wake = function () {
+    const self = this;
+    const h = this.parsed.header;
+    const now = Date.now();
+    this.awakeUntil = now + h.screenSecs * 1000;
+    this.lightUntil = now + h.lightSecs * 1000;
+    clearTimeout(this.sleepTimer);
+    this.sleepTimer = setTimeout(function () { self.changed(); }, Math.max(h.screenSecs, h.lightSecs) * 1000 + 50);
+    if (h.lightSecs < h.screenSecs) setTimeout(function () { self.changed(); }, h.lightSecs * 1000 + 50);
+  };
+
+  SimDevice.prototype.select = function (index) {
+    this.shown = index;
+    const e = this.parsed.entries[index];
+    this.display = DS.codec.decodeImage(e.image, this.imgW, this.imgH);
+    this.footer = FOOTER.SENDING;
+    this.wake();
+    this.changed();
+  };
+
+  // The knob: n detents, positive is clockwise. Wraps round the list.
+  SimDevice.prototype.turn = function (n) {
+    const self = this;
+    if (this.kind !== DS.pack.KIND_SELECTOR || !this.parsed) return;
+    const count = this.parsed.header.count;
+    const from = this.shown < count ? this.shown : 0;
+    this.select(((from + n) % count + count) % count);
+    clearTimeout(this.sendTimer);
+    this.sendTimer = setTimeout(function () { self.sendNow(); }, this.parsed.header.sendDelayMs);
+  };
+
+  SimDevice.prototype.press = function () {
+    if (this.kind !== DS.pack.KIND_SELECTOR || !this.parsed) return;
+    if (this.shown >= this.parsed.header.count) this.select(this.parsed.header.defaultIndex);
+    else { this.wake(); this.changed(); }
+    this.sendNow();
+  };
+
+  // The sign reports changes made elsewhere (the app, say); follow them.
+  SimDevice.prototype.signState = function (st) {
+    if (!this.parsed || !st.packValid) return;
+    if (st.configId !== this.parsed.header.configId) {
+      if (this.synced !== 0) { this.synced = 0; this.changed(); }
+      return;
+    }
+    this.synced = 1;
+    if (st.current < this.parsed.header.count && st.current !== this.shown && !this.sending && !this.sendTimer) {
+      this.shown = st.current;
+      this.display = DS.codec.decodeImage(this.parsed.entries[st.current].image, this.imgW, this.imgH);
+      this.footer = FOOTER.ON_DOOR;
+      this.broadcastState();
+    }
+  };
+
+  SimDevice.prototype.dropSign = function () {
+    if (this.sign && this.ownsSign) this.sign.close();
+    this.sign = null;
+    this.ownsSign = false;
+    if (this.relayLink) { this.reply(this.relayLink, T.EVT_RELAY_CLOSED, 0, new Uint8Array(0)); this.relayLink = null; }
+  };
+
+  // Connect this selector to a simulated sign over its own link.
+  SimDevice.prototype.linkTo = function (signSim) {
+    const self = this;
+    this.dropSign();
+    if (!signSim) { this.broadcastState(); return; }
+    const transport = simLink(signSim, { mtu: 240, latency: 6 });
+    this.sign = new DS.proto.Device(transport, { seqMax: 127 });
+    this.ownsSign = true;
+    this.sign.onState = function (st) { self.signState(st); };
+    // Everything the sign sends is also passed up an open tunnel.
+    const inner = transport.onData;
+    transport.onData = function (bytes) {
+      inner(bytes);
+      const l = self.relayLink;
+      if (!l) return;
+      for (let o = 0; o < bytes.length; o += l.maxPayload) self.reply(l, T.EVT_RELAY, 0, bytes.subarray(o, o + l.maxPayload));
+    };
+    this.broadcastState();
+  };
+
+  /* Drive a sign the app is already connected to (real hardware, say). The
+   * app must pass that sign's state changes to signState(). */
+  SimDevice.prototype.useSign = function (device) {
+    this.dropSign();
+    this.sign = device || null;
+    this.ownsSign = false;
+    this.broadcastState();
+  };
+
+  // Send the shown status to the sign, as the firmware does after the pause.
+  SimDevice.prototype.sendNow = async function () {
+    clearTimeout(this.sendTimer);
+    this.sendTimer = null;
+    if (!this.parsed) return;
+    const index = this.shown;
+    this.footer = FOOTER.SENDING;
+    this.sending = true;
+    if (this.relayLink) {                 // the knob takes priority over a tunnel
+      this.reply(this.relayLink, T.EVT_RELAY_CLOSED, 0, new Uint8Array(0));
+      this.relayLink = null;
+    }
+    this.changed();
+    try {
+      if (!this.sign) throw new Error('no link');
+      const st = await this.sign.getState();
+      if (!st.packValid || st.configId !== this.parsed.header.configId) {
+        this.synced = 0;
+        this.footer = FOOTER.OUT_OF_SYNC;
+      } else {
+        this.synced = 1;
+        await this.sign.client.request(T.SET_STATUS, Uint8Array.of(index), { timeout: 3000 });
+        if (this.shown === index) this.footer = FOOTER.ON_DOOR;
+      }
+    } catch (e) {
+      this.footer = FOOTER.NO_LINK;
+    }
+    this.sending = false;
+    this.broadcastState();
+  };
+
+  DS.sim = { SimDevice: SimDevice, simLink: simLink, FOOTER: FOOTER, NAK: NAK, LOW_BATT_PCT: LOW_BATT_PCT };
+})(globalThis.DS = globalThis.DS || {});
+</script>
+<script>
+/* js/render.js */
+/* Draws each status as the 1-bit image the device will show, and paints the
+ * product previews. Layout is in fractions of the display size, so the same
+ * code serves the 800 x 480 e-paper, the prototype's 240 x 240 round screen
+ * and the 280 x 280 screen planned for the final selector.
+ */
+(function (DS) {
+  'use strict';
+
+  const FAMILY = '"Barlow Condensed"';
+  const FOOTER_POS = { cx: 0.5, cy: 0.775, w: 0.5, h: 0.092 };   // selector footer sprite, fractions of the screen
+  const BADGE_POS = { w: 0.2, h: 0.075, bottom: 0.02 };          // sign low-battery badge
+
+  let fontPromise = null;
+  function ready() {
+    if (!fontPromise) {
+      fontPromise = (document.fonts && document.fonts.load)
+        ? document.fonts.load('700 100px ' + FAMILY, 'AVAILABLE 0123').then(function (f) { return !!(f && f.length); }, function () { return false; })
+        : Promise.resolve(false);
+    }
+    return fontPromise;
+  }
+
+  function font(px) { return '700 ' + px + 'px ' + FAMILY + ', "Arial Narrow", Arial, sans-serif'; }
+
+  function makeCanvas(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    return c;
+  }
+
+  function measure(ctx, text, px) {
+    ctx.font = font(px);
+    const m = ctx.measureText(text);
+    const ink = (m.actualBoundingBoxLeft || 0) + (m.actualBoundingBoxRight === undefined ? m.width : m.actualBoundingBoxRight);
+    return { w: Math.max(m.width, ink), desc: Math.max(0, m.actualBoundingBoxDescent || 0) };
+  }
+
+  let capRatioCache = 0;
+  function capRatio(ctx) {
+    if (!capRatioCache) {
+      ctx.font = font(200);
+      const a = ctx.measureText('H').actualBoundingBoxAscent;
+      capRatioCache = a > 0 ? a / 200 : 0.7;
+    }
+    return capRatioCache;
+  }
+
+  /* Stacks the main lines and an optional caption inside `box`, as large as
+   * fits. Sizes are expressed as cap height (the height of a capital letter),
+   * which is what the mechanical spec quotes. */
+  function layout(ctx, mains, caption, box, rule) {
+    const cr = capRatio(ctx);
+    if (!mains.length && caption) { mains = [caption]; caption = ''; }
+    function build(u) {
+      const items = [];
+      let y = 0, widest = 0;
+      mains.forEach(function (text, i) {
+        const px = u / cr;
+        if (i > 0) y += rule.lineGap * u;
+        y += u;
+        items.push({ text: text, px: px, base: y });
+        widest = Math.max(widest, measure(ctx, text, px).w);
+      });
+      if (caption) {
+        let cu = Math.min(rule.captionMax, Math.max(rule.captionMin, rule.captionRatio * u));
+        let px = cu / cr;
+        const w = measure(ctx, caption, px).w;
+        if (w > box.w) { px *= box.w / w; cu = px * cr; }
+        y += Math.max(rule.captionGap * u, cu * 0.9) + cu;
+        items.push({ text: caption, px: px, base: y });
+      }
+      return { items: items, h: y, w: widest };
+    }
+    if (!mains.length) return { items: [], h: 0, w: 0, cap: 0 };
+    let lo = 2, hi = rule.capMax[Math.min(mains.length, rule.capMax.length) - 1];
+    let best = build(lo);
+    for (let i = 0; i < 16; i++) {
+      const mid = (lo + hi) / 2;
+      const b = build(mid);
+      if (b.w <= box.w && b.h <= box.h) { best = b; lo = mid; } else { hi = mid; }
+    }
+    let cap = lo;
+    if (rule.scale < 1) { cap = lo * rule.scale; best = build(cap); }
+    best.cap = cap;
+    return best;
+  }
+
+  function drawBlock(ctx, block, box) {
+    ctx.fillStyle = '#000';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    const top = box.y + (box.h - block.h) / 2;
+    for (const it of block.items) {
+      ctx.font = font(it.px);
+      ctx.fillText(it.text, box.x + box.w / 2, top + it.base);
+    }
+  }
+
+  // Thresholds a canvas to a 1-bit image: 1 = ink.
+  function toBits(ctx, w, h) {
+    const d = ctx.getImageData(0, 0, w, h).data;
+    const img = DS.codec.newImage(w, h);
+    const st = DS.codec.stride(w);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114 < 128) img.data[y * st + (x >> 3)] |= 0x80 >> (x & 7);
+      }
+    }
+    return img;
+  }
+
+  function blank(w, h) {
+    const c = makeCanvas(w, h);
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, w, h);
+    return ctx;
+  }
+
+  const cache = new Map();
+  function cached(key, make) {
+    if (cache.has(key)) return cache.get(key);
+    if (cache.size > 300) cache.clear();
+    const v = make();
+    cache.set(key, v);
+    return v;
+  }
+
+  // The sign's screen for one status. Also reports the cap height used.
+  function signImage(status, w, h) {
+    const lines = DS.model.signLines(status);
+    const caption = DS.model.signCaption(status);
+    const key = 'S' + w + 'x' + h + JSON.stringify([lines, caption, status.scale]);
+    return cached(key, function () {
+      const ctx = blank(w, h);
+      const box = { x: 0.07 * w, y: 0.09 * h, w: 0.86 * w, h: 0.82 * h };
+      const block = layout(ctx, lines, caption, box, {
+        capMax: [0.34 * h, 0.306 * h, 0.2 * h], lineGap: 0.3,
+        captionRatio: 0.28, captionMin: 0.05 * h, captionMax: 0.085 * h, captionGap: 0.36,
+        scale: status.scale / 100,
+      });
+      drawBlock(ctx, block, box);
+      const img = toBits(ctx, w, h);
+      img.cap = block.cap;
+      return img;
+    });
+  }
+
+  // The selector's round screen for one status: text plus the position dots.
+  function selectorImage(status, index, count, w, h) {
+    const lines = DS.model.selectorLines(status);
+    const key = 'R' + w + 'x' + h + JSON.stringify([lines, index, count]);
+    return cached(key, function () {
+      const ctx = blank(w, h);
+      const box = { x: 0.14 * w, y: 0.27 * h, w: 0.72 * w, h: 0.4 * h };
+      const block = layout(ctx, lines, '', box, {
+        capMax: [0.2 * h, 0.155 * h, 0.1 * h], lineGap: 0.32,
+        captionRatio: 0, captionMin: 0, captionMax: 0, captionGap: 0, scale: 1,
+      });
+      drawBlock(ctx, block, box);
+      // position dots along the top arc, the current one larger
+      const spread = Math.min(120, (count - 1) * 11) * Math.PI / 180;
+      for (let i = 0; i < count; i++) {
+        const a = -Math.PI / 2 + (count > 1 ? (i / (count - 1) - 0.5) * spread : 0);
+        const r = i === index ? 0.027 * w : 0.013 * w;
+        ctx.beginPath();
+        ctx.arc(w / 2 + Math.cos(a) * 0.425 * w, h / 2 + Math.sin(a) * 0.425 * h, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return toBits(ctx, w, h);
+    });
+  }
+
+  // Small footer images the selector draws under the text.
+  function selectorSprite(id, w, h) {
+    const sw = Math.round(FOOTER_POS.w * w), sh = Math.round(FOOTER_POS.h * h);
+    return cached('F' + id + ':' + sw + 'x' + sh, function () {
+      const ctx = blank(sw, sh);
+      const text = { 1: 'ON THE DOOR', 2: 'SENDING', 3: 'NO LINK', 4: 'OUT OF SYNC' }[id] || '';
+      const cap = sh * 0.56;
+      const px = cap / capRatio(ctx);
+      ctx.font = font(px);
+      const tw = ctx.measureText(text).width;
+      const mark = id === 1 ? cap * 1.25 : 0;
+      const x0 = (sw - tw - mark) / 2;
+      const base = (sh + cap) / 2;
+      ctx.fillStyle = '#000';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(text, x0, base);
+      if (id === 1) {                         // tick
+        const x = x0 + tw + cap * 0.3;
+        ctx.lineWidth = Math.max(2, cap * 0.2);
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x, base - cap * 0.42);
+        ctx.lineTo(x + cap * 0.3, base - cap * 0.08);
+        ctx.lineTo(x + cap * 0.85, base - cap * 0.92);
+        ctx.stroke();
+      }
+      return { id: id, w: sw, h: sh, img: toBits(ctx, sw, sh) };
+    });
+  }
+
+  // Badge the sign draws at the bottom of its screen when its battery is low.
+  function signSprite(id, w, h) {
+    const sw = Math.round(BADGE_POS.w * w), sh = Math.round(BADGE_POS.h * h);
+    return cached('B' + id + ':' + sw + 'x' + sh, function () {
+      const ctx = blank(sw, sh);
+      const cap = sh * 0.5;
+      ctx.font = font(cap / capRatio(ctx));
+      ctx.fillStyle = '#000';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText('LOW BATTERY', sw / 2, (sh + cap) / 2);
+      return { id: id, w: sw, h: sh, img: toBits(ctx, sw, sh) };
+    });
+  }
+
+  // Returns a copy of `img` with `sprite` drawn centred at (cx, cy).
+  function overlay(img, sprite, cx, cy) {
+    const out = { w: img.w, h: img.h, data: img.data.slice() };
+    const x0 = Math.round(cx - sprite.w / 2), y0 = Math.round(cy - sprite.h / 2);
+    for (let y = 0; y < sprite.h; y++) {
+      for (let x = 0; x < sprite.w; x++) {
+        const X = x0 + x, Y = y0 + y;
+        if (X < 0 || Y < 0 || X >= out.w || Y >= out.h) continue;
+        DS.codec.setPixel(out, X, Y, DS.codec.getPixel(sprite, x, y));
+      }
+    }
+    return out;
+  }
+
+  // Paints a 1-bit image into a canvas using two colours.
+  function paintBits(img, ink, paper) {
+    const c = makeCanvas(img.w, img.h);
+    const ctx = c.getContext('2d');
+    const id = ctx.createImageData(img.w, img.h);
+    const st = DS.codec.stride(img.w);
+    for (let y = 0; y < img.h; y++) {
+      for (let x = 0; x < img.w; x++) {
+        const on = (img.data[y * st + (x >> 3)] >> (7 - (x & 7))) & 1;
+        const col = on ? ink : paper;
+        const i = (y * img.w + x) * 4;
+        id.data[i] = col[0]; id.data[i + 1] = col[1]; id.data[i + 2] = col[2]; id.data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(id, 0, 0);
+    return c;
+  }
+
+  // How bright the light looks: a perceptual blend of status level and master.
+  function lightStrength(light) {
+    if (!light) return 0;
+    if (typeof light.strength === 'number') return light.strength;   // already blended by the caller
+    if (!light.on) return 0;
+    return Math.sqrt((light.level / 255) * (light.master / 255));
+  }
+  function lightCss(light, alpha) {
+    const t = lightStrength(light);
+    const f = 0.42 + 0.58 * t;
+    return 'rgba(' + Math.round(light.r * f) + ',' + Math.round(light.g * f) + ',' + Math.round(light.b * f) + ',' + (alpha === undefined ? 1 : alpha) + ')';
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function fitCanvas(canvas, wMm, hMm) {
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const cssW = canvas.clientWidth || 300;
+    const cssH = cssW * hMm / wMm;
+    const W = Math.round(cssW * dpr), H = Math.round(cssH * dpr);
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    canvas.style.height = cssH + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(W / wMm, 0, 0, W / wMm, 0, 0);
+    ctx.clearRect(0, 0, wMm, hMm);
+    return ctx;
+  }
+
+  const PAPER = [198, 198, 192], INK = [46, 46, 49];          // e-paper as seen in room light
+  const LCD_PAPER = [203, 206, 200], LCD_INK = [38, 40, 43];  // reflective memory LCD
+
+  /* The sign, front view, to the dimensions in mechanical/SPEC.md (mm).
+   * opts: { img, light, flash: null | 'dark' | 'light' } */
+  function drawSign(canvas, opts) {
+    const M = 16;                                   // margin for shadow and glow
+    const ctx = fitCanvas(canvas, 209 + 2 * M, 144 + 2 * M);
+    const t = lightStrength(opts.light);
+    ctx.save();
+    ctx.translate(M, M);
+    if (t > 0) {                                    // glow on the wall
+      ctx.save();
+      ctx.shadowColor = lightCss(opts.light, 0.3 + 0.5 * t);
+      ctx.shadowBlur = (6 + 10 * t) * canvas.width / (209 + 2 * M);
+      roundRect(ctx, 2, 2, 205, 140, 12);
+      ctx.fillStyle = lightCss(opts.light, 0.5);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.save();                                     // housing with its shadow
+    ctx.shadowColor = 'rgba(0,0,0,0.38)';
+    ctx.shadowBlur = 5 * canvas.width / (209 + 2 * M);
+    ctx.shadowOffsetY = 2.2 * canvas.width / (209 + 2 * M);
+    roundRect(ctx, 0, 0, 209, 144, 13);
+    ctx.fillStyle = '#131416';
+    ctx.fill();
+    ctx.restore();
+    // light frame: 6.5 wide, 3.5 in from the edge
+    ctx.beginPath();
+    roundRect(ctx, 3.5, 3.5, 202, 137, 9.5);
+    ctx.fillStyle = t > 0 ? lightCss(opts.light) : '#d6d3cb';
+    ctx.fill();
+    if (t > 0) {                                    // slightly brighter core, like light in frosted acrylic
+      ctx.save();
+      roundRect(ctx, 5.2, 5.2, 198.6, 133.6, 7.8);
+      ctx.strokeStyle = 'rgba(255,255,255,' + (0.1 + 0.16 * t) + ')';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+    }
+    roundRect(ctx, 10, 10, 189, 124, 3);            // inner wall
+    ctx.fillStyle = '#131416';
+    ctx.fill();
+    roundRect(ctx, 11.7, 11.7, 185.6, 120.6, 1.5);  // window with its black band
+    ctx.fillStyle = '#060607';
+    ctx.fill();
+    const dx = (209 - 163.2) / 2, dy = (144 - 97.92) / 2;
+    if (opts.flash === 'dark') { ctx.fillStyle = 'rgb(' + INK.join(',') + ')'; ctx.fillRect(dx, dy, 163.2, 97.92); }
+    else if (opts.flash === 'light' || !opts.img) { ctx.fillStyle = 'rgb(' + PAPER.join(',') + ')'; ctx.fillRect(dx, dy, 163.2, 97.92); }
+    else { ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(paintBits(opts.img, INK, PAPER), dx, dy, 163.2, 97.92); }
+    const g = ctx.createLinearGradient(11.7, 11.7, 120, 132);   // soft reflection on the window
+    g.addColorStop(0, 'rgba(255,255,255,0.07)');
+    g.addColorStop(0.5, 'rgba(255,255,255,0)');
+    roundRect(ctx, 11.7, 11.7, 185.6, 120.6, 1.5);
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /* The selector, top view (mm). opts: { img, light, asleep } */
+  function drawSelector(canvas, opts) {
+    const M = 10;
+    const S = 80 + 2 * M;
+    const ctx = fitCanvas(canvas, S, S);
+    const k = canvas.width / S;
+    const t = lightStrength(opts.light);
+    const c = S / 2;
+    function disc(r, fill) { ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); }
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 5 * k;
+    ctx.shadowOffsetY = 2 * k;
+    disc(40, '#3d3f43');
+    ctx.restore();
+    let g = ctx.createLinearGradient(0, M, 0, S - M);            // knurled ring edge
+    g.addColorStop(0, '#7a7d83'); g.addColorStop(1, '#3b3d41');
+    disc(40, g);
+    g = ctx.createLinearGradient(0, M, 0, S - M);                // flat top face
+    g.addColorStop(0, '#63666b'); g.addColorStop(1, '#4b4d52');
+    disc(39, g);
+    disc(26.75, '#1b1c1e');                                      // hairline gap
+    g = ctx.createLinearGradient(c - 26, c - 26, c + 20, c + 26);   // gloss lens
+    g.addColorStop(0, '#16171a'); g.addColorStop(0.45, '#08090a'); g.addColorStop(1, '#0d0e10');
+    disc(26.4, g);
+    ctx.beginPath();                                             // light ring, 2.1 wide
+    ctx.arc(c, c, 24.35, 0, Math.PI * 2);
+    ctx.lineWidth = 2.1;
+    if (t > 0) {
+      ctx.save();
+      ctx.shadowColor = lightCss(opts.light, 0.9);
+      ctx.shadowBlur = (1.5 + 3 * t) * k;
+      ctx.strokeStyle = lightCss(opts.light);
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      ctx.strokeStyle = '#232427';
+      ctx.stroke();
+    }
+    const r = 17.64;                                             // display, 35.28 across
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(c, c, r, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = 'rgb(' + LCD_PAPER.join(',') + ')';
+    ctx.fillRect(c - r, c - r, 2 * r, 2 * r);
+    if (opts.img) {
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(paintBits(opts.img, LCD_INK, LCD_PAPER), c - r, c - r, 2 * r, 2 * r);
+    }
+    if (opts.asleep) { ctx.fillStyle = 'rgba(14,15,17,0.74)'; ctx.fillRect(c - r, c - r, 2 * r, 2 * r); }   // backlight off
+    ctx.restore();
+    g = ctx.createLinearGradient(c - 26, c - 26, c + 5, c + 10);    // highlight on the lens
+    g.addColorStop(0, 'rgba(255,255,255,0.10)'); g.addColorStop(0.6, 'rgba(255,255,255,0)');
+    disc(26.4, g);
+  }
+
+  DS.render = {
+    ready: ready, signImage: signImage, selectorImage: selectorImage,
+    selectorSprite: selectorSprite, signSprite: signSprite, overlay: overlay,
+    paintBits: paintBits, drawSign: drawSign, drawSelector: drawSelector,
+    lightCss: lightCss, lightStrength: lightStrength,
+    FOOTER_POS: FOOTER_POS, BADGE_POS: BADGE_POS, clearCache: function () { cache.clear(); capRatioCache = 0; },
+  };
+})(globalThis.DS = globalThis.DS || {});
+</script>
+<script>
+/* js/transports.js */
+/* Links to real hardware: Bluetooth LE (the Nordic UART service) and USB
+ * serial. Each returns a transport for DS.proto.Device:
+ *   write(bytes) -> Promise, close() -> Promise, onData(bytes), onClose().
+ * Both browser APIs need a secure page (https or localhost) and a user click.
+ */
+(function (DS) {
+  'use strict';
+
+  const NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+  const NUS_RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';   // app -> device (write)
+  const NUS_TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';   // device -> app (notify)
+
+  function support() {
+    const nav = typeof navigator === 'undefined' ? {} : navigator;
+    return {
+      secure: typeof window !== 'undefined' && window.isSecureContext === true,
+      bluetooth: !!(nav.bluetooth && nav.bluetooth.requestDevice),
+      serial: !!(nav.serial && nav.serial.requestPort),
+    };
+  }
+
+  async function openBluetooth(dev) {
+    const t = {
+      label: 'Bluetooth', name: dev.name || '', onData: null, onClose: null,
+      chunk: 20,                                  // safe before the link size is known
+    };
+    let closed = false;
+    function gone() {
+      if (closed) return;
+      closed = true;
+      dev.removeEventListener('gattserverdisconnected', gone);
+      if (t.onClose) t.onClose();
+    }
+    const server = await dev.gatt.connect();
+    let rx, tx;
+    try {
+      const svc = await server.getPrimaryService(NUS);
+      rx = await svc.getCharacteristic(NUS_RX);
+      tx = await svc.getCharacteristic(NUS_TX);
+      tx.addEventListener('characteristicvaluechanged', function (ev) {
+        const v = ev.target.value;
+        if (t.onData) t.onData(new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength)));
+      });
+      await tx.startNotifications();
+    } catch (e) {
+      try { dev.gatt.disconnect(); } catch (e2) { /* already gone */ }
+      throw e;
+    }
+    dev.addEventListener('gattserverdisconnected', gone);
+    const fast = !!(rx.properties && rx.properties.writeWithoutResponse && rx.writeValueWithoutResponse);
+    let chain = Promise.resolve();
+    // The device reports the largest write its link accepts; use it once known.
+    t.setChunk = function (n) { t.chunk = Math.max(20, Math.min(244, n | 0)); };
+    t.write = function (bytes) {
+      const p = chain.then(async function () {
+        if (closed) throw new Error('Not connected');
+        for (let o = 0; o < bytes.length; o += t.chunk) {
+          const piece = bytes.slice(o, o + t.chunk);
+          if (fast) await rx.writeValueWithoutResponse(piece);
+          else await rx.writeValue(piece);
+        }
+      });
+      chain = p.catch(function () {});
+      return p;
+    };
+    t.close = function () {
+      if (!closed) { try { dev.gatt.disconnect(); } catch (e) { /* already gone */ } gone(); }
+      return Promise.resolve();
+    };
+    return t;
+  }
+
+  // Shows the browser's device chooser, limited to signs and selectors.
+  async function connectBluetooth() {
+    const dev = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: 'DoorSign' }, { namePrefix: 'DoorSel' }, { services: [NUS] }],
+      optionalServices: [NUS],
+    });
+    return openBluetooth(dev);
+  }
+
+  async function openSerial(port) {
+    await port.open({ baudRate: 115200, bufferSize: 8192 });
+    try { await port.setSignals({ dataTerminalReady: true, requestToSend: false }); } catch (e) { /* not all adapters */ }
+    const t = { label: 'USB', name: '', onData: null, onClose: null, setChunk: function () {} };
+    let closed = false;
+    let reader = null;
+    const writer = port.writable.getWriter();
+    async function finish() {
+      if (closed) return;
+      closed = true;
+      try { if (reader) await reader.cancel(); } catch (e) { /* ignore */ }
+      try { writer.releaseLock(); } catch (e) { /* ignore */ }
+      try { await port.close(); } catch (e) { /* ignore */ }
+      if (t.onClose) t.onClose();
+    }
+    (async function pump() {
+      try {
+        while (!closed && port.readable) {
+          reader = port.readable.getReader();
+          try {
+            for (;;) {
+              const r = await reader.read();
+              if (r.done) break;
+              if (r.value && r.value.length && t.onData) t.onData(r.value);
+            }
+          } finally {
+            try { reader.releaseLock(); } catch (e) { /* ignore */ }
+            reader = null;
+          }
+          if (closed) break;
+        }
+      } catch (e) { /* unplugged */ }
+      finish();
+    })();
+    let chain = Promise.resolve();
+    t.write = function (bytes) {
+      const p = chain.then(function () {
+        if (closed) throw new Error('Not connected');
+        return writer.write(bytes);
+      });
+      chain = p.catch(function () {});
+      return p;
+    };
+    t.close = finish;
+    return t;
+  }
+
+  async function connectSerial() {
+    const port = await navigator.serial.requestPort({});
+    return openSerial(port);
+  }
+
+  DS.transports = {
+    support: support, connectBluetooth: connectBluetooth, connectSerial: connectSerial,
+    openBluetooth: openBluetooth, openSerial: openSerial, NUS: NUS, NUS_RX: NUS_RX, NUS_TX: NUS_TX,
+  };
+})(globalThis.DS = globalThis.DS || {});
+</script>
+<script>
+/* js/app.js */
+/* The page itself: status editor, live previews, device connections and the
+ * "send" flow. With no hardware connected it drives the built-in simulator. */
+(function (DS) {
+  'use strict';
+
+  const M = DS.model, R = DS.render, P = DS.pack, C = DS.codec, PR = DS.proto, SIM = DS.sim, TR = DS.transports;
+  const VERSION = '0.1';
+  const STORE_KEY = 'doorsign.config.v1';
+  const MM_PER_PX = 163.2 / 800;                 // pixel pitch of the 7.5 in panel
+  const OFF = { on: false, r: 0, g: 0, b: 0, level: 0, master: 0 };
+  const KINDS = ['sign', 'selector'];
+  const TITLE = { sign: 'Sign', selector: 'Selector' };
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  // ───────── storage (may be unavailable in embedded viewers) ─────────
+  let storeWorks = true;
+  function storeLoad() {
+    try { const t = window.localStorage.getItem(STORE_KEY); return t ? JSON.parse(t) : null; }
+    catch (e) { storeWorks = false; return null; }
+  }
+  let saveTimer = null;
+  function saveSoon() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      try { window.localStorage.setItem(STORE_KEY, JSON.stringify(cfg)); storeWorks = true; }
+      catch (e) { storeWorks = false; }
+      $('storeNote').textContent = storeWorks
+        ? 'Your list is kept in this browser automatically. Save a file as well if you want a backup.'
+        : 'This viewer cannot store data, so the list is lost when the page closes. Save it to a file.';
+    }, 250);
+  }
+
+  // ───────── state ─────────
+  let cfg = M.normalize(storeLoad() || M.defaultConfig());
+  let cfgId = M.configId(cfg);
+  let selectedId = cfg.statuses[0].id;
+  let tab = 'edit';
+  let busy = false;                    // an upload or read-back is running
+  let fontOk = true;
+  const undo = [];
+  const slots = { sign: null, selector: null };
+  const sims = { sign: new SIM.SimDevice(P.KIND_SIGN), selector: new SIM.SimDevice(P.KIND_SELECTOR) };
+  const dirty = { list: true, editor: true, devices: true, log: false };
+  const logLines = [];
+
+  function indexOfId(id) { return cfg.statuses.findIndex(function (s) { return s.id === id; }); }
+  function selectedIndex() { const i = indexOfId(selectedId); return i < 0 ? 0 : i; }
+  function selected() { return cfg.statuses[selectedIndex()]; }
+
+  // ───────── toast ─────────
+  let toastTimer = null;
+  function toast(msg, opts) {
+    opts = opts || {};
+    const t = $('toast');
+    t.textContent = '';
+    t.className = 'toast' + (opts.bad ? ' bad' : '');
+    t.appendChild(el('span', '', msg));
+    if (opts.action) {
+      const b = el('button', '', opts.action);
+      b.type = 'button';
+      b.addEventListener('click', function () { t.hidden = true; opts.fn(); });
+      t.appendChild(b);
+    }
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, opts.ms || (opts.action ? 7000 : 3200));
+  }
+
+  // ───────── change handling ─────────
+  function commit() {
+    cfgId = M.configId(cfg);
+    saveSoon();
+    dirty.list = true;
+    dirty.devices = true;
+    invalidate();
+  }
+
+  function pushUndo() {
+    undo.push(JSON.stringify({ cfg: cfg, sel: selectedId }));
+    if (undo.length > 20) undo.shift();
+  }
+  function undoLast() {
+    const u = undo.pop();
+    if (!u) return;
+    const o = JSON.parse(u);
+    cfg = M.normalize(o.cfg);
+    selectedId = indexOfId(o.sel) >= 0 ? o.sel : cfg.statuses[0].id;
+    dirty.editor = true;
+    fillSettings();
+    commit();
+  }
+  function replaceConfig(next, message) {
+    pushUndo();
+    cfg = M.normalize(next);
+    selectedId = cfg.statuses[0].id;
+    dirty.editor = true;
+    fillSettings();
+    commit();
+    toast(message, { action: 'Undo', fn: undoLast });
+  }
+
+  // Keeps "status shown after power-up" pointing at the same status while the list is reordered.
+  function keepingDefault(fn) {
+    const defId = cfg.statuses[cfg.defaultIndex] ? cfg.statuses[cfg.defaultIndex].id : null;
+    fn();
+    const i = indexOfId(defId);
+    cfg.defaultIndex = i >= 0 ? i : 0;
+  }
+
+  // ───────── status list ─────────
+  function renderList() {
+    const ol = $('statusList');
+    ol.textContent = '';
+    const n = cfg.statuses.length;
+    cfg.statuses.forEach(function (s, i) {
+      const li = el('li', 'row' + (s.id === selectedId ? ' sel' : ''));
+      const pick = el('button', 'pick');
+      pick.type = 'button';
+      pick.setAttribute('aria-current', s.id === selectedId ? 'true' : 'false');
+      pick.appendChild(el('span', 'num', String(i + 1)));
+      const dot = el('span', 'dot' + (s.lightOn && s.level > 0 ? '' : ' off'));
+      dot.style.setProperty('--c', s.color);
+      pick.appendChild(dot);
+      const txt = el('span', 'txt');
+      txt.appendChild(el('b', '', M.labelFor(s)));
+      const sub = [];
+      if (M.signCaption(s)) sub.push(M.signCaption(s));
+      if (!(s.lightOn && s.level > 0)) sub.push('light off');
+      if (i === cfg.defaultIndex) sub.push('shown after power-up');
+      if (sub.length) txt.appendChild(el('small', '', sub.join(' · ')));
+      pick.appendChild(txt);
+      pick.addEventListener('click', function () {
+        select(s.id);
+        // On a phone the editor is below the list: bring the preview into view.
+        if (window.matchMedia && window.matchMedia('(max-width: 860px)').matches) {
+          requestAnimationFrame(function () { $('previewStage').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+        }
+      });
+      li.appendChild(pick);
+      const ord = el('span', 'ord');
+      const up = el('button', '', '▲'), down = el('button', '', '▼');
+      up.type = down.type = 'button';
+      up.setAttribute('aria-label', 'Move ' + M.labelFor(s) + ' up');
+      down.setAttribute('aria-label', 'Move ' + M.labelFor(s) + ' down');
+      up.disabled = i === 0;
+      down.disabled = i === n - 1;
+      up.addEventListener('click', function () { move(i, -1); });
+      down.addEventListener('click', function () { move(i, 1); });
+      ord.appendChild(up); ord.appendChild(down);
+      li.appendChild(ord);
+      ol.appendChild(li);
+    });
+    $('countLabel').textContent = n + ' of ' + M.LIMITS.maxStatuses;
+    $('addBtn').disabled = n >= M.LIMITS.maxStatuses;
+    $('delBtn').disabled = n <= 1;
+    $('dupBtn').disabled = n >= M.LIMITS.maxStatuses;
+    // power-up choice in Settings follows the list
+    const sel = $('sDefault');
+    sel.textContent = '';
+    cfg.statuses.forEach(function (s, i) {
+      const o = el('option', '', (i + 1) + '. ' + M.labelFor(s));
+      o.value = String(i);
+      sel.appendChild(o);
+    });
+    sel.value = String(cfg.defaultIndex);
+  }
+
+  function select(id) {
+    if (indexOfId(id) < 0) return;
+    selectedId = id;
+    dirty.list = true;
+    dirty.editor = true;
+    invalidate();
+  }
+
+  function move(i, by) {
+    const j = i + by;
+    if (j < 0 || j >= cfg.statuses.length) return;
+    keepingDefault(function () {
+      const t = cfg.statuses[i];
+      cfg.statuses[i] = cfg.statuses[j];
+      cfg.statuses[j] = t;
+    });
+    commit();
+  }
+
+  function addStatus(copyOf) {
+    if (cfg.statuses.length >= M.LIMITS.maxStatuses) return;
+    const s = copyOf ? Object.assign(clone(copyOf), { id: M.newId() }) : M.newStatus();
+    const at = copyOf ? indexOfId(copyOf.id) + 1 : cfg.statuses.length;
+    keepingDefault(function () { cfg.statuses.splice(at, 0, s); });
+    selectedId = s.id;
+    dirty.editor = true;
+    commit();
+    if (!copyOf) { $('fLine0').focus(); $('fLine0').select(); }
+  }
+
+  function deleteSelected() {
+    if (cfg.statuses.length <= 1) return;
+    const i = selectedIndex();
+    const name = M.labelFor(cfg.statuses[i]);
+    pushUndo();
+    keepingDefault(function () { cfg.statuses.splice(i, 1); });
+    selectedId = cfg.statuses[Math.min(i, cfg.statuses.length - 1)].id;
+    dirty.editor = true;
+    commit();
+    toast('Deleted “' + name + '”', { action: 'Undo', fn: undoLast });
+  }
+
+  // ───────── editor ─────────
+  function buildSwatches() {
+    const box = $('swatches');
+    M.PRESETS.forEach(function (p) {
+      const b = el('button', 'sw');
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-label', p.name);
+      b.title = p.name;
+      b.dataset.hex = p.hex;
+      b.style.setProperty('--c', p.hex);
+      b.addEventListener('click', function () { selected().color = p.hex; dirty.editor = true; commit(); });
+      box.appendChild(b);
+    });
+    const custom = el('label', 'sw custom');
+    custom.id = 'swCustom';
+    custom.title = 'Any colour';
+    custom.setAttribute('aria-label', 'Any colour');
+    const inp = el('input');
+    inp.type = 'color';
+    inp.id = 'fColor';
+    inp.addEventListener('input', function () { selected().color = inp.value.toUpperCase(); dirty.editor = true; commit(); });
+    custom.appendChild(inp);
+    box.appendChild(custom);
+    const name = el('span', 'swname');
+    name.id = 'swName';
+    box.appendChild(name);
+  }
+
+  function fillEditor() {
+    const s = selected();
+    const active = document.activeElement;
+    function set(id, v) { const e = $(id); if (e !== active && e.value !== v) e.value = v; }
+    set('fLine0', s.lines[0]); set('fLine1', s.lines[1]); set('fLine2', s.lines[2]);
+    set('fCaption', s.caption);
+    set('fSelText', s.selectorText);
+    set('fLabel', s.label);
+    $('fSelText').placeholder = M.selectorLines(Object.assign({}, s, { selectorText: '' })).join('\n');
+    $('fLabel').placeholder = M.labelFor(Object.assign({}, s, { label: '' }));
+    $('fScale').value = String(s.scale);
+    $('oScale').textContent = s.scale >= 100 ? 'as large as fits' : s.scale + '% of the largest';
+    $('fUpper').checked = s.uppercase;
+    $('fLightOn').checked = s.lightOn;
+    $('fLevel').value = String(Math.max(10, s.level));
+    $('fLevel').disabled = !s.lightOn;
+    $('oLevel').textContent = s.lightOn ? s.level + '%' : 'off';
+    let preset = null;
+    document.querySelectorAll('#swatches .sw[data-hex]').forEach(function (b) {
+      const on = b.dataset.hex === s.color;
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      if (on) preset = b.title;
+    });
+    const custom = $('swCustom');
+    custom.classList.toggle('picked', !preset);
+    custom.setAttribute('aria-checked', preset ? 'false' : 'true');
+    custom.style.setProperty('--c', s.color);
+    if ($('fColor') !== active) $('fColor').value = s.color.toLowerCase();
+    $('swName').textContent = preset || s.color;
+    $('editTitle').textContent = 'Status ' + (selectedIndex() + 1) + ' of ' + cfg.statuses.length;
+  }
+
+  function bindEditor() {
+    function text(id, apply) {
+      $(id).addEventListener('input', function () { apply(selected(), $(id).value); commit(); });
+    }
+    text('fLine0', function (s, v) { s.lines[0] = v; });
+    text('fLine1', function (s, v) { s.lines[1] = v; });
+    text('fLine2', function (s, v) { s.lines[2] = v; });
+    text('fCaption', function (s, v) { s.caption = v; });
+    text('fLabel', function (s, v) { s.label = v; });
+    $('fSelText').addEventListener('input', function () {
+      const lines = $('fSelText').value.split('\n').slice(0, 2).map(function (l) { return l.slice(0, 16); });
+      selected().selectorText = lines.join('\n');
+      commit();
+    });
+    $('fScale').addEventListener('input', function () { selected().scale = Number($('fScale').value); dirty.editor = true; commit(); });
+    $('fUpper').addEventListener('change', function () { selected().uppercase = $('fUpper').checked; dirty.editor = true; commit(); });
+    $('fLightOn').addEventListener('change', function () {
+      const s = selected();
+      s.lightOn = $('fLightOn').checked;
+      if (s.lightOn && s.level < 10) s.level = 100;
+      dirty.editor = true; commit();
+    });
+    $('fLevel').addEventListener('input', function () { selected().level = Number($('fLevel').value); dirty.editor = true; commit(); });
+    $('addBtn').addEventListener('click', function () { addStatus(null); });
+    $('dupBtn').addEventListener('click', function () { addStatus(selected()); });
+    $('delBtn').addEventListener('click', deleteSelected);
+    $('showNowBtn').addEventListener('click', showNow);
+  }
+
+  function lightFor(c, s, on) {
+    const rgb = M.hexToRgb(s.color);
+    return {
+      on: on !== false && s.lightOn && s.level > 0, r: rgb[0], g: rgb[1], b: rgb[2],
+      level: Math.round(s.level * 2.55), master: Math.round(c.brightness * 2.55),
+    };
+  }
+
+  function withFooter(img, id, w, h) {
+    if (!id) return img;
+    const sp = R.selectorSprite(id, w, h);
+    return R.overlay(img, sp.img, w / 2, R.FOOTER_POS.cy * h);
+  }
+
+  function drawPreview() {
+    const s = selected(), i = selectedIndex();
+    const light = lightFor(cfg, s);
+    const img = R.signImage(s, 800, 480);
+    R.drawSign($('pvSign'), { img: img, light: light });
+    const selImg = withFooter(R.selectorImage(s, i, cfg.statuses.length, 240, 240), SIM.FOOTER.ON_DOOR, 240, 240);
+    R.drawSelector($('pvSel'), { img: selImg, light: light });
+    const out = $('readout');
+    out.textContent = '';
+    if (!img.cap) {
+      out.appendChild(el('span', 'attn', 'This status has no words, so the sign will be blank apart from the light.'));
+      return;
+    }
+    const mm = img.cap * MM_PER_PX;
+    const metres = mm / 25.4 * 3.048;            // 1 inch of letter height per 10 feet
+    out.appendChild(el('span', '', 'Largest letters are about '));
+    out.appendChild(el('b', '', Math.round(mm) + ' mm'));
+    out.appendChild(el('span', '', ' tall, comfortable to read from about '));
+    out.appendChild(el('b', '', (Math.round(metres * 2) / 2) + ' m (' + Math.round(metres * 3.281) + ' ft)'));
+    out.appendChild(el('span', '', mm < 14 ? '. That is small for a shop floor: try fewer or shorter words.' : '.'));
+  }
+
+  // ───────── packs ─────────
+  function buildPack(kind, c, w, h, id) {
+    const n = c.statuses.length;
+    const images = c.statuses.map(function (s, i) {
+      return C.encodeImage(kind === 'sign' ? R.signImage(s, w, h) : R.selectorImage(s, i, n, w, h));
+    });
+    let sprites;
+    if (kind === 'sign') {
+      const b = R.signSprite(P.SPRITE_LOW_BATT, w, h);
+      sprites = [{ id: b.id, w: b.w, h: b.h, y: h - b.h - Math.round(R.BADGE_POS.bottom * h), data: C.encodeImage(b.img) }];
+    } else {
+      sprites = [P.SPRITE_ON_DOOR, P.SPRITE_SENDING, P.SPRITE_NO_LINK, P.SPRITE_OUT_OF_SYNC].map(function (sid) {
+        const f = R.selectorSprite(sid, w, h);
+        return { id: sid, w: f.w, h: f.h, y: Math.round(R.FOOTER_POS.cy * h - f.h / 2), data: C.encodeImage(f.img) };
+      });
+    }
+    return P.build({
+      kind: kind === 'sign' ? P.KIND_SIGN : P.KIND_SELECTOR, cfg: c, configId: id,
+      imgW: w, imgH: h, images: images, sprites: sprites,
+    });
+  }
+
+  // ───────── device slots ─────────
+  const TYPE_NAME = {};
+  Object.keys(PR.T).forEach(function (k) { TYPE_NAME[PR.T[k]] = k; });
+
+  function addLog(line) {
+    const d = new Date();
+    function p2(n) { return (n < 10 ? '0' : '') + n; }
+    logLines.push(p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()) + '  ' + line);
+    if (logLines.length > 500) logLines.splice(0, logLines.length - 500);
+    dirty.log = true;
+    invalidate();
+  }
+  function hookLog(dev, tag) {
+    dev.client.onLog = function (dir, f) {
+      let extra = '';
+      if (f.type === PR.T.NAK) extra = '  (' + (PR.NAK_TEXT[f.payload[1]] || 'error ' + f.payload[1]) + ')';
+      addLog(tag + (dir === 'tx' ? '  ->  ' : '  <-  ') + (TYPE_NAME[f.type] || '0x' + f.type.toString(16)) +
+        '  #' + f.seq + '  ' + f.payload.length + ' B' + extra);
+    };
+  }
+
+  function syncOf(slot) {
+    const st = slot && slot.dev.state;
+    if (!st) return 'unknown';
+    if (!st.packValid) return 'empty';
+    return st.configId === cfgId ? 'ok' : 'diff';
+  }
+  function isReal(slot) { return !!slot && slot.mode !== 'sim'; }
+
+  function setSlot(kind, slot) {
+    const old = slots[kind];
+    if (old && old !== slot) { old.replaced = true; old.dev.close().catch(function () {}); }
+    slots[kind] = slot;
+    slot.dev.onState = function () { onDeviceState(slot); };
+    slot.dev.onClose = function () { onDeviceClosed(slot); };
+    rewire();
+    dirty.devices = true;
+    invalidate();
+  }
+
+  // The simulated selector follows whichever sign is active.
+  function rewire() {
+    const sel = slots.selector, sign = slots.sign;
+    if (!sel || sel.mode !== 'sim' || !sign) return;
+    if (sign.mode === 'sim') { if (!sims.selector.ownsSign) sims.selector.linkTo(sims.sign); }
+    else if (sims.selector.sign !== sign.dev) sims.selector.useSign(sign.dev);
+  }
+
+  async function attachSim(kind) {
+    const dev = new PR.Device(SIM.simLink(sims[kind], { mtu: 244, maxPayload: 1024, latency: 2 }));
+    hookLog(dev, kind === 'sign' ? 'sign*' : 'sel* ');
+    await dev.hello();
+    await dev.getState();
+    const slot = { kind: kind, mode: 'sim', dev: dev, sim: sims[kind], deviceCfg: sims[kind].parsed ? knownCfg(sims[kind].parsed) : null, progress: null, flashUntil: 0, last: null };
+    setSlot(kind, slot);
+    return slot;
+  }
+  function knownCfg(parsed) {
+    if (!parsed || !parsed.source) return null;
+    const c = M.normalize(parsed.source);
+    return M.configId(c) === parsed.header.configId ? c : null;
+  }
+
+  function onDeviceState(slot) {
+    if (slots[slot.kind] !== slot) return;
+    const st = slot.dev.state;
+    if (slot.last !== null && st.current !== slot.last && slot.kind === 'sign' && slot.mode !== 'sim') {
+      slot.flashUntil = performance.now() + 900;         // show the e-paper refresh
+    }
+    slot.last = st.current;
+    if (slot.kind === 'sign' && slots.selector && slots.selector.mode === 'sim' && slot.mode !== 'sim') {
+      sims.selector.signState(st);
+    }
+    if (slot.kind === 'selector' && slot.mode !== 'sim') {
+      const sign = slots.sign;
+      if (st.link === 1 && sign && sign.mode === 'sim') tryRelay();
+      else if (st.link === 0 && sign && sign.mode === 'relay') sign.dev.close().catch(function () {});
+      else if (sign && sign.mode === 'relay' && sign.dev.state && st.aux === SIM.FOOTER.ON_DOOR && st.synced === 1) {
+        if (sign.dev.state.current !== st.current) { sign.flashUntil = performance.now() + 900; sign.dev.state.current = st.current; }
+      }
+    }
+    dirty.devices = true;
+    invalidate();
+  }
+
+  function onDeviceClosed(slot) {
+    if (slot.replaced || slots[slot.kind] !== slot) return;
+    slot.replaced = true;
+    if (slot.mode !== 'sim') {
+      toast(TITLE[slot.kind] + ' disconnected. Showing the simulator again.');
+      addLog(slot.kind + ' link closed');
+    }
+    attachSim(slot.kind).catch(function () {});
+  }
+
+  async function learnDeviceConfig(slot) {
+    slot.deviceCfg = null;
+    const st = slot.dev.state;
+    if (!st || !st.packValid) return;
+    if (st.configId === cfgId) { slot.deviceCfg = clone(cfg); return; }
+    try {
+      const r = await slot.dev.readSource();
+      if (r.source) {
+        const c = M.normalize(r.source);
+        if (M.configId(c) === r.header.configId) slot.deviceCfg = c;
+      }
+    } catch (e) { addLog(slot.kind + ' read-back failed: ' + e.message); }
+  }
+
+  // Take over a freshly opened link: find out what is on the other end.
+  async function adopt(transport, mode) {
+    const dev = new PR.Device(transport);
+    hookLog(dev, mode === 'usb' ? 'usb  ' : 'ble  ');
+    let info;
+    try { info = await dev.hello(); await dev.getState(); }
+    catch (e) {
+      dev.close().catch(function () {});
+      toast('That device did not answer as a sign or selector. ' + e.message, { bad: true, ms: 6000 });
+      return null;
+    }
+    const kind = info.kind === P.KIND_SIGN ? 'sign' : info.kind === P.KIND_SELECTOR ? 'selector' : null;
+    if (!kind) { dev.close().catch(function () {}); toast('Unknown kind of device.', { bad: true }); return null; }
+    hookLog(dev, kind === 'sign' ? 'sign ' : 'sel  ');
+    const slot = { kind: kind, mode: mode, dev: dev, sim: null, deviceCfg: null, progress: null, flashUntil: 0, last: null };
+    setSlot(kind, slot);
+    await learnDeviceConfig(slot);
+    if (kind === 'selector') await tryRelay();
+    toast(TITLE[kind] + ' connected' + (info.name ? ' (' + info.name + ')' : '') + '.');
+    dirty.devices = true;
+    invalidate();
+    return slot;
+  }
+
+  // Reach the sign through a connected selector when there is no direct link to it.
+  let relayBusy = false;
+  async function tryRelay() {
+    const sel = slots.selector, sign = slots.sign;
+    if (relayBusy || !sel || sel.mode === 'sim' || !sign || sign.mode !== 'sim') return;
+    if (!sel.dev.state || sel.dev.state.link !== 1) return;
+    relayBusy = true;
+    try {
+      const rt = sel.dev.openRelay();
+      const dev = new PR.Device(rt, { seqMin: 128, seqMax: 254 });
+      hookLog(dev, 'sign~');
+      try {
+        const info = await dev.hello();
+        if (info.kind !== P.KIND_SIGN) throw new Error('not a sign');
+        await dev.getState();
+      } catch (e) {
+        rt.close();
+        addLog('relay to the sign failed: ' + e.message);
+        return;
+      }
+      const slot = { kind: 'sign', mode: 'relay', dev: dev, sim: null, deviceCfg: null, progress: null, flashUntil: 0, last: null };
+      setSlot('sign', slot);
+      await learnDeviceConfig(slot);
+      dirty.devices = true;
+      invalidate();
+    } finally { relayBusy = false; }
+  }
+
+  async function connectHardware(via) {
+    const sup = TR.support();
+    if (via === 'ble' ? !sup.bluetooth : !sup.serial) { toast(hardwareHelp(via), { bad: true, ms: 7000 }); return; }
+    let t;
+    try { t = via === 'ble' ? await TR.connectBluetooth() : await TR.connectSerial(); }
+    catch (e) {
+      if (e && (e.name === 'NotFoundError' || e.name === 'AbortError')) return;      // chooser cancelled
+      toast('Could not connect: ' + (e && e.message ? e.message : e), { bad: true, ms: 6000 });
+      return;
+    }
+    await adopt(t, via);
+  }
+
+  function hardwareHelp(via) {
+    const sup = TR.support();
+    if (!sup.secure) return 'Hardware links need a secure page. Open this page over https or from localhost.';
+    if (via === 'ble') return 'This browser has no Bluetooth access. Use Chrome or Edge on a computer or Android, or Bluefy on an iPhone.';
+    return 'This browser has no USB serial access. Use Chrome or Edge on a computer.';
+  }
+
+  // ───────── sending ─────────
+  async function sendAll(opts) {
+    opts = opts || {};
+    if (busy) return false;
+    const targets = KINDS.map(function (k) { return slots[k]; }).filter(Boolean);
+    if (!targets.length) return false;
+    busy = true;
+    dirty.devices = true;
+    invalidate();
+    const id = cfgId;
+    const snapshot = clone(cfg);
+    const done = [], failed = [];
+    for (const s of targets) {
+      try {
+        const info = s.dev.info;
+        if (snapshot.statuses.length > info.maxStatuses) throw new Error('it holds at most ' + info.maxStatuses + ' statuses');
+        const pack = buildPack(s.kind, snapshot, info.imgW, info.imgH, id);
+        if (pack.length > info.packCapacity) throw new Error('the list needs ' + Math.ceil(pack.length / 1024) + ' kB and it has room for ' + Math.floor(info.packCapacity / 1024) + ' kB');
+        s.progress = 0;
+        s.packBytes = pack.length;
+        await s.dev.upload(pack, id, function (sent, total) { s.progress = sent / total; dirty.devices = true; invalidate(); });
+        s.deviceCfg = snapshot;
+        done.push(s);
+      } catch (e) {
+        failed.push(TITLE[s.kind] + ': ' + e.message);
+        addLog('send to ' + s.kind + ' failed: ' + e.message);
+      }
+      s.progress = null;
+    }
+    busy = false;
+    dirty.devices = true;
+    invalidate();
+    if (!opts.quiet) {
+      if (failed.length) toast('Not sent. ' + failed.join('. '), { bad: true, ms: 8000 });
+      else {
+        const real = done.filter(isReal);
+        if (!real.length) toast('Sent to the simulator.');
+        else if (real.length === 2) toast('Sign and selector updated.');
+        else toast(TITLE[real[0].kind] + ' updated. The other device shown is simulated.', { ms: 5000 });
+      }
+    }
+    return failed.length === 0;
+  }
+
+  async function showNow() {
+    const sign = slots.sign;
+    if (!sign) return;
+    if (syncOf(sign) !== 'ok') {
+      toast('The sign does not have these changes yet.', { action: 'Send now', fn: function () { sendAll().then(function (ok) { if (ok) showNow(); }); } });
+      return;
+    }
+    try {
+      await sign.dev.setStatus(selectedIndex());
+      toast(isReal(sign) ? 'Showing on the sign.' : 'Showing on the simulated sign.', { action: 'View', fn: function () { setTab('devices'); } });
+    } catch (e) { toast('The sign refused: ' + e.message, { bad: true }); }
+  }
+
+  async function loadFromDevice(slot) {
+    if (busy) return;
+    let c = slot.deviceCfg;
+    if (!c) {
+      busy = true; dirty.devices = true; invalidate();
+      try {
+        const r = await slot.dev.readSource();
+        if (r.source) c = M.normalize(r.source);
+      } catch (e) { toast('Could not read the ' + slot.kind + ': ' + e.message, { bad: true }); }
+      busy = false; dirty.devices = true; invalidate();
+    }
+    if (!c) { toast('That device holds no list to load.'); return; }
+    slot.deviceCfg = c;
+    replaceConfig(clone(c), 'Loaded the list from the ' + slot.kind + '.');
+  }
+
+  // ───────── device views ─────────
+  function flashPhase(left) { return left > 0.66 ? 'dark' : left > 0.33 ? 'light' : 'dark'; }
+
+  function viewOf(slot) {
+    const nowMs = Date.now(), now = performance.now();
+    if (slot.mode === 'sim') {
+      const sim = slot.sim;
+      const v = { img: sim.screen(), light: sim.lightNow() };
+      if (slot.kind === 'sign') {
+        if (sim.refreshUntil > nowMs) { v.flash = flashPhase((sim.refreshUntil - nowMs) / sim.refreshMs); v.moving = true; }
+      } else v.asleep = !!sim.parsed && nowMs > sim.awakeUntil;
+      return v;
+    }
+    const st = slot.dev.state, info = slot.dev.info, c = slot.deviceCfg;
+    if (!st || !st.packValid || !c || M.configId(c) !== st.configId || st.current >= c.statuses.length) return { img: null, light: OFF };
+    const s = c.statuses[st.current];
+    const v = { light: lightFor(c, s, st.lightOn) };
+    if (slot.kind === 'sign') {
+      v.img = R.signImage(s, info.imgW, info.imgH);
+      if (st.battPct <= SIM.LOW_BATT_PCT) {
+        const b = R.signSprite(P.SPRITE_LOW_BATT, info.imgW, info.imgH);
+        v.img = R.overlay(v.img, b.img, info.imgW / 2, info.imgH - Math.round(R.BADGE_POS.bottom * info.imgH) - b.h / 2);
+      }
+      if (slot.flashUntil > now) { v.flash = flashPhase((slot.flashUntil - now) / 900); v.moving = true; }
+    } else {
+      v.img = withFooter(R.selectorImage(s, st.current, c.statuses.length, info.imgW, info.imgH), st.aux, info.imgW, info.imgH);
+    }
+    return v;
+  }
+
+  const shown = {};
+  function tween(key, light, now) {
+    const target = { r: light.r, g: light.g, b: light.b, strength: R.lightStrength(light) };
+    let cur = shown[key];
+    if (!cur) { cur = shown[key] = Object.assign({ t: now }, target); return false; }
+    const dt = Math.min(100, Math.max(0, now - cur.t));
+    cur.t = now;
+    const k = 1 - Math.exp(-dt / 110);
+    if (cur.strength < 0.02 && target.strength > 0) { cur.r = target.r; cur.g = target.g; cur.b = target.b; }
+    const fields = target.strength > 0 ? ['r', 'g', 'b', 'strength'] : ['strength'];
+    let moving = false;
+    for (const f of fields) {
+      const d = target[f] - cur[f];
+      if (Math.abs(d) > (f === 'strength' ? 0.004 : 0.6)) { cur[f] += d * k; moving = true; } else cur[f] = target[f];
+    }
+    return moving;
+  }
+
+  function drawDevices() {
+    const now = performance.now();
+    let moving = false;
+    for (const kind of KINDS) {
+      const slot = slots[kind];
+      const v = slot ? viewOf(slot) : { img: null, light: OFF };
+      if (tween(kind, v.light, now)) moving = true;
+      if (v.moving) moving = true;
+      if (kind === 'sign') R.drawSign($('cvSign'), { img: v.img, light: shown[kind], flash: v.flash });
+      else R.drawSelector($('cvSel'), { img: v.img, light: shown[kind], asleep: v.asleep });
+    }
+    return moving;
+  }
+
+  function fact(card, name) { return card.querySelector('[data-f="' + name + '"]'); }
+
+  function renderDevices() {
+    let allOk = true, anyReal = false;
+    for (const kind of KINDS) {
+      const slot = slots[kind];
+      const card = $('dev-' + kind);
+      const chip = fact(card, 'mode');
+      if (!slot) { chip.textContent = 'Starting'; chip.className = 'chip'; allOk = false; continue; }
+      const st = slot.dev.state, info = slot.dev.info, sync = syncOf(slot);
+      if (sync !== 'ok') allOk = false;
+      if (isReal(slot)) anyReal = true;
+      chip.textContent = { sim: 'Simulated', ble: 'Bluetooth', usb: 'USB', relay: 'Via the selector' }[slot.mode];
+      chip.className = 'chip ' + (slot.mode === 'sim' ? 'sim' : 'live');
+      fact(card, 'name').textContent = info ? info.name : '';
+      const c = slot.deviceCfg;
+      const cur = st && c && st.configId === M.configId(c) && st.current < c.statuses.length ? c.statuses[st.current] : null;
+      fact(card, 'showing').textContent = cur ? (st.current + 1) + '. ' + M.labelFor(cur) : '—';
+      fact(card, 'batt').textContent = st ? st.battPct + '%  ·  ' + (st.battMv / 1000).toFixed(2) + ' V' + (slot.kind === 'sign' && (st.aux & 1) ? '  ·  on USB power' : '') : '—';
+      const sy = fact(card, 'sync');
+      sy.textContent = { ok: 'Same as the editor', diff: 'Different from the editor', empty: 'None yet', unknown: '—' }[sync];
+      sy.className = sync === 'ok' ? 'ok' : sync === 'unknown' ? '' : 'attn';
+      const bar = fact(card, 'bar');
+      bar.hidden = slot.progress === null;
+      if (slot.progress !== null) bar.firstElementChild.style.width = Math.round(slot.progress * 100) + '%';
+      card.querySelector('[data-a="disconnect"]').hidden = slot.mode === 'sim' || slot.mode === 'relay';
+      card.querySelector('[data-a="load"]').disabled = busy || !st || !st.packValid || sync === 'ok';
+      card.querySelector('[data-a="identify"]').disabled = busy;
+    }
+    const selSim = slots.selector && slots.selector.mode === 'sim';
+    $('knobCtl').hidden = !selSim;
+
+    const label = busy ? 'Sending…' : allOk ? 'Up to date' : anyReal ? 'Send to devices' : 'Send to simulator';
+    for (const id of ['sendTop', 'sendMain']) {
+      const b = $(id);
+      b.textContent = label;
+      b.disabled = busy;
+      b.classList.toggle('calm', allOk && !busy);
+    }
+    $('devPip').hidden = allOk;
+    $('showNowBtn').disabled = busy;
+
+    const sign = slots.sign, sel = slots.selector;
+    let note;
+    if (!sign || !sel) note = 'Starting…';
+    else if (!anyReal) note = 'No hardware connected. You are driving a simulator of both devices: turn the knob below to try your list.';
+    else if (isReal(sign) && isReal(sel)) note = allOk ? 'Both devices hold the list shown in the editor.' : 'Press Send to copy the editor’s list to both devices.';
+    else if (isReal(sel)) note = 'Selector connected. It is not linked to a sign right now, so the sign shown here is simulated.';
+    else note = 'Sign connected. The selector shown here is simulated, and its knob drives the real sign. Connect the selector too before relying on it: both need the same list.';
+    $('sendNote').textContent = note;
+    $('sendTitle').textContent = anyReal ? 'Devices' : 'Devices (simulated)';
+
+    // A connected device holding some other list
+    const dn = $('diffNotice');
+    const other = KINDS.map(function (k) { return slots[k]; }).filter(function (s) { return isReal(s) && syncOf(s) === 'diff' && s.deviceCfg && !s.dismissed; })[0];
+    dn.hidden = !other;
+    if (other) {
+      dn.textContent = '';
+      dn.appendChild(el('span', '', 'The ' + other.kind + ' holds a different list: “' + other.deviceCfg.name + '”, ' + other.deviceCfg.statuses.length + ' statuses.'));
+      const box = el('span', 'btnrow');
+      const a = el('button', 'btn small', 'Load it into the editor');
+      a.type = 'button';
+      a.addEventListener('click', function () { loadFromDevice(other); });
+      const b = el('button', 'btn small ghost', 'Keep mine');
+      b.type = 'button';
+      b.addEventListener('click', function () { other.dismissed = true; dirty.devices = true; invalidate(); });
+      box.appendChild(a); box.appendChild(b);
+      dn.appendChild(box);
+    }
+    renderDiag();
+  }
+
+  function renderDiag() {
+    if (!$('diag').open) return;
+    const t = $('diagInfo');
+    t.textContent = '';
+    function row(k, a, b) {
+      const tr = el('tr');
+      tr.appendChild(el('th', '', k)); tr.appendChild(el('td', '', a)); tr.appendChild(el('td', '', b));
+      t.appendChild(tr);
+    }
+    function col(fn) { return KINDS.map(function (k) { const s = slots[k]; return s && s.dev.info ? fn(s, s.dev.info, s.dev.state || {}) : '—'; }); }
+    function hex(v) { return v === undefined ? '—' : ('00000000' + (v >>> 0).toString(16)).slice(-8); }
+    let r = ['Sign', 'Selector']; row('', r[0], r[1]);
+    r = col(function (s, i) { return i.name; }); row('Name', r[0], r[1]);
+    r = col(function (s) { return s.dev.transport.label || s.mode; }); row('Link', r[0], r[1]);
+    r = col(function (s, i) { return i.fwMajor + '.' + i.fwMinor + ' / protocol ' + i.proto; }); row('Firmware', r[0], r[1]);
+    r = col(function (s, i) { return i.imgW + ' × ' + i.imgH; }); row('Screen', r[0], r[1]);
+    r = col(function (s, i) { return i.maxPayload + ' B frames, ' + i.linkMtu + ' B writes'; }); row('Link size', r[0], r[1]);
+    r = col(function (s, i) { return (s.packBytes ? (s.packBytes / 1024).toFixed(1) + ' of ' : '') + Math.floor(i.packCapacity / 1024) + ' kB'; }); row('Storage', r[0], r[1]);
+    r = col(function (s, i, st) { return hex(st.configId); }); row('List id', r[0], r[1]);
+    row('Editor id', hex(cfgId), '');
+    r = col(function (s, i, st) { return st.battMv ? st.battMv + ' mV' : '—'; }); row('Battery', r[0], r[1]);
+    if (dirty.log) {
+      const box = $('logBox');
+      box.textContent = logLines.join('\n');
+      box.scrollTop = box.scrollHeight;
+      dirty.log = false;
+    }
+  }
+
+  // ───────── settings ─────────
+  function fillSettings() {
+    $('sBright').value = String(cfg.brightness);
+    $('oBright').textContent = cfg.brightness + '%';
+    $('sDelay').value = String(cfg.selector.sendDelayMs);
+    $('oDelay').textContent = (cfg.selector.sendDelayMs / 1000).toFixed(1) + ' s';
+    $('sLight').value = String(Math.min(30, cfg.selector.lightSecs));
+    $('oLight').textContent = cfg.selector.lightSecs ? cfg.selector.lightSecs + ' s after a change' : 'never on';
+    $('sScreen').value = String(Math.min(60, cfg.selector.screenSecs));
+    $('oScreen').textContent = cfg.selector.screenSecs + ' s';
+    if (document.activeElement !== $('sName')) $('sName').value = cfg.name;
+  }
+
+  function bindSettings() {
+    function range(id, apply) {
+      $(id).addEventListener('input', function () { apply(Number($(id).value)); fillSettings(); commit(); });
+    }
+    range('sBright', function (v) { cfg.brightness = v; });
+    range('sDelay', function (v) { cfg.selector.sendDelayMs = v; });
+    range('sLight', function (v) { cfg.selector.lightSecs = v; });
+    range('sScreen', function (v) { cfg.selector.screenSecs = v; });
+    $('sDefault').addEventListener('change', function () { cfg.defaultIndex = Number($('sDefault').value) || 0; commit(); });
+    $('sName').addEventListener('input', function () { cfg.name = $('sName').value; commit(); });
+    $('exportBtn').addEventListener('click', exportFile);
+    $('importBtn').addEventListener('click', function () { $('importFile').click(); });
+    $('importFile').addEventListener('change', function () {
+      const f = $('importFile').files[0];
+      $('importFile').value = '';
+      if (!f) return;
+      const rd = new FileReader();
+      rd.onload = function () {
+        let o = null;
+        try { o = JSON.parse(String(rd.result)); } catch (e) { o = null; }
+        if (!o || !Array.isArray(o.statuses) || !o.statuses.length) { toast('That file is not a saved list.', { bad: true }); return; }
+        replaceConfig(o, 'Opened “' + M.normalize(o).name + '”.');
+      };
+      rd.readAsText(f);
+    });
+    $('resetBtn').addEventListener('click', function () { replaceConfig(M.defaultConfig(), 'Back to the example list.'); });
+  }
+
+  function exportFile() {
+    const text = JSON.stringify(M.normalize(cfg), null, 2);
+    const name = (cfg.name || 'door-sign').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'door-sign';
+    try {
+      const a = el('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      a.download = name + '.doorsign.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+      toast('Saved ' + a.download + '.');
+    } catch (e) {
+      toast('This viewer blocks downloads. Open the page in Chrome or Edge to save a file.', { bad: true, ms: 6000 });
+    }
+  }
+
+  // ───────── tabs and frame loop ─────────
+  function setTab(name) {
+    tab = name;
+    for (const n of ['edit', 'devices', 'settings']) {
+      $('tab-' + n).hidden = n !== name;
+      $('tabbtn-' + n).setAttribute('aria-selected', n === name ? 'true' : 'false');
+    }
+    dirty.devices = true;
+    invalidate();
+  }
+
+  let pending = false;
+  function invalidate() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(frame);
+  }
+  function frame() {
+    pending = false;
+    if (dirty.list) { renderList(); dirty.list = false; dirty.editor = true; }
+    if (dirty.editor) { fillEditor(); dirty.editor = false; }
+    if (dirty.devices) { renderDevices(); dirty.devices = false; }
+    else if (dirty.log) renderDiag();
+    if (tab === 'edit') drawPreview();
+    if (tab === 'devices' && drawDevices()) invalidate();
+  }
+
+  // ───────── start ─────────
+  function bindDevices() {
+    $('sendTop').addEventListener('click', function () { sendAll(); });
+    $('sendMain').addEventListener('click', function () { sendAll(); });
+    $('bleBtn').addEventListener('click', function () { connectHardware('ble'); });
+    $('usbBtn').addEventListener('click', function () { connectHardware('usb'); });
+    for (const kind of KINDS) {
+      const card = $('dev-' + kind);
+      card.querySelector('[data-a="identify"]').addEventListener('click', function () {
+        const s = slots[kind];
+        if (s) s.dev.identify().catch(function (e) { toast(e.message, { bad: true }); });
+      });
+      card.querySelector('[data-a="load"]').addEventListener('click', function () { if (slots[kind]) loadFromDevice(slots[kind]); });
+      card.querySelector('[data-a="disconnect"]').addEventListener('click', function () { if (slots[kind]) slots[kind].dev.close(); });
+    }
+    function turn(n) { if (slots.selector && slots.selector.mode === 'sim') sims.selector.turn(n); }
+    function press() { if (slots.selector && slots.selector.mode === 'sim') sims.selector.press(); }
+    $('turnL').addEventListener('click', function () { turn(-1); });
+    $('turnR').addEventListener('click', function () { turn(1); });
+    $('pressBtn').addEventListener('click', press);
+    const cv = $('cvSel');
+    cv.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { turn(-1); e.preventDefault(); }
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { turn(1); e.preventDefault(); }
+      else if (e.key === 'Enter' || e.key === ' ') { press(); e.preventDefault(); }
+    });
+    let wheelAt = 0;
+    cv.addEventListener('wheel', function (e) {
+      if (!slots.selector || slots.selector.mode !== 'sim') return;
+      e.preventDefault();
+      const now = performance.now();
+      if (now - wheelAt < 90) return;
+      wheelAt = now;
+      turn(e.deltaY > 0 ? 1 : -1);
+    }, { passive: false });
+    cv.addEventListener('click', function () { cv.focus(); press(); });
+    $('diag').addEventListener('toggle', function () { dirty.log = true; dirty.devices = true; invalidate(); });
+    $('copyLog').addEventListener('click', function () {
+      const text = logLines.join('\n');
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { toast('Log copied.'); }, function () { toast('Select the log and copy it by hand.'); });
+      else toast('Select the log and copy it by hand.');
+    });
+    $('clearLog').addEventListener('click', function () { logLines.length = 0; dirty.log = true; invalidate(); });
+  }
+
+  async function start() {
+    document.querySelectorAll('.tabs button').forEach(function (b) {
+      b.addEventListener('click', function () { setTab(b.dataset.tab); });
+    });
+    buildSwatches();
+    bindEditor();
+    bindSettings();
+    bindDevices();
+    fillSettings();
+    saveSoon();
+    window.addEventListener('resize', invalidate);
+
+    fontOk = await R.ready();
+    R.clearCache();
+
+    const sup = TR.support();
+    const hw = $('hwNotice');
+    if (!sup.bluetooth && !sup.serial) {
+      hw.hidden = false;
+      hw.textContent = sup.secure
+        ? 'This browser cannot reach hardware, so only the simulator is available here. To update real devices, open this page in Chrome or Edge on a computer or Android phone (Bluefy on an iPhone).'
+        : 'Hardware links are off because this page is not on a secure address. Open it over https or from localhost. The simulator works here.';
+    }
+    $('bleBtn').disabled = !sup.bluetooth;
+    $('usbBtn').disabled = !sup.serial;
+    $('aboutLine').textContent = 'Door Sign Setup ' + VERSION + ' · link protocol ' + PR.PROTO_VERSION +
+      ' · Bluetooth ' + (sup.bluetooth ? 'available' : 'not available') + ' · USB ' + (sup.serial ? 'available' : 'not available') +
+      (fontOk ? '' : ' · sign typeface failed to load, using a fallback');
+
+    sims.sign.onChange = sims.selector.onChange = function () { dirty.devices = true; invalidate(); };
+    await attachSim('sign');
+    await attachSim('selector');
+    await sendAll({ quiet: true });          // give the simulator the current list
+    logLines.length = 0;
+    invalidate();
+    document.documentElement.dataset.ready = '1';
+  }
+
+  DS.app = {
+    start: start, adopt: adopt, sendAll: sendAll, setTab: setTab, buildPack: buildPack, slots: slots, sims: sims,
+    get config() { return cfg; }, get configId() { return cfgId; }, syncOf: syncOf,
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { start(); });
+  else start();
+})(globalThis.DS = globalThis.DS || {});
+</script>
+</body>
+</html>
