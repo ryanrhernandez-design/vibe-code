@@ -20,6 +20,7 @@ Status: concept-level mechanical design. Nothing has been built or measured. Ele
 | `mechanical/out/drawings/` | Section and dimension drawings |
 | `mechanical/out/renders/` | Shaded renders of the CAD |
 | [`prompts/chatgpt-photo-video-prompt.md`](prompts/chatgpt-photo-video-prompt.md) | Prompt pack for photorealistic images and video of the design |
+| [`prompts/chatgpt-master-prompt.txt`](prompts/chatgpt-master-prompt.txt) | The same brief and shots as one message to paste into ChatGPT, built from the prompt pack |
 | `concept/` | Earlier 2D concept images, kept for reference |
 
 ## Rebuilding
