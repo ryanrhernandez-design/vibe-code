@@ -94,9 +94,9 @@ Files are in `mechanical/out/proto/`. Sizes are from the prototype CAD. Printed 
 | Part | File | Process and material | Size (mm) | Notes |
 |---|---|---|---|---|
 | Sign frame | `stl/sign-frame.stl` | Print, black | 209 x 144 x 21.5 | Front face down. The 0.8 mm web behind the display needs support or a service print |
-| Sign rear cover | `stl/sign-rear_cover.stl` | Print, black | 204.6 x 139.6 x 2.0 | Flat. Has the four mounting keyholes |
+| Sign rear cover | `stl/sign-rear_cover.stl` | Print, black | 204.6 x 139.6 x 2.8 | A 2.0 mm plate with four low pads. Outer face down. Has the four mounting keyholes |
 | Sign cavity floor | `stl/sign-cavity_floor.stl` (or `dxf/`) | Print, white, or cut from 0.8 mm white sheet | 204.6 x 139.6 x 0.8 | Closes the back of the light cavity |
-| Sign tray | `stl/sign-tray.stl` | Print, any colour | 46 x 139.2 x 12.7 | Carries the boards |
+| Sign tray | `stl/sign-tray.stl` | Print, any colour | 46 x 139.2 x 11.9 | Carries the boards. Plate down |
 | Window | `dxf/sign-window.dxf` | Laser cut, [2.0 mm clear acrylic](https://www.ponoko.com/materials/clear-acrylic) | 185.6 x 120.6 | Quote needed; Ponoko states "from $50 for just 1". Add anti-glare film ([NuShield](https://www.nushield.com/) or [Photodon](https://www.photodon.com/c/anti-glare-screen-protectors.html), not priced) |
 | Diffuser ring | `dxf/sign-diffuser.dxf` | Laser cut, [3.0 mm opal acrylic](https://www.ponoko.com/materials/opal-acrylic) | 201.8 x 136.8, ring 6.3 wide | Quote needed. Alternative: [SendCutSend White 2447, 3.0 mm](https://sendcutsend.com/materials/acrylic/) |
 | Chassis plate | `dxf/sign-chassis.dxf` | Laser cut, [5052 aluminium, 0.063 in](https://sendcutsend.com/materials/5052-aluminum/) | 185 x 120 x 1.6 | Quote needed, 2 to 4 days. Alternative: [OSH Cut](https://www.oshcut.com/materials) |
@@ -105,6 +105,8 @@ Files are in `mechanical/out/proto/`. Sizes are from the prototype CAD. Printed 
 | Selector ring | `stl/selector-ring.stl` | Print, black | 80 diameter x 22.6 | Top face down. The bearing seat and magnet pockets are the fits to check |
 | Selector cup | `stl/selector-cup.stl` | Print, white | 53 diameter x 13.4 | Floor down |
 | Selector bezel | `stl/selector-bezel.stl` | Print, natural or translucent | 52.8 diameter x 3.8 | Top face down |
+
+Without a laser cutter, the diffuser ring and chassis plate can be printed instead from `stl/alt-sign-diffuser.stl` and `stl/alt-sign-chassis.stl` (untested). The window has to be clear sheet.
 
 A print service is an option for the frame and ring if a desktop printer struggles: [Protolabs MJF, PA 12 black](https://www.protolabs.com/services/3d-printing/multi-jet-fusion/) publishes a 0.5 mm minimum wall, while [JLC3DP](https://jlc3dp.com/3d-printing/multi-jet-fusion) asks for 2.0 mm at this size and is likely to flag the 0.8 mm web. No fabrication price was seen for any service.
 
@@ -119,6 +121,7 @@ A print service is an option for the frame and ring if a desktop printer struggl
 | Foam sheet, 0.8 mm, adhesive backed | 1 | [Zoro ZUSA-MCP-95](https://www.zoro.com/zoro-select-foam-sheet-microcellular-12-in-w-12-in-l-132-in-thick-black-zusa-mcp-95/i/G3502899/) | $11.15 (snippet) | Behind the display panel |
 | Stretch-release adhesive strips | 1 pack | [iFixit IF145-458-1](https://www.ifixit.com/products/stretch-release-battery-adhesive) | $3.99 | Hold the cells to the chassis, removably |
 | Black vinyl | 1 roll | [Oracal 651 black](https://www.target.com/p/oracal-651-black-permanent-vinyl-roll-12-x-15-feet/-/A-91467821) | $11.99 (snippet) | Mask on the rear border of the window |
+| Matte white spray paint, or white tape | 1 | [Krylon Fusion matte white](https://www.zoro.com/short-cuts-krylon-fusion-all-in-one-matte-white-paintprimer-spray-paint-12-oz-k02764007/i/G306601168/) | $8.65 (snippet) | Inside of the sign's light cavity. The frame prints black and the light needs white walls |
 | Double-sided foam tape, 1 mm | 1 roll | Generic | Not priced | Under each board on the tray, and the tray posts to the chassis |
 | Thin double-sided tape or clear glue | 1 | Generic | Not priced | Window, diffuser, cavity floor and strip into the frame; bezel onto the cup |
 | Epoxy or cyanoacrylate | 1 | Generic | Not priced | Bearing into the ring, magnets into their pockets |

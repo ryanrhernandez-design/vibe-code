@@ -90,8 +90,16 @@ def _tray():
     t = box(-TRAY.hw, TRAY.hw, TRAY.y0, TRAY.y1, TRAY.z0, S.pcb_z)
     for x, y in TRAY.post_xy:
         t = t.union(cyl(TRAY.post_d / 2, S.pcb_z, S.z_chassis_rear, x, y))
-        t = t.union(cyl(TRAY.bump_d / 2, S.z_cover_top + TRAY.bump_gap, TRAY.z0, x, y))
     return t
+
+
+def _cover():
+    """Rev A rear cover plus four low pads under the tray's posts. The pads stop the tray being
+    pushed back; they are on the cover, not the tray, so both parts print flat with no supports."""
+    c = sign._cover()
+    for x, y in TRAY.post_xy:
+        c = c.union(cyl(TRAY.bump_d / 2, S.z_cover_top, TRAY.z0 - TRAY.bump_gap, x, y))
+    return c
 
 
 def _cavity_floor():
@@ -151,11 +159,12 @@ def build_sign():
         P[name] = dict(shape=shape, mat=mat, make=make, mass_g=mass_g, note=note, group="", explode=0)
 
     add("frame", sign._frame(), "print_black", "print", note="housing; print front face down")
-    add("rear_cover", sign._cover(), "print_black", "print", note="rear cover with keyholes; print flat")
+    add("rear_cover", _cover(), "print_black", "print",
+        note="rear cover with keyholes and four pads under the tray; print outer face down")
     add("cavity_floor", _cavity_floor(), "print_white", "print",
         note="closes the back of the light cavity (takes the place of the LED board); white, glued in")
     add("tray", _tray(), "print_black", "print",
-        note="carries the boards (takes the place of the main board); posts taped to the chassis")
+        note="carries the boards (takes the place of the main board); posts taped to the chassis; print plate down")
 
     g = S.window_gap
     add("window", rbox(S.pocket[0] - g, S.pocket[1] - g, S.pocket[2] - g, S.z_window_rear, S.depth),
@@ -218,7 +227,7 @@ SIGN_CLEAR = [
     ("cell_1", "rear_cover", 0.7, "cell to rear cover (swell allowance)"),
     ("cell_1", "tray", 0.5, "cell to tray"),
     ("cell_2", "chassis_screws", 1.5, "cell to chassis clamp screws"),
-    ("tray", "rear_cover", 0.15, "tray bumps to rear cover"),
+    ("tray", "rear_cover", 0.15, "cover pads to tray"),
     ("charger", "chassis", 1.0, "tallest board to chassis"),
     ("despi", "tray", 0.9, "adapter board on its tape"),
     ("despi", "load_switch", 0.5, "adapter board to switch"),
@@ -444,6 +453,9 @@ SEL_CLEAR = [
 
 
 # ------------------------------------------------------------------ output
+PRINT_INSTEAD = ("diffuser", "chassis")   # cut parts that can be printed instead; the window cannot
+
+
 def export(unit, parts):
     for sub in ("stl", "step", "dxf"):
         os.makedirs(f"{OUT}/{sub}", exist_ok=True)
@@ -452,6 +464,9 @@ def export(unit, parts):
         assy.add(p["shape"], name=name)
         if p["make"] == "print":
             cq.exporters.export(p["shape"], f"{OUT}/stl/{unit}-{name}.stl", tolerance=0.02, angularTolerance=0.1)
+        if name in PRINT_INSTEAD:
+            # untested alternative for people without laser cutting: the same shape as a print
+            cq.exporters.export(p["shape"], f"{OUT}/stl/alt-{unit}-{name}.stl", tolerance=0.02, angularTolerance=0.1)
         if p["make"] == "cut" or name == "cavity_floor":
             b = bbox(p["shape"])
             outline = cq.Workplane("XY").add(p["shape"].val()).section((b[4] + b[5]) / 2)

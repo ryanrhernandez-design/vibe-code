@@ -46,18 +46,22 @@ Files are in `mechanical/out/proto/`: `stl/` to print, `dxf/` to laser cut, `ste
 
 | Part | Orientation and settings | Fits to check on the first print |
 |---|---|---|
-| Sign frame | Front face down. Supports under the ledge the display sits on and under the bosses. Black | The 0.8 mm ledge behind the window: if it prints badly, thicken `web_t` or use a print service |
-| Sign rear cover | Flat. Black | Drops into the frame with 0.2 mm all round |
+| Sign frame | Front face down, with supports. About 63 cm² of ledge behind the window sits 2 mm above the bed and cannot print without them. Black | The 0.8 mm ledge behind the window: if it prints badly, thicken `web_t` or use a print service |
+| Sign rear cover | Outer face down, no supports. Black | Drops into the frame with 0.2 mm all round |
 | Sign cavity floor | Flat, white. Or cut it from 0.8 mm white sheet with the DXF | Sits on the step at the back of the light cavity |
-| Sign tray | Flat side down | Four posts reach the chassis |
-| Selector ring | Top face down. Fine layers for the flutes | Bearing seat (65.1 for a 65.0 bearing) and one magnet pocket (3.15 for a 3.0 magnet). Print this part first |
-| Selector stator | Base down | Bearing slides onto the 49.9 column. Tap the two 3.4 holes M4 |
+| Sign tray | Plate down, posts up, no supports | Four posts reach the chassis |
+| Selector ring | Top face down, no supports. Use 0.1 mm layers for at least the last millimetre: the detent dimples are only 0.3 mm deep and print as flat pockets at 0.2 mm | Bearing seat (65.1 for a 65.0 bearing) and one magnet pocket (3.15 for a 3.0 magnet). Print this part first |
+| Selector stator | Base down, no supports. One 21 mm bridge over the USB pocket | Bearing slides onto the 49.9 column. Tap the two 3.4 holes M4 |
 | Selector cup | Floor down, white | Hall sensors slide into their guides |
-| Selector bezel | Top face down. Natural or translucent filament, 100% infill | Display glass (43.0) drops into its 43.4 recess |
+| Selector bezel | Top face down. Natural or translucent filament, 100% infill. The 1.7 mm ledge the glass rests on prints as an overhang: support it or clean it up | Display glass (43.0) drops into its 43.4 recess and sits flush |
 | Selector foot | Flat | |
 | Window, diffuser, chassis | Laser cut from the DXFs: 2.0 clear acrylic, 3.0 opal acrylic, 1.6 (0.063 in) aluminium | DXF units are millimetres |
 
-Printed threads: the M2 screws cut their own thread in 1.6 to 1.7 mm pilot holes. The six rear-cover bosses take M2.5 heat-set inserts in 4.0 mm holes.
+Printed threads: the M2 screws cut their own thread in 1.6 to 1.7 mm pilot holes. The six rear-cover bosses take M2.5 heat-set inserts in 4.0 mm holes. Small printed holes come out undersize, so run a drill through any that bind.
+
+**What has been checked for printing.** I screened the STL files, and have not sliced or printed them. All are closed meshes. The largest part needs a 210 × 150 mm bed. In the orientations above only the sign frame needs supports; the bezel has one short ledge.
+
+**Without a laser cutter.** Two of the three cut parts can be printed instead, untested: `stl/alt-sign-diffuser.stl` in natural or translucent filament at 100% infill, and `stl/alt-sign-chassis.stl` in the stiffest filament to hand. The window cannot be printed: cut it from 2.0 mm clear acrylic or polycarbonate sheet using the DXF as a template.
 
 ## 4. Wiring
 
@@ -144,16 +148,17 @@ Do this before printing the frame: it is the least certain part of the appearanc
 ![Section through the sign](../mechanical/out/proto/drawings/sign-proto-section.png)
 
 1. Press the six M2.5 inserts into the frame's bosses with a soldering iron.
-2. Window: film on the front, black vinyl border on the rear, then bond it into the front pocket with thin tape.
-3. Diffuser ring: press into its seat at the front. Glue sparingly at four points.
-4. Turn the frame face down. Run the strip round the light cavity on edge, LEDs facing inward, starting and ending at the wire slot at the bottom (8 to 16 mm right of centre, seen from the front). Count the LEDs and set `LED_COUNT`.
-5. Glue the white cavity floor over the cavity, with the strip's three wires through its slot.
-6. Lay the panel face down on the ledge with its tail at the bottom edge. Stick the foam sheet to the back of the panel area, lay the chassis plate over it, and fix it with four M2 screws and washers. Tighten only until the panel stops moving: the glass is 1.25 mm thick.
-7. Fold the tail back over the chassis edge in a gentle U. Do not crease it.
-8. Stick the cells to the chassis with the stretch-release strips, one each side, 54 mm from centre.
-9. Tape the boards to the tray in the positions shown in the bay drawing, wire them, then tape the tray's four posts to the chassis. Plug the tail into the adapter last.
-10. Power up and check everything before closing. Fit the rear cover with six M2.5 screws.
-11. Hang the sign on four #6 (or M3.5) pan-head screws at 193 × 70 mm centres. The heads must be 7 mm across or less, with 2.5 to 3 mm left between the door and the underside of each head. The sign goes on over the heads and drops 7 mm.
+2. Paint the inside of the light cavity matte white, masking everything else, or line both of its walls with white tape. The frame is black, and the light only reaches the diffuser by bouncing off these walls.
+3. Window: film on the front, black vinyl border on the rear, then bond it into the front pocket with thin tape.
+4. Diffuser ring: press into its seat at the front. Glue sparingly at four points.
+5. Turn the frame face down. Run the strip round the light cavity on edge, LEDs facing inward, starting and ending at the wire slot at the bottom (8 to 16 mm right of centre, seen from the front). Count the LEDs and set `LED_COUNT`.
+6. Glue the white cavity floor over the cavity, with the strip's three wires through its slot.
+7. Lay the panel face down on the ledge with its tail at the bottom edge. Stick the foam sheet to the back of the panel area, lay the chassis plate over it, and fix it with four M2 screws and washers. Tighten only until the panel stops moving: the glass is 1.25 mm thick.
+8. Fold the tail back over the chassis edge in a gentle U. Do not crease it.
+9. Stick the cells to the chassis with the stretch-release strips, one each side, 54 mm from centre.
+10. Tape the boards to the tray in the positions shown in the bay drawing, wire them, then tape the tray's four posts to the chassis. Plug the tail into the adapter last.
+11. Power up and check everything before closing. Fit the rear cover with six M2.5 screws.
+12. Hang the sign on four #6 (or M3.5) pan-head screws at 193 × 70 mm centres. The heads must be 7 mm across or less, with 2.5 to 3 mm left between the door and the underside of each head. The sign goes on over the heads and drops 7 mm.
 
 ## 8. Assembling the selector
 
