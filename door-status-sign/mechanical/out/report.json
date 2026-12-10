@@ -1,0 +1,494 @@
+{
+ "sign": {
+  "unit": "sign",
+  "envelope_mm": [
+   209.0,
+   144.0,
+   21.5
+  ],
+  "envelope_expected": [
+   209.0,
+   144.0,
+   21.5
+  ],
+  "mass_total_g": 814.0,
+  "parts": [
+   {
+    "name": "frame",
+    "material": "PC/ABS, black",
+    "mass_g": 67.7,
+    "note": "one-piece housing, matte black"
+   },
+   {
+    "name": "rear_cover",
+    "material": "PC/ABS, black",
+    "mass_g": 64.8,
+    "note": "inset rear cover with keyholes"
+   },
+   {
+    "name": "window",
+    "material": "PMMA, clear",
+    "mass_g": 53.3,
+    "note": "anti-glare, UV-filtering, black-masked on the rear face"
+   },
+   {
+    "name": "diffuser",
+    "material": "PMMA, opal diffuser",
+    "mass_g": 12.0,
+    "note": "opal light frame, flush with the front"
+   },
+   {
+    "name": "led_board",
+    "material": "FR-4",
+    "mass_g": 8.5,
+    "note": "frame-shaped RGB LED board"
+   },
+   {
+    "name": "leds",
+    "material": "Electronic component",
+    "mass_g": 1.1,
+    "note": "128 RGB LEDs at 5.01 mm pitch on a 641 mm path"
+   },
+   {
+    "name": "gasket",
+    "material": "PU foam",
+    "mass_g": 0.2,
+    "note": "black foam gasket"
+   },
+   {
+    "name": "panel",
+    "material": "E-paper panel, as datasheet mass",
+    "mass_g": 44.0,
+    "note": "GDEY075T7 7.5 in e-paper, 800 x 480"
+   },
+   {
+    "name": "panel_tail",
+    "material": "Electronic component",
+    "mass_g": 0.3,
+    "note": "24-way display flex, 24 mm long"
+   },
+   {
+    "name": "foam",
+    "material": "PU foam",
+    "mass_g": 2.3,
+    "note": "backing foam"
+   },
+   {
+    "name": "chassis",
+    "material": "Aluminium 5052",
+    "mass_g": 88.6,
+    "note": "stiffener and battery carrier"
+   },
+   {
+    "name": "chassis_screws",
+    "material": "Steel",
+    "mass_g": 0.9,
+    "note": "4 thread-forming screws with washers"
+   },
+   {
+    "name": "cell_1",
+    "material": "Li-polymer pouch cell",
+    "mass_g": 185.0,
+    "note": "10 Ah Li-polymer pouch cell"
+   },
+   {
+    "name": "cell_2",
+    "material": "Li-polymer pouch cell",
+    "mass_g": 185.0,
+    "note": "10 Ah Li-polymer pouch cell"
+   },
+   {
+    "name": "main_board",
+    "material": "FR-4",
+    "mass_g": 18.1,
+    "note": "main board, centre spine"
+   },
+   {
+    "name": "usb_c",
+    "material": "Steel",
+    "mass_g": 0.5,
+    "note": "USB-C receptacle, bottom edge"
+   },
+   {
+    "name": "ble_module",
+    "material": "Electronic component",
+    "mass_g": 1.0,
+    "note": "Bluetooth LE module, antenna at the top edge"
+   },
+   {
+    "name": "standoffs",
+    "material": "Aluminium 6061",
+    "mass_g": 1.2,
+    "note": "4 board standoffs pressed into the chassis"
+   },
+   {
+    "name": "wall_plate",
+    "material": "Aluminium 5052",
+    "mass_g": 76.5,
+    "note": "wall bracket, 2 mm, lightening window"
+   },
+   {
+    "name": "studs",
+    "material": "Steel",
+    "mass_g": 3.0,
+    "note": "4 self-clinching shoulder studs"
+   }
+  ],
+  "interference": [],
+  "clearances": [
+   {
+    "a": "cell_1",
+    "b": "rear_cover",
+    "need": 0.7,
+    "got": 0.8,
+    "ok": true,
+    "what": "cell swell allowance to rear cover"
+   },
+   {
+    "a": "cell_1",
+    "b": "main_board",
+    "need": 1.5,
+    "got": 2.0,
+    "ok": true,
+    "what": "cell to main board"
+   },
+   {
+    "a": "cell_2",
+    "b": "chassis_screws",
+    "need": 1.5,
+    "got": 2.3,
+    "ok": true,
+    "what": "cell to chassis clamp screws"
+   },
+   {
+    "a": "main_board",
+    "b": "rear_cover",
+    "need": 2.0,
+    "got": 2.2,
+    "ok": true,
+    "what": "underside component height on the main board"
+   },
+   {
+    "a": "ble_module",
+    "b": "led_board",
+    "need": 3.0,
+    "got": 3.7,
+    "ok": true,
+    "what": "radio module to LED board"
+   },
+   {
+    "a": "studs",
+    "b": "cell_1",
+    "need": 5.0,
+    "got": 9.25,
+    "ok": true,
+    "what": "stud heads to cells"
+   },
+   {
+    "a": "studs",
+    "b": "led_board",
+    "need": 5.0,
+    "got": 7.9,
+    "ok": true,
+    "what": "stud heads to LED board"
+   },
+   {
+    "a": "studs",
+    "b": "rear_cover",
+    "need": 0.1,
+    "got": 0.15,
+    "ok": true,
+    "what": "stud neck in keyhole slot"
+   },
+   {
+    "a": "panel",
+    "b": "frame",
+    "need": 0.25,
+    "got": 0.3,
+    "ok": true,
+    "what": "panel glass to frame"
+   },
+   {
+    "a": "window",
+    "b": "panel",
+    "need": 1.0,
+    "got": 1.25,
+    "ok": true,
+    "what": "window to panel face"
+   },
+   {
+    "a": "leds",
+    "b": "diffuser",
+    "need": 5.0,
+    "got": 5.8,
+    "ok": true,
+    "what": "LED top to diffuser (mixing distance)"
+   },
+   {
+    "a": "usb_c",
+    "b": "frame",
+    "need": 0.05,
+    "got": 0.17,
+    "ok": true,
+    "what": "USB-C shell to opening"
+   },
+   {
+    "a": "chassis",
+    "b": "frame",
+    "need": 0.15,
+    "got": 0.2,
+    "ok": true,
+    "what": "chassis to frame"
+   }
+  ],
+  "led_count": 128,
+  "led_pitch_mm": 5.01,
+  "mass_on_wall_g": 814.0,
+  "mass_without_bracket_g": 734.0
+ },
+ "selector": {
+  "unit": "selector",
+  "envelope_mm": [
+   80.0,
+   80.0,
+   34.0
+  ],
+  "envelope_expected": [
+   80.0,
+   80.0,
+   34.0
+  ],
+  "mass_total_g": 361.0,
+  "parts": [
+   {
+    "name": "foot",
+    "material": "Steel",
+    "mass_g": 40.0,
+    "note": "1.2 mm stainless plate faced with 0.8 mm silicone; closes the battery pocket"
+   },
+   {
+    "name": "stator",
+    "material": "Aluminium 6061",
+    "mass_g": 85.9,
+    "note": "one-piece base, bearing seat and wiring column"
+   },
+   {
+    "name": "cell",
+    "material": "Li-polymer pouch cell",
+    "mass_g": 8.0,
+    "note": "502535 Li-polymer cell, about 400 mAh"
+   },
+   {
+    "name": "usb_board",
+    "material": "FR-4",
+    "mass_g": 0.2,
+    "note": "USB-C charge board"
+   },
+   {
+    "name": "usb_c",
+    "material": "Steel",
+    "mass_g": 0.5,
+    "note": "USB-C receptacle, rear"
+   },
+   {
+    "name": "plungers",
+    "material": "Steel",
+    "mass_g": 1.4,
+    "note": "2 spring ball plungers, M4"
+   },
+   {
+    "name": "bearing",
+    "material": "Bearing, as catalogue mass",
+    "mass_g": 52.0,
+    "note": "6810-2RS thin-section bearing, 50 x 65 x 7"
+   },
+   {
+    "name": "ring",
+    "material": "Aluminium 6061",
+    "mass_g": 136.7,
+    "note": "rotating ring, knurled, anodised"
+   },
+   {
+    "name": "magnet",
+    "material": "Bonded NdFeB",
+    "mass_g": 8.1,
+    "note": "24-pole encoder magnet ring, bonded into the ring"
+   },
+   {
+    "name": "cup",
+    "material": "PC, 20% glass filled, black",
+    "mass_g": 5.8,
+    "note": "head carrier; clamps the bearing inner race"
+   },
+   {
+    "name": "board",
+    "material": "FR-4",
+    "mass_g": 3.0,
+    "note": "main board"
+   },
+   {
+    "name": "ble_module",
+    "material": "Electronic component",
+    "mass_g": 1.0,
+    "note": "Bluetooth LE module, underside"
+   },
+   {
+    "name": "switches",
+    "material": "Electronic component",
+    "mass_g": 0.6,
+    "note": "3 tact switches, wired in parallel"
+   },
+   {
+    "name": "leds",
+    "material": "Electronic component",
+    "mass_g": 0.2,
+    "note": "12 RGB LEDs under the light pipe"
+   },
+   {
+    "name": "hall_sensors",
+    "material": "Electronic component",
+    "mass_g": 0.1,
+    "note": "2 Hall latches in quadrature"
+   },
+   {
+    "name": "light_pipe",
+    "material": "PMMA, clear",
+    "mass_g": 3.3,
+    "note": "clear light-pipe ring, frosted top"
+   },
+   {
+    "name": "cap",
+    "material": "PC/ABS, black",
+    "mass_g": 8.0,
+    "note": "pressable cap carrier with 3 posts and 3 retaining hooks"
+   },
+   {
+    "name": "display",
+    "material": "Memory LCD glass",
+    "mass_g": 2.5,
+    "note": "1.39 in round reflective memory LCD, 280 x 280"
+   },
+   {
+    "name": "lens",
+    "material": "PMMA, clear",
+    "mass_g": 3.9,
+    "note": "hard-coated lens, black mask and frosted light annulus"
+   }
+  ],
+  "interference": [],
+  "clearances": [
+   {
+    "a": "ring",
+    "b": "stator",
+    "need": 0.45,
+    "got": 0.5,
+    "ok": true,
+    "what": "shadow gap, ring to base"
+   },
+   {
+    "a": "ring",
+    "b": "cup",
+    "need": 0.25,
+    "got": 0.3,
+    "ok": true,
+    "what": "ring bore to head carrier"
+   },
+   {
+    "a": "ring",
+    "b": "lens",
+    "need": 0.35,
+    "got": 0.4,
+    "ok": true,
+    "what": "ring bore to lens"
+   },
+   {
+    "a": "magnet",
+    "b": "cup",
+    "need": 0.45,
+    "got": 0.5,
+    "ok": true,
+    "what": "magnet ring to head carrier"
+   },
+   {
+    "a": "magnet",
+    "b": "bearing",
+    "need": 3.0,
+    "got": 3.4,
+    "ok": true,
+    "what": "magnet ring to bearing (cogging)"
+   },
+   {
+    "a": "lens",
+    "b": "light_pipe",
+    "need": 0.35,
+    "got": 0.4,
+    "ok": true,
+    "what": "lens to light pipe (press travel 0.25)"
+   },
+   {
+    "a": "lens",
+    "b": "cup",
+    "need": 0.4,
+    "got": 0.5,
+    "ok": true,
+    "what": "lens to head carrier"
+   },
+   {
+    "a": "cap",
+    "b": "light_pipe",
+    "need": 0.04,
+    "got": 0.05,
+    "ok": true,
+    "what": "cap hook to flange (rest stop)"
+   },
+   {
+    "a": "cap",
+    "b": "board",
+    "need": 0.5,
+    "got": 0.65,
+    "ok": true,
+    "what": "cap hook to board when released"
+   },
+   {
+    "a": "cap",
+    "b": "cup",
+    "need": 1.0,
+    "got": 1.45,
+    "ok": true,
+    "what": "cap to head carrier"
+   },
+   {
+    "a": "ble_module",
+    "b": "cup",
+    "need": 0.4,
+    "got": 1.759,
+    "ok": true,
+    "what": "radio module to carrier floor"
+   },
+   {
+    "a": "leds",
+    "b": "light_pipe",
+    "need": 0.15,
+    "got": 0.2,
+    "ok": true,
+    "what": "LED top to light pipe"
+   },
+   {
+    "a": "cell",
+    "b": "stator",
+    "need": 0.2,
+    "got": 0.494,
+    "ok": true,
+    "what": "cell in pocket"
+   },
+   {
+    "a": "usb_c",
+    "b": "stator",
+    "need": 0.05,
+    "got": 0.197,
+    "ok": true,
+    "what": "USB-C shell to slot"
+   }
+  ]
+ }
+}
