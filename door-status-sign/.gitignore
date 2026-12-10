@@ -1,0 +1,4 @@
+mechanical/out/mesh/
+mechanical/out/tex/
+__pycache__/
+node_modules/
