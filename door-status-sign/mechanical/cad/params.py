@@ -91,37 +91,42 @@ SIGN = NS(
     plate_screw_xy=(78.0, 36.0), plate_screw_d=4.5,
 )
 
-# derived depth stack (z from the rear face)
-s = SIGN
-s.z_cover_top = s.cover_t                                  # 2.0
-s.z_chassis_rear = s.z_cover_top + s.bay_d                 # 15.0
-s.z_chassis_front = s.z_chassis_rear + s.chassis_t         # 16.5
-s.z_panel_rear = s.z_chassis_front + s.foam_t              # 17.0
-s.z_panel_front = s.z_panel_rear + s.glass_t               # 18.25
-s.z_web_rear = s.z_panel_front + s.gasket_t                # 18.55
-s.z_web_front = s.z_web_rear + s.web_t                     # 19.35
-s.z_window_rear = s.z_web_front + s.window_adhesive        # 19.5
-assert abs(s.z_window_rear + s.window_t - s.depth) < 1e-6
-s.z_diffuser_rear = s.depth - s.diffuser_t                 # 19.0
-s.z_cavity_rear = s.z_diffuser_rear - s.cavity_d           # 12.5
-s.z_led_pcb_rear = s.z_cavity_rear - s.led_pcb_t           # 11.7
 
-# derived face plan (half sizes)
-s.hw, s.hh = s.w / 2, s.h / 2
-s.diff_out = (s.hw - s.rim, s.hh - s.rim, s.r - s.rim)                       # 101, 68.5, R9.5
-s.diff_in = (s.diff_out[0] - s.diffuser_w, s.diff_out[1] - s.diffuser_w,
-             s.diff_out[2] - s.diffuser_w)                                   # 94.5, 62, R3
-s.pocket = (s.diff_in[0] - s.inner_wall, s.diff_in[1] - s.inner_wall,
-            s.diff_in[2] - s.inner_wall)                                     # 93, 60.5, R1.5
-ledge = (s.diffuser_w - s.cavity_w) / 2                                      # 0.75
-s.cav_out = (s.diff_out[0] - ledge, s.diff_out[1] - ledge, s.diff_out[2] - ledge)
-s.cav_in = (s.diff_in[0] + ledge, s.diff_in[1] + ledge, s.diff_in[2] + ledge)
-s.bay = (s.hw - s.wall, s.hh - s.wall, s.r - s.wall)                         # 102.5, 70, R11
-s.led_c = ((s.cav_out[0] + s.cav_in[0]) / 2, (s.cav_out[1] + s.cav_in[1]) / 2,
-           (s.cav_out[2] + s.cav_in[2]) / 2)                                 # LED centreline
-s.glass_cy = (s.border_top - s.border_bottom) / 2                            # -3.15
-s.glass_top = s.active_h / 2 + s.border_top
-s.glass_bottom = -s.active_h / 2 - s.border_bottom
+def derive_sign(s):
+    """Fill in the values that follow from the ones above. Call again after changing any of them."""
+    # depth stack (z from the rear face)
+    s.z_cover_top = s.cover_t                                  # 2.0
+    s.z_chassis_rear = s.z_cover_top + s.bay_d                 # 15.0
+    s.z_chassis_front = s.z_chassis_rear + s.chassis_t         # 16.5
+    s.z_panel_rear = s.z_chassis_front + s.foam_t              # 17.0
+    s.z_panel_front = s.z_panel_rear + s.glass_t               # 18.25
+    s.z_web_rear = s.z_panel_front + s.gasket_t                # 18.55
+    s.z_web_front = s.z_web_rear + s.web_t                     # 19.35
+    s.z_window_rear = s.z_web_front + s.window_adhesive        # 19.5
+    assert abs(s.z_window_rear + s.window_t - s.depth) < 1e-6
+    s.z_diffuser_rear = s.depth - s.diffuser_t                 # 19.0
+    s.z_cavity_rear = s.z_diffuser_rear - s.cavity_d           # 12.5
+    s.z_led_pcb_rear = s.z_cavity_rear - s.led_pcb_t           # 11.7
+
+    # face plan (half sizes)
+    s.hw, s.hh = s.w / 2, s.h / 2
+    s.diff_out = (s.hw - s.rim, s.hh - s.rim, s.r - s.rim)                       # 101, 68.5, R9.5
+    s.diff_in = (s.diff_out[0] - s.diffuser_w, s.diff_out[1] - s.diffuser_w,
+                 s.diff_out[2] - s.diffuser_w)                                   # 94.5, 62, R3
+    s.pocket = (s.diff_in[0] - s.inner_wall, s.diff_in[1] - s.inner_wall,
+                s.diff_in[2] - s.inner_wall)                                     # 93, 60.5, R1.5
+    ledge = (s.diffuser_w - s.cavity_w) / 2                                      # 0.75
+    s.cav_out = (s.diff_out[0] - ledge, s.diff_out[1] - ledge, s.diff_out[2] - ledge)
+    s.cav_in = (s.diff_in[0] + ledge, s.diff_in[1] + ledge, s.diff_in[2] + ledge)
+    s.bay = (s.hw - s.wall, s.hh - s.wall, s.r - s.wall)                         # 102.5, 70, R11
+    s.led_c = ((s.cav_out[0] + s.cav_in[0]) / 2, (s.cav_out[1] + s.cav_in[1]) / 2,
+               (s.cav_out[2] + s.cav_in[2]) / 2)                                 # LED centreline
+    s.glass_cy = (s.border_top - s.border_bottom) / 2                            # -3.15
+    s.glass_top = s.active_h / 2 + s.border_top
+    s.glass_bottom = -s.active_h / 2 - s.border_bottom
+
+
+derive_sign(SIGN)
 
 # ================================================================= SELECTOR
 SEL = NS(
@@ -169,10 +174,15 @@ SEL = NS(
     lens_d=52.8, lens_t=1.5, lens_z0=32.5,
 )
 
-q = SEL
-q.col_z1 = q.boss_z1 + q.brg_w              # 18.6
-q.cup_floor_z1 = q.col_z1 + q.cup_floor_t   # 20.1
-q.pcb_z1 = q.pcb_z0 + q.pcb_t               # 23.4
-q.sw_z1 = q.pcb_z1 + q.sw[2]                # 25.9
-q.disp_z0 = q.cap_z1                        # 31.5
-assert abs(q.lens_z0 + q.lens_t - q.h) < 1e-6
+
+def derive_sel(q):
+    """Fill in the values that follow from the ones above. Call again after changing any of them."""
+    q.col_z1 = q.boss_z1 + q.brg_w              # 18.6
+    q.cup_floor_z1 = q.col_z1 + q.cup_floor_t   # 20.1
+    q.pcb_z1 = q.pcb_z0 + q.pcb_t               # 23.4
+    q.sw_z1 = q.pcb_z1 + q.sw[2]                # 25.9
+    q.disp_z0 = q.cap_z1                        # 31.5
+    assert abs(q.lens_z0 + q.lens_t - q.h) < 1e-6
+
+
+derive_sel(SEL)

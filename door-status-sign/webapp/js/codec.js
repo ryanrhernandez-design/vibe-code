@@ -1,5 +1,5 @@
 /* Checksums and 1-bit image coding shared by the web app, the simulator and
- * (as a C++ port in firmware/common) the devices.
+ * (as a C++ port in firmware/libraries/DoorSignCore) the devices.
  *
  * A 1-bit image is {w, h, data}: data is a Uint8Array of h rows, each
  * stride = ceil(w / 8) bytes, most significant bit leftmost, 1 = ink.
