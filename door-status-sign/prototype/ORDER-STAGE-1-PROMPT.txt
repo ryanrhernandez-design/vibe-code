@@ -1,0 +1,125 @@
+I'm buying the first batch of parts for a hardware prototype: a door status
+sign and the desk knob that controls it. Please fill six online shopping
+carts for me in Google Chrome so that all I have to do is review each cart
+and pay. Do not place any order yourself.
+
+These are specific electronic parts chosen to fit a mechanical design. A
+near-identical variant (a different voltage, the "Sense" version of a board,
+a different magnet size) will not work, so never substitute. If something on
+a page does not match what is written here, leave that item out and tell me.
+
+SETUP
+
+- Use Google Chrome with my work profile. If a Chrome window on that profile
+  is already open, use it. If you cannot tell which profile is the work one,
+  ask me before going any further.
+- Open each vendor in its own tab. When a cart is filled, leave its cart
+  page open in that tab and move on to the next vendor.
+- Keep whatever country and currency each site picks for me, and tell me
+  what they were in your final report.
+
+RULES
+
+- Never click a button that places, submits or pays for an order, and never
+  type or confirm payment details or a delivery address. I do that myself.
+- Do not create accounts, sign up for newsletters or save anything to a
+  wishlist. If a site will not let you add to a cart without signing in,
+  stop on that site and tell me.
+- On cookie banners, choose the option that rejects optional cookies where
+  one is offered.
+- Stay on the six sites below. Do not search for the parts elsewhere.
+- If a page will not load or does not respond after two or three tries,
+  stop work on that cart, tell me which one, and carry on with the next.
+
+CART 1: DigiKey
+
+Add each part by opening its link and setting the quantity.
+
+  3 x Seeed XIAO nRF52840, part 102010448
+      DigiKey number 1597-102010448-ND, about $10.38 each
+      https://www.digikey.com/en/products/detail/seeed-technology-co-ltd/102010448/16652893
+      This must be the plain board. The "Sense" version is the wrong part.
+
+  1 x Seeed Round Display for XIAO, part 104030087
+      DigiKey number 1597-104030087-ND, about $18.00
+      https://www.digikey.com/en/products/detail/seeed-technology-co-ltd/104030087/18724505
+
+  4 x Texas Instruments DRV5011ADLPG
+      DigiKey number 296-DRV5011ADLPG-ND, about $0.91 each
+      https://www.digikey.com/en/products/detail/texas-instruments/DRV5011ADLPG/11625531
+
+  1 x Adafruit 4524 FPC adapter
+      DigiKey number 1528-4524-ND, about $0.95
+      https://www.digikey.com/en/products/result?keywords=adafruit+4524
+
+  1 x Molex 0151660255 flat cable
+      DigiKey number WM11316-ND, about $2.53
+      https://www.digikey.com/en/products/result?keywords=151660255
+
+  Optional small parts. Delete these three lines before sending this prompt
+  if I already have them:
+  1 x Panasonic EEU-FR1A471, 470 uF 10 V capacitor, about $0.71
+      https://www.digikey.com/en/products/result?keywords=EEU-FR1A471
+  1 x Vishay K104K15X7RF5TL2, 0.1 uF capacitor, DigiKey number BC1084CT-ND,
+      about $0.29 (choose the cut-tape packaging)
+      https://www.digikey.com/en/products/result?keywords=K104K15X7RF5TL2
+  2 x Stackpole CF14JT330R, 330 ohm resistor, about $0.10 each
+      https://www.digikey.com/en/products/result?keywords=CF14JT330R
+
+  Where a part comes in several packaging types, choose cut tape or bulk,
+  never a full reel. Expected cart subtotal: about $56.26 without the
+  optional parts, about $57.46 with them.
+
+CART 2: Good Display shop (e-paper display)
+
+  1 x GDEY075T7 7.5 inch e-paper display
+      https://buyepaper.com/products/gdey075t7
+      (this address redirects to buy-lcd.com, which is expected)
+      Select the variant that includes the "DESPI-C02" adapter board.
+      Not the bare panel, and not the "DESPI-L" adapter.
+      Expected price: about $41.42, possibly less if a discount shows.
+
+CART 3: Superlightingled (two LED strips)
+
+  1 x Super Thin 4mm WS2812C 2020 Pixel RGB LED Strip, 1 m, 200 LEDs
+      https://www.superlightingled.com/super-thin-4mm-ws2812c-2020-pixel-rgb-led-strip-1m-200-leds-p-5801.html
+      Input voltage: DC5V (not DC12V)
+      Length: 3.28ft (1 meter)
+      Waterproof rating: Non-Waterproof IP20 - Adhesive Back
+      Expected price: $12.98
+
+  1 x 5 Volts 4mm Super Slim SK6812 144 RGB Side Fire LED Strip
+      https://www.superlightingled.com/5-volts-4mm-super-slim-sk6812-144-rgb-side-fire-led-strip-p-6943.html
+      Length: 3.28ft (1 meter)
+      Waterproof rating: Non-Waterproof IP20 - Adhesive Back
+      Expected price: $17.98
+
+CART 4: BTF-LIGHTING (comparison LED strip)
+
+  1 x FCOB RGB IC 160 Pixels/m LED Strip DC5V, 5mm PCB
+      https://www.btf-lighting.com/products/fcob-rgb-addressable-led-strip-dc5v-160pixels
+      Length: 1M
+      Expected price: $8.00
+
+CART 5: Canal Plastics (acrylic sheet)
+
+  1 x White Translucent Acrylic Sheet 2447
+      https://www.canalplastic.com/products/2447-white-translucent-acrylic-sheet
+      Dimensions: 12" x 12"
+      Thickness: 1/8" (3.0 mm)
+      Expected price: $8.00
+
+CART 6: supermagnete (magnets)
+
+  100 pieces of disc magnet S-03-02-N, 3 mm diameter x 2 mm, N48
+      https://www.supermagnete.de/eng/disc-magnets-neodymium/disc-magnet-3mm-2mm_S-03-02-N
+      They are sold in units of 20, so this is 5 units. The cart should show
+      100 pieces at about EUR 21.00. The shop has a EUR 20 minimum order,
+      which is why the quantity is 100.
+
+WHEN YOU ARE DONE
+
+Leave all six cart tabs open and give me one table with a row per vendor:
+what is in the cart, the cart subtotal, the shipping cost if the cart shows
+one, the country and currency the site used, and anything that differed
+from this list or that you left out. Then stop. I will review and pay.

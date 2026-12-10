@@ -1,6 +1,6 @@
 # Stage 1 order sheet
 
-**Status: nothing is in any cart and nothing has been ordered.** This sheet was written from a cloud session that cannot reach a browser on your computer. It lists exactly what to put in each cart, so the orders can be filled in a few minutes by hand, or by Claude in Chrome using the prompt at the end.
+**Status: nothing is in any cart and nothing has been ordered.** This sheet was written from a cloud session that cannot reach a browser on your computer. It lists exactly what to put in each cart, so the orders can be filled in a few minutes by hand, or by a Claude session on that computer using the prompt file described at the end.
 
 - **Six orders, USD $141.16 plus EUR 21.00** at prices seen on 10 December 2026, before shipping and tax.
 - **Optional extras on the DigiKey order: $4.68.**
@@ -104,29 +104,8 @@ The 6" x 12" piece at $4.25 is enough for the mock-up alone. The 12" x 12" piece
 4. Both Superlightingled strips are the IP20, 1 m, 5 V versions.
 5. Shipping cost is acceptable for the order's size.
 
-## Prompt for Claude in Chrome
+## Having Claude fill the carts
 
-Paste this into Claude in Chrome on the work computer, in the Chrome profile you buy from, with this file open or attached:
+[`ORDER-STAGE-1-PROMPT.txt`](ORDER-STAGE-1-PROMPT.txt) is a prompt for a Claude session that can control the computer or Chrome. It carries the whole list, so it does not need this file. It tells Claude to fill the six carts in the work Chrome profile, never to pay or enter an address, and to report each cart's contents and totals.
 
-```
-Fill six shopping carts for me from the attached order sheet. Do not place
-any order.
-
-For each numbered section of the sheet:
-1. Open the product link in a new tab.
-2. Select exactly the options the sheet names and set the quantity.
-3. Add it to the cart.
-4. Leave the cart page open in its tab.
-
-Rules:
-- Never click a button that submits or pays for an order, and never enter
-  or confirm payment or address details.
-- If a product, option or price differs from the sheet, or an item is out
-  of stock, do not substitute: leave it out and tell me.
-- If a site asks me to sign in, stop on that site and tell me.
-- Include the "Optional" DigiKey rows.
-
-When all six carts are filled, give me one table: vendor, items in the
-cart, cart subtotal, shipping cost if the cart shows one, and anything
-that differed from the sheet.
-```
+It includes the two display tail extension parts from the optional DigiKey table. The three small passive parts are marked in the prompt so they can be deleted before sending.
