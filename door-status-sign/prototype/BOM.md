@@ -15,7 +15,7 @@
 - 1 m WS2812C-2020 strip, $12.98 (the chosen strip, see Sign light).
 - 1 m BTF-LIGHTING FCOB strip, $8.00 (comparison sample with a continuous light line).
 - A piece of 3.0 mm opal acrylic: order the diffuser ring itself (see Parts to make), or a [Canal Plastics 2447 sheet](https://www.canalplastic.com/products/2447-white-translucent-acrylic-sheet) ("$4.25" starting price, size not stated).
-- A printed straight-and-corner test channel in white, or in any colour painted with matte white ([Krylon Fusion](https://www.zoro.com/short-cuts-krylon-fusion-all-in-one-matte-white-paintprimer-spray-paint-12-oz-k02764007/i/G306601168/), $8.65, snippet).
+- The printed test channel `stl/mockup-light-channel.stl` in white, or in any colour painted with matte white ([Krylon Fusion](https://www.zoro.com/short-cuts-krylon-fusion-all-in-one-matte-white-paintprimer-spray-paint-12-oz-k02764007/i/G306601168/), $8.65, snippet).
 
 **Bench bring-up of both boards with the web app.**
 

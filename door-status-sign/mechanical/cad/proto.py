@@ -454,6 +454,16 @@ SEL_CLEAR = [
 
 # ------------------------------------------------------------------ output
 PRINT_INSTEAD = ("diffuser", "chassis")   # cut parts that can be printed instead; the window cannot
+MOCKUP = NS(x0=-5.0, leg=45.0, floor=1.0)  # light-channel test piece: one corner and 110 mm of the bottom edge
+
+
+def light_mockup():
+    """Test piece for the light frame: the real cavity section round one corner, open on top.
+    The walls stop where the diffuser's rear face sits, so an uncut 3.0 opal sheet laid on top
+    is at the real distance from the strip. Print floor down in white, or paint the inside white."""
+    z0, z1 = S.z_cavity_rear - MOCKUP.floor, S.z_diffuser_rear
+    m = rring((S.hw, S.hh, S.r), S.pocket, z0, z1).cut(rring(S.cav_out, S.cav_in, S.z_cavity_rear, z1))
+    return m.intersect(box(MOCKUP.x0, S.hw, -S.hh, -S.hh + MOCKUP.leg, z0, z1))
 
 
 def export(unit, parts):
@@ -509,6 +519,7 @@ def main():
     rep["selector"]["strip_leds_at_6_94mm"] = int(ring_len // (1000 / 144))
     export("sign", sg)
     export("selector", sl)
+    cq.exporters.export(light_mockup(), f"{OUT}/stl/mockup-light-channel.stl", tolerance=0.02, angularTolerance=0.1)
     json.dump(rep, open(f"{OUT}/report.json", "w"), indent=1)
 
     bad = 0

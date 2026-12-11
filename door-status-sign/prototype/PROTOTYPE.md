@@ -137,11 +137,17 @@ Do these in order. Each step tests one new thing.
 
 Do this before printing the frame: it is the least certain part of the appearance.
 
-1. Print or cut a 100 mm straight channel with one corner, 6.5 mm wide and 6 mm deep, white inside.
+![Section through the light frame](../mechanical/out/proto/drawings/sign-proto-light-frame.png)
+
+How the light is hidden: no LED faces the diffuser. The strip stands on edge against the outer wall and fires sideways at the white inner wall, 3.7 mm away. The diffuser sees a lit white wall, not a row of LEDs, and the 3.0 mm opal sheet (about 45% transmission) blurs what ripple is left. The ring is cut in one piece, so the lit line has no joints.
+
+1. Print `stl/mockup-light-channel.stl` floor down in white, or in any colour and paint the inside matte white. It is the real cavity (5.0 mm wide, 6.0 mm deep) round one corner, 110 × 45 mm, with no supports.
 2. Stand the strip on edge against the outer wall with its LEDs facing the inner wall, so light reaches the diffuser only after bouncing.
-3. Lay 3.0 mm opal acrylic on top and view it from 2 m in a bright room, in red, green and white.
-4. If dots show, try in this order: the continuous-line comparison strip; a deeper channel; two layers of diffuser.
-5. Check the strip survives the corner, which has an outer radius of about 9 mm. If it does not, cut it into four straight runs and bridge each corner with three short wires.
+3. Lay the uncut 3.0 mm opal sheet on top. The walls stop where the diffuser's rear face sits, so the sheet is at the real distance. View it from 2 m and from arm's length in a bright room, in red, green, amber and white.
+4. If dots or brighter patches show, try in this order: the continuous-line comparison strip; a second layer of diffuser; a deeper channel (`cavity_d` in `proto.py`, which makes the sign thicker).
+5. Look at the corner separately. The LEDs converge there, so it may look brighter than the straights. If it does, the firmware can dim the corner LEDs, because each one is set separately; that is not written yet.
+6. For a matte face that does not mirror the shop lights, wet-sand the front of the diffuser with 800 to 1000 grit. Try it on an offcut first.
+7. Check the strip survives the corner, which has an outer radius of about 9 mm. If it does not, cut it into four straight runs and bridge each corner with three short wires.
 
 ## 7. Assembling the sign
 
