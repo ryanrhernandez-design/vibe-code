@@ -55,6 +55,7 @@ The prototype variant is built separately:
 
 ```sh
 python3 proto.py       # prototype housings: STL, DXF, STEP, drawings and fit report into ../out/proto
+python3 magnet_field.py  # field of the knob's magnets at the Hall sensors, against the switching threshold
 ```
 
 It applies the same checks. The sizes of the bought parts are in the `BUY` block at the top of `proto.py`.

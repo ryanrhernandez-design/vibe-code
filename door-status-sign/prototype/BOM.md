@@ -152,7 +152,7 @@ A 3D printer (or a print service), a fine-tip soldering iron with an insert tip,
 - Whether either strip survives its bend: about 9 mm radius at the sign's corners, and a 25 mm radius ring in the selector. No vendor gives a figure.
 - Jauch cell: USD price, availability outside Canada, charge-current rating. Keep the charger at its 1 A default until the rating is confirmed.
 - Round Display: the touch interrupt's polarity, and its sleep current.
-- Hall sensors: the field at the sensor was only estimated. Confirm switching on the bench at the real 1.8 mm gap.
+- Hall sensors: the field at the sensor is modelled (74 mT against a 3.8 mT worst-case threshold), not measured. Confirm switching on the bench: one magnet should flip a sensor from 8 mm away or more.
 - Misumi plunger part numbers and forces come from a 2014 catalogue page.
 - All McMaster-Carr prices and stock, every "snippet" figure, and every Amazon listing.
 - Laser-cut and print-service prices: none was seen.
