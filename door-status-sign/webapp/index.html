@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Door Sign Setup</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span><span>Door Sign Setup</span></div>
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" id="tabbtn-edit" data-tab="edit" aria-selected="true" aria-controls="tab-edit">Statuses</button>
+    <button role="tab" id="tabbtn-devices" data-tab="devices" aria-selected="false" aria-controls="tab-devices">Devices<span class="pip" id="devPip" hidden></span></button>
+    <button role="tab" id="tabbtn-settings" data-tab="settings" aria-selected="false" aria-controls="tab-settings">Settings</button>
+  </nav>
+  <button id="sendTop" class="btn primary" type="button">Send to devices</button>
+</header>
+
+<main>
+<!-- ───────────── Statuses ───────────── -->
+<section id="tab-edit" class="tab" role="tabpanel" aria-labelledby="tabbtn-edit">
+  <div class="cols">
+    <aside class="panel list" aria-label="Status list">
+      <div class="panel-head">
+        <h2>Statuses</h2>
+        <span class="muted" id="countLabel"></span>
+      </div>
+      <p class="hint">In knob order. Turning the selector steps through this list.</p>
+      <ol id="statusList" class="rows"></ol>
+      <button id="addBtn" class="btn ghost wide" type="button">+ Add a status</button>
+    </aside>
+
+    <div class="editor">
+      <div class="panel stagewrap">
+        <div class="stage" id="previewStage">
+          <figure class="fig sign"><canvas id="pvSign" aria-label="Preview of the door sign"></canvas><figcaption>Sign</figcaption></figure>
+          <figure class="fig knob"><canvas id="pvSel" aria-label="Preview of the desk selector"></canvas><figcaption>Selector</figcaption></figure>
+        </div>
+        <p class="readout" id="readout"></p>
+      </div>
+
+      <form class="panel form" id="editForm" autocomplete="off" onsubmit="return false">
+        <div class="panel-head">
+          <h2 id="editTitle">Edit status</h2>
+          <div class="headbtns">
+            <button id="showNowBtn" class="btn small" type="button" title="Put this status on the sign now">Show on the sign</button>
+            <button id="dupBtn" class="btn small ghost" type="button">Duplicate</button>
+            <button id="delBtn" class="btn small ghost danger" type="button">Delete</button>
+          </div>
+        </div>
+
+        <fieldset class="group">
+          <legend>Words on the sign</legend>
+          <div class="lines">
+            <label class="field"><span>Line 1</span><input id="fLine0" type="text" maxlength="24" placeholder="e.g. IN A" spellcheck="false"></label>
+            <label class="field"><span>Line 2</span><input id="fLine1" type="text" maxlength="24" placeholder="optional" spellcheck="false"></label>
+            <label class="field"><span>Line 3</span><input id="fLine2" type="text" maxlength="24" placeholder="optional" spellcheck="false"></label>
+          </div>
+          <label class="field"><span>Small line underneath</span><input id="fCaption" type="text" maxlength="40" placeholder="optional, e.g. BACK AT 2:30" spellcheck="false"></label>
+          <div class="inline">
+            <label class="slider"><span>Text size <output id="oScale"></output></span><input id="fScale" type="range" min="40" max="100" step="5"></label>
+            <label class="check"><input id="fUpper" type="checkbox"><span>ALL CAPITALS</span></label>
+          </div>
+        </fieldset>
+
+        <fieldset class="group">
+          <legend>Light</legend>
+          <div class="swatches" id="swatches" role="radiogroup" aria-label="Light colour"></div>
+          <div class="inline">
+            <label class="check"><input id="fLightOn" type="checkbox"><span>Light on for this status</span></label>
+            <label class="slider"><span>Brightness <output id="oLevel"></output></span><input id="fLevel" type="range" min="10" max="100" step="5"></label>
+          </div>
+        </fieldset>
+
+        <details class="group more">
+          <summary>More options</summary>
+          <label class="field"><span>Words on the selector <em>(leave empty to copy the sign; one or two short lines)</em></span>
+            <textarea id="fSelText" rows="2" maxlength="33" spellcheck="false"></textarea></label>
+          <label class="field"><span>Short name <em>(used in lists only)</em></span><input id="fLabel" type="text" maxlength="24" spellcheck="false"></label>
+        </details>
+      </form>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── Devices ───────────── -->
+<section id="tab-devices" class="tab" role="tabpanel" aria-labelledby="tabbtn-devices" hidden>
+  <div class="panel sendpanel">
+    <div class="sendtext">
+      <h2 id="sendTitle">Devices</h2>
+      <p id="sendNote" class="muted"></p>
+    </div>
+    <div class="sendbtns">
+      <button id="sendMain" class="btn primary big" type="button">Send to devices</button>
+      <div class="connect">
+        <span class="muted">Connect hardware:</span>
+        <button id="bleBtn" class="btn small" type="button">Bluetooth</button>
+        <button id="usbBtn" class="btn small" type="button">USB</button>
+      </div>
+    </div>
+  </div>
+  <div class="notice" id="hwNotice" hidden></div>
+  <div class="notice warn" id="diffNotice" hidden></div>
+
+  <div class="devgrid">
+    <article class="panel dev" id="dev-sign" data-kind="sign">
+      <header class="devhead"><h3>Sign</h3><span class="chip" data-f="mode"></span></header>
+      <div class="stage door"><canvas id="cvSign" aria-label="What the sign is showing"></canvas></div>
+      <div class="bar" data-f="bar" hidden><i></i></div>
+      <dl class="facts">
+        <div><dt>Device</dt><dd data-f="name"></dd></div>
+        <div><dt>Showing</dt><dd data-f="showing"></dd></div>
+        <div><dt>Battery</dt><dd data-f="batt"></dd></div>
+        <div><dt>Statuses</dt><dd data-f="sync"></dd></div>
+      </dl>
+      <div class="actions">
+        <button class="btn small ghost" data-a="identify" type="button">Flash its light</button>
+        <button class="btn small ghost" data-a="load" type="button">Load its statuses into the editor</button>
+        <button class="btn small ghost" data-a="disconnect" type="button">Disconnect</button>
+      </div>
+    </article>
+
+    <article class="panel dev" id="dev-selector" data-kind="selector">
+      <header class="devhead"><h3>Selector</h3><span class="chip" data-f="mode"></span></header>
+      <div class="stage desk"><canvas id="cvSel" tabindex="0" aria-label="What the selector is showing. Arrow keys turn the knob, Enter presses it."></canvas></div>
+      <div class="knob-ctl" id="knobCtl">
+        <button class="btn round" id="turnL" type="button" aria-label="Turn the knob one click left">&#8634;</button>
+        <button class="btn small" id="pressBtn" type="button">Press</button>
+        <button class="btn round" id="turnR" type="button" aria-label="Turn the knob one click right">&#8635;</button>
+      </div>
+      <div class="bar" data-f="bar" hidden><i></i></div>
+      <dl class="facts">
+        <div><dt>Device</dt><dd data-f="name"></dd></div>
+        <div><dt>Showing</dt><dd data-f="showing"></dd></div>
+        <div><dt>Battery</dt><dd data-f="batt"></dd></div>
+        <div><dt>Statuses</dt><dd data-f="sync"></dd></div>
+      </dl>
+      <div class="actions">
+        <button class="btn small ghost" data-a="identify" type="button">Flash its light</button>
+        <button class="btn small ghost" data-a="load" type="button">Load its statuses into the editor</button>
+        <button class="btn small ghost" data-a="disconnect" type="button">Disconnect</button>
+      </div>
+    </article>
+  </div>
+
+  <details class="panel diag" id="diag">
+    <summary>Diagnostics</summary>
+    <div class="diaggrid">
+      <table id="diagInfo" class="kv"></table>
+      <div>
+        <div class="logbar"><span class="muted">Link log (newest last)</span>
+          <button id="copyLog" class="btn small ghost" type="button">Copy</button>
+          <button id="clearLog" class="btn small ghost" type="button">Clear</button></div>
+        <pre id="logBox" class="log" tabindex="0"></pre>
+      </div>
+    </div>
+  </details>
+</section>
+
+<!-- ───────────── Settings ───────────── -->
+<section id="tab-settings" class="tab" role="tabpanel" aria-labelledby="tabbtn-settings" hidden>
+  <div class="settings">
+    <form class="panel form" autocomplete="off" onsubmit="return false">
+      <div class="panel-head"><h2>Sign</h2></div>
+      <label class="slider"><span>Overall light brightness <output id="oBright"></output></span>
+        <input id="sBright" type="range" min="5" max="100" step="5"></label>
+      <p class="hint">Scales every status. Brighter is easier to see from across the shop and uses the battery faster.</p>
+      <label class="field"><span>Status shown after power-up</span><select id="sDefault"></select></label>
+    </form>
+
+    <form class="panel form" autocomplete="off" onsubmit="return false">
+      <div class="panel-head"><h2>Selector</h2></div>
+      <label class="slider"><span>Pause before a new choice is sent <output id="oDelay"></output></span>
+        <input id="sDelay" type="range" min="300" max="3000" step="100"></label>
+      <p class="hint">Stop turning for this long and the choice goes to the sign. Pressing the top sends at once.</p>
+      <label class="slider"><span>Light ring stays on <output id="oLight"></output></span>
+        <input id="sLight" type="range" min="0" max="30" step="1"></label>
+      <label class="slider"><span>Screen stays awake <output id="oScreen"></output></span>
+        <input id="sScreen" type="range" min="3" max="60" step="1"></label>
+    </form>
+
+    <form class="panel form" autocomplete="off" onsubmit="return false">
+      <div class="panel-head"><h2>This set of statuses</h2></div>
+      <label class="field"><span>Name</span><input id="sName" type="text" maxlength="32"></label>
+      <div class="btnrow">
+        <button id="exportBtn" class="btn small" type="button">Save to a file</button>
+        <button id="importBtn" class="btn small" type="button">Open a file</button>
+        <button id="resetBtn" class="btn small ghost danger" type="button">Start again from the examples</button>
+        <input id="importFile" type="file" accept=".json,application/json" hidden>
+      </div>
+      <p class="hint" id="storeNote"></p>
+    </form>
+
+    <div class="panel help">
+      <div class="panel-head"><h2>How it works</h2></div>
+      <ol>
+        <li>Write your statuses on the <b>Statuses</b> page. The pictures show exactly what each device will display.</li>
+        <li>On the <b>Devices</b> page, connect the sign and the selector, then press <b>Send</b>. Both must hold the same list, so send to both.</li>
+        <li>From then on the knob does everything. This page is only needed to change the list.</li>
+      </ol>
+      <p class="hint">With no hardware connected, the page drives a built-in simulator of both devices, so you can try everything first.
+      Bluetooth and USB connections need Chrome or Edge on a computer or Android phone, on a secure page (https or localhost).
+      On an iPhone, use the Bluefy browser for Bluetooth.</p>
+      <p class="hint" id="aboutLine"></p>
+    </div>
+  </div>
+</section>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="js/codec.js"></script>
+<script src="js/model.js"></script>
+<script src="js/pack.js"></script>
+<script src="js/protocol.js"></script>
+<script src="js/simdevice.js"></script>
+<script src="js/render.js"></script>
+<script src="js/transports.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
