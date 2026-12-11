@@ -128,7 +128,7 @@ Do these in order. Each step tests one new thing.
 4. **Sign light.** Feed the strip from the XIAO's `5V` pin for this test only, with `LED_MAX_MA` set to 400. Check colour order: if red and green are swapped, change `LED_TYPE` to `NEO_RGB`.
 5. **Strip standing current.** With the light off and the strip switch bypassed, measure the strip's current. About 0.1 mA is the good revision; tens of milliamps is the old one, and the switch then matters.
 6. **Selector board.** Plug a XIAO into the Round Display, set the switches, flash `selector.ino`. It should read "No list yet." Send the list by USB.
-7. **Knob input by hand.** Wire both Hall sensors on flying leads. Pass alternate faces of a magnet across each sensor: its output should flip between 0 V and 3.3 V and stay there. Counting is tested properly once the ring is assembled. Tap the glass: the selector should send.
+7. **Knob input by hand.** Wire both Hall sensors on flying leads. Pass alternate faces of a magnet across each sensor's marked face: its output should flip between 0 V and 3.3 V and stay there. A sound magnet flips the sensor from 8 mm away or more; the design needs it to work at 2.3 mm. Counting is tested properly once the ring is assembled. Tap the glass: the selector should send.
 8. **Bluetooth.** Connect the setup page to each device by Bluetooth. Then power both: the selector should find the sign by itself, and a knob step followed by a tap (or a pause of about a second) should change the sign within a few seconds.
 9. **Range at the real door.** Tape the sign's XIAO where the sign will hang and put the selector on the desk. If the link is unreliable through the door, find out now. The XIAO sits at the top of the sign with only the printed rear cover between it and the door.
 10. **Charger alone.** Power the charger from USB with nothing on its outputs and check 4.4 V or less at `Load Out`. Then connect one cell, then both.
@@ -170,7 +170,7 @@ How the light is hidden: no LED faces the diffuser. The strip stands on edge aga
 
 ![Section through the selector](../mechanical/out/proto/drawings/selector-proto-section.png)
 
-1. **Magnets.** Press the 24 magnets into the ring's pockets from inside, alternating poles: mark one face of each magnet with a pen before starting, and check each against its neighbour (adjacent magnets should attract side by side). Fix with a drop of glue.
+1. **Magnets.** Press the 24 magnets into the ring's pockets from inside, alternating poles: mark one face of each magnet with a pen before starting, and check each against its neighbour (adjacent magnets should attract side by side). Glue each one before fitting the next, flush with the bore or below it: a loose magnet jumps to its neighbours, and one standing proud rubs the cup, which clears the bore by 0.75 mm. Afterwards run a spare magnet on a stick round the bore: it should pull and push in turn at every pocket.
 2. **Bearing.** Slide the bearing onto the stator's column until it sits on the shoulder. Glue the ring onto the bearing's outer race; keep glue away from the seals.
 3. **Plungers.** Tap the two holes in the base M4 and screw the plungers in from below until the ring clicks cleanly into each of its 24 positions. Fit one plunger first: a printed ring is light, and one may feel better than two.
 4. **Cup.** Screw the cup to the top of the column with three M2 screws. This clamps the bearing's inner race.
@@ -180,6 +180,16 @@ How the light is hidden: no LED faces the diffuser. The strip stands on edge aga
 8. **Base.** Tape the USB-C breakout into its pocket from below, add about 100 g of ballast in the centre pocket, and fit the foot with three M2 screws and four rubber feet.
 
 The magnet pockets are offset 3.75° from the detent positions. That puts each sensor squarely in one magnet's field whenever the ring is resting in a detent, so the reading cannot flicker at rest. If the list steps the wrong way, set `KNOB_REVERSE` to 1.
+
+**What the magnets do, and their size.** They carry no load. The bearing holds the ring on, the two ball plungers make the clicks, and the sign hangs on screws. The magnets only tell the two Hall sensors which way the ring turned, so the figure that matters is the field at the sensor, not pull force. `mechanical/cad/magnet_field.py` models it from the CAD and the sensor's data sheet:
+
+| Case | Field at the sensor | Against the 3.8 mT worst-case threshold |
+|---|---|---|
+| 3 × 2 mm N48, nominal, 2.3 mm from magnet face to sensing element | 74 mT peak, 40 mT resting in a detent | 19 times |
+| Gap 1 mm larger, sensor 1.5 mm off the magnet's axis, magnets 10% weak | 22 mT peak | 6 times |
+| 2 × 1 mm N48, for comparison | 27 mT peak | 7 times |
+
+The sensor has no upper field limit. Outside the ring the field is about 1 mT at the surface and 0.04 mT at 10 mm, which is the strength of the Earth's field. The magnets do put about 11 mT on the steel bearing 3.4 mm below them; if the ring feels faintly notchy between clicks, that is the cause. This is a model, not a measurement, and it leaves out the steel bearing's effect on the field.
 
 ## 9. What the CAD checked
 
