@@ -7,7 +7,7 @@
 // Every store exposes: kind, plan, log, session, access, status, presence,
 // on(event, fn), send(op), and (where supported) login / setup / logout / admin*.
 
-import { defaultPlan, defaultMeta, checkOp, applyOp, describeOp, cityOf, allianceOf, CITY_BY_ID, HUB_BY_ID, isEmptyCity, hubExists, bareHub, upgradeHubs, HUB_SEED } from "./core.js";
+import { defaultPlan, defaultMeta, checkOp, applyOp, describeOp, cityOf, allianceOf, CITY_BY_ID, HUB_BY_ID, isEmptyCity, hubExists, bareHub, upgradeHubs, HUB_SEED, upgradeRoster, ROSTER_SEED, withoutAlliance } from "./core.js";
 
 class Emitter {
   constructor() {
@@ -60,6 +60,24 @@ class BaseStore extends Emitter {
   get isAdmin() {
     return this.session.role === "admin";
   }
+  /**
+   * Several changes saved together. With no server to take them as one, they are tried out
+   * on a copy first, each seeing the ones before it, and only then sent one by one.
+   */
+  async sendAll(ops) {
+    const role = this.kind === "local" ? "admin" : this.session.role;
+    const trial = structuredClone(this.plan);
+    const good = [];
+    for (const op of ops) {
+      const checked = checkOp(op, trial, role);
+      if (checked.noop) continue;
+      if (checked.error) throw new Error(checked.error);
+      applyOp(trial, checked.op);
+      good.push(checked.op);
+    }
+    if (!good.length) throw new Error("Nothing to change.");
+    for (const op of good) await this.send(op);
+  }
 }
 
 // ------------------------------------------------------------------ server
@@ -70,8 +88,9 @@ export class ServerStore extends BaseStore {
   constructor() {
     super();
     this.kind = "server";
-    this.features = { login: true, passcodes: true };
+    this.features = { login: true, passcodes: true, signins: true };
     this.version = -1;
+    this.roster = []; // the alliances to choose from at sign-in, while the plan itself is still closed
     this.token = storage.get(TOKEN_KEY) || "";
     this.retry = 0;
   }
@@ -143,13 +162,20 @@ export class ServerStore extends BaseStore {
     if (sent !== this.token) return this.refresh(); // signed in or out meanwhile: ask again as who we are now
     const { res, data } = out;
     if (res.status === 401 && data) {
-      // The plan needs a passcode, or our session ended.
+      // Nobody sees the plan before signing in. We are not signed in, our session ended,
+      // or the plan needs a passcode we do not hold: forget what was on screen.
       const hadSession = !!this.token;
       if (hadSession) this.dropSession();
       this.access = { ...data.access, blocked: true };
+      this.roster = Array.isArray(data.roster) ? data.roster : [];
+      this.plan = defaultPlan();
+      this.log = [];
+      this.version = -1;
+      this.presence = null;
+      this.emit("change");
       this.emit("session");
       if (hadSession) this.emit("signedout");
-      this.setStatus("locked", "Passcode needed");
+      this.setStatus("locked", this.access.viewLocked ? "Passcode needed" : "Sign in to open the plan");
       return;
     }
     if (!res.ok || !data || typeof data.version !== "number") {
@@ -158,7 +184,7 @@ export class ServerStore extends BaseStore {
     }
     // A live change can overtake this answer. Never step back to an older plan: ask once more.
     if (data.version < this.version && !second) return this.refresh(true);
-    const expired = this.token && data.you.role === "guest";
+    const expired = this.token && !data.you.name;
     if (expired) this.dropSession();
     this.plan = { ...defaultPlan(), ...data.plan };
     this.log = data.log;
@@ -176,7 +202,7 @@ export class ServerStore extends BaseStore {
   dropSession() {
     this.token = "";
     storage.set(TOKEN_KEY, null);
-    this.session = { role: "guest", name: "", alliance: "" };
+    this.session = { role: "guest", name: "", alliance: "", team: "" };
   }
 
   connect() {
@@ -290,30 +316,56 @@ export class ServerStore extends BaseStore {
     this.receive(data);
   }
 
+  /** Several changes saved together: the server takes all of them or none. */
+  async sendAll(ops) {
+    let out;
+    try {
+      out = await this.api("/api/op", { method: "POST", body: { ops } });
+    } catch {
+      throw new Error("No connection. Your changes were not saved.");
+    }
+    const { res, data } = out;
+    if (!res.ok) {
+      if (res.status === 403 && this.token) await this.refresh();
+      throw new Error(data?.error || "The server did not accept those changes.");
+    }
+    for (const one of data.applied || []) this.receive(one);
+  }
+
   /** Tells everyone else which city or hub this person has open. */
   focus(id) {
     this.focusId = id || "";
     if (this.ws?.readyState === 1 && this.session.name) this.ws.send(JSON.stringify({ type: "focus", id: this.focusId }));
   }
 
-  async login({ name, alliance, code }) {
-    const { res, data } = await this.api("/api/login", { method: "POST", body: { name, alliance, code } });
+  /** `alliance` is one from the roster, or empty with its name typed in `other`. No passcode means watching. */
+  async login({ name, alliance, other, code }) {
+    const { res, data } = await this.api("/api/login", { method: "POST", body: { name, alliance, other, code } });
     if (!res.ok) throw new Error(data?.error || "Could not sign in.");
-    this.adopt(data);
+    await this.adopt(data);
   }
 
-  async setup({ name, code }) {
-    const { res, data } = await this.api("/api/setup", { method: "POST", body: { name, code } });
+  async setup({ name, alliance, other, code }) {
+    const { res, data } = await this.api("/api/setup", { method: "POST", body: { name, alliance, other, code } });
     if (!res.ok) throw new Error(data?.error || "Could not finish setup.");
-    this.adopt(data);
+    await this.adopt(data);
   }
 
-  adopt(data) {
+  /** Who signed in, was refused or came back. Admins only. */
+  async signins() {
+    const { res, data } = await this.api("/api/admin/signins");
+    if (!res.ok) throw new Error(data?.error || "Could not load the sign-in log.");
+    return data;
+  }
+
+  /** Takes the session the server just issued, and waits until the plan it opens has arrived. */
+  async adopt(data) {
     this.token = data.token;
     storage.set(TOKEN_KEY, data.token);
     this.session = data.you;
     this.emit("session");
-    this.refresh().then(() => this.reconnect());
+    await this.refresh();
+    this.reconnect();
   }
 
   async logout() {
@@ -365,9 +417,10 @@ export class LocalStore extends BaseStore {
         this.plan = { ...defaultPlan(), ...saved.plan };
         this.plan.hubs ||= {};
         this.log = Array.isArray(saved.log) ? saved.log : [];
-        if ((saved.hubSeed || 1) < HUB_SEED) {
-          upgradeHubs(this.plan);
-          storage.set(LOCAL_KEY, JSON.stringify({ plan: this.plan, log: this.log, hubSeed: HUB_SEED }));
+        if ((saved.hubSeed || 1) < HUB_SEED || (saved.powerSeed || 1) < ROSTER_SEED) {
+          if ((saved.hubSeed || 1) < HUB_SEED) upgradeHubs(this.plan, saved.hubSeed || 1);
+          if ((saved.powerSeed || 1) < ROSTER_SEED) upgradeRoster(this.plan, saved.powerSeed || 1);
+          storage.set(LOCAL_KEY, JSON.stringify({ plan: this.plan, log: this.log, hubSeed: HUB_SEED, powerSeed: ROSTER_SEED }));
         }
       }
     } catch {
@@ -385,7 +438,7 @@ export class LocalStore extends BaseStore {
     applyOp(this.plan, checked.op, { by: "You", at: entry.at });
     this.log.unshift(entry);
     if (this.log.length > 60) this.log.length = 60;
-    storage.set(LOCAL_KEY, JSON.stringify({ plan: this.plan, log: this.log, hubSeed: HUB_SEED }));
+    storage.set(LOCAL_KEY, JSON.stringify({ plan: this.plan, log: this.log, hubSeed: HUB_SEED, powerSeed: ROSTER_SEED }));
     this.emit("change", { op: checked.op, entry });
   }
 }
@@ -466,6 +519,7 @@ export class ClaudeStore extends BaseStore {
         corner: a.corner || "",
         order: a.order || 0,
         ...(a.cap ? { cap: Number(a.cap) } : {}),
+        ...(a.caps && typeof a.caps === "object" ? { caps: { ...a.caps } } : {}),
       }));
     for (const c of cities || []) if (CITY_BY_ID[c.id]) plan.cities[c.id] = { ...c };
     for (const p of layout || []) if (CITY_BY_ID[p.id]) plan.layout[p.id] = { x: Number(p.x), y: Number(p.y) };
@@ -539,6 +593,17 @@ export class ClaudeStore extends BaseStore {
         case "cities":
           for (const [id, patch] of Object.entries(op.patches)) await cityDoc(id, patch);
           break;
+        case "stage":
+        case "stageClear": {
+          // The shared rules work out each city's new record; every record that changed is written.
+          const next = applyOp({ ...this.plan, cities: { ...this.plan.cities } }, op).cities;
+          for (const [id, record] of Object.entries(next)) {
+            if (record === this.plan.cities[id]) continue;
+            const { id: _, ...doc } = record;
+            await db.doc(`cities/${id}`).set({ ...doc, ...stamp });
+          }
+          break;
+        }
         case "alliance": {
           const existing = allianceOf(this.plan, op.a.id);
           if (op.a.corner) {
@@ -551,7 +616,7 @@ export class ClaudeStore extends BaseStore {
           }
           const { id, ...rest } = op.a;
           // Editing the roster row does not touch the city cap, which is set on its own.
-          await db.doc(`alliances/${id}`).set({ ...(existing?.cap ? { cap: existing.cap } : {}), ...rest, order: existing?.order || at });
+          await db.doc(`alliances/${id}`).set({ ...(existing?.cap ? { cap: existing.cap } : {}), ...(existing?.caps ? { caps: existing.caps } : {}), ...rest, order: existing?.order || at });
           break;
         }
         case "cap": {
@@ -562,11 +627,22 @@ export class ClaudeStore extends BaseStore {
           }
           break;
         }
+        case "stageCap": {
+          // The shared rules work out the alliance's new record, with that stage's cap in it.
+          const next = allianceOf(applyOp({ ...this.plan, alliances: this.plan.alliances.map((a) => ({ ...a })) }, op), op.id);
+          if (next) {
+            const { id, ...rest } = next;
+            await db.doc(`alliances/${id}`).set({ ...rest, caps: rest.caps || {} });
+          }
+          break;
+        }
         case "allianceRemove":
           await db.doc(`alliances/${op.id}`).delete();
           for (const [id, c] of Object.entries(this.plan.cities)) {
             const patch = {};
             for (const key of ["owner", "planned", "backup"]) if (c[key] === op.id) patch[key] = "";
+            const stages = withoutAlliance(c.stages, op.id);
+            if (stages) patch.stages = stages;
             if (Object.keys(patch).length) await cityDoc(id, patch);
           }
           for (const [id, h] of Object.entries(this.plan.hubs)) {

@@ -1,7 +1,7 @@
 // Draws the current plan to a canvas so it can be saved as a PNG and dropped into
 // alliance mail or chat. Same geometry as the live map, laid out as a briefing sheet.
 
-import { MAP_W, MAP_H, CITIES, CORNERS, cityOf, hubsOf, positionOf, allianceOf, planStats, advanceRoutes, tradeRoutes, capOf } from "./core.js";
+import { MAP_W, MAP_H, CITIES, CORNERS, cityOf, hubsOf, positionOf, allianceOf, planStats, advanceRoutes, tradeRoutes, capAt, formatPower } from "./core.js";
 
 const DISPLAY = '"Big Shoulders Display", "Arial Narrow", Impact, sans-serif';
 const BODY = '"Barlow Semi Condensed", "Segoe UI", Arial, sans-serif';
@@ -16,7 +16,7 @@ const SEAM = "#3a424a";
 const STATUS_OPACITY = { Unassigned: 0.45, Proposed: 0.42, Reserved: 0.6, "Planned Transfer": 0.6, Contested: 0.6, Confirmed: 0.9, Protected: 0.9, "Do Not Attack": 0.9 };
 const safeColor = (c) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : "#888888");
 
-export async function renderPlanImage(plan, { cellRings, colorBy = "planned", showHubs = true, showRoutes = true } = {}) {
+export async function renderPlanImage(plan, { cellRings, colorBy = "planned", showHubs = true, showRoutes = true, stageNote = "", stage = 7 } = {}) {
   try {
     await Promise.all([
       document.fonts.load(`900 40px ${DISPLAY}`),
@@ -40,7 +40,7 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
   canvas.width = W;
   canvas.height = H;
   const g = canvas.getContext("2d");
-  const stats = planStats(plan);
+  const stats = planStats(plan, stage);
 
   g.fillStyle = "#15181b";
   g.fillRect(0, 0, W, H);
@@ -64,7 +64,8 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
   g.textAlign = "left";
   g.fillStyle = DIM;
   g.font = `500 17px ${MONO}`;
-  g.fillText("LAST Z  ·  STATE 277  ·  TERRITORY BOARD", pad + 138, 56);
+  // An earlier unlock stage is named beside the board's name, so nobody takes the picture for the full plan.
+  g.fillText(`LAST Z  ·  STATE 277  ·  TERRITORY BOARD${stageNote ? `  ·  ${stageNote.toUpperCase()}` : ""}`, pad + 138, 56);
   g.fillStyle = INK;
   g.font = `900 62px ${DISPLAY}`;
   g.fillText(String(plan.meta.title || "State 277 City Plan").toUpperCase(), pad + 138, 98);
@@ -116,7 +117,7 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
       g.closePath();
     }
     g.globalAlpha = a ? (colorBy === "owner" ? 0.85 : STATUS_OPACITY[c.status] ?? 0.6) : 1;
-    g.fillStyle = a ? safeColor(a.color) : "#2b3239";
+    g.fillStyle = a ? safeColor(a.color) : c.sealed ? "#171b1f" : "#2b3239"; // darker: its level is not open at this stage
     g.fill();
     g.globalAlpha = 1;
     g.strokeStyle = city.level === 7 ? SIGNAL : "#101316"; // the Capital's hexagon, drawn last
@@ -200,7 +201,8 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
     g.fillStyle = "rgba(13,16,19,0.88)";
     g.strokeStyle = c.status === "Contested" ? ALERT : c.priority !== "normal" || capital ? SIGNAL : "rgba(233,230,223,0.55)";
     g.lineWidth = c.priority === "critical" ? 4.5 : c.priority === "high" || c.status === "Contested" || capital ? 3 : 1.5;
-    g.setLineDash(c.status === "Contested" ? [5, 3] : []);
+    g.setLineDash(c.status === "Contested" || (c.interim && c.planned) ? [5, 3] : []); // dashed too: held only for now
+    g.globalAlpha = c.sealed ? 0.45 : 1;
     g.beginPath();
     g.rect(cx - w / 2, cy - hgt / 2, w, hgt);
     g.fill();
@@ -224,6 +226,21 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
       g.arc(cx + w / 2, cy - hgt / 2, 5.5, 0, Math.PI * 2);
       g.fill();
     }
+    // Whose colour this is, in words under the label, as on the map.
+    const who = allianceOf(plan, colorBy === "owner" ? c.owner : c.planned);
+    if (who) {
+      let ty = cy + hgt / 2 + 11;
+      if (ty + 8 > oy + mapH) ty = cy - hgt / 2 - 10; // on the bottom edge: over the label
+      g.font = `700 13px ${MONO}`;
+      g.lineJoin = "round";
+      g.lineWidth = 4;
+      g.strokeStyle = "#0c0f12";
+      g.strokeText(who.tag, cx, ty);
+      g.fillStyle = "#ffffff";
+      g.fillText(who.tag, cx, ty);
+      g.lineJoin = "miter";
+    }
+    g.globalAlpha = 1;
   }
   g.restore();
   g.strokeStyle = SEAM;
@@ -237,11 +254,11 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
   g.textBaseline = "alphabetic";
   g.fillStyle = DIM;
   g.font = `500 16px ${MONO}`;
-  g.fillText("ALLIANCES  ·  PLANNED CITIES", lx, ly + 16);
+  g.fillText("ALLIANCES  ·  POWER  ·  PLANNED CITIES", lx, ly + 16);
   ly += 34;
   const levels = [1, 2, 3, 4, 5, 6, 7];
   const rowH = Math.min(92, Math.max(58, (mapH - 250) / Math.max(1, plan.alliances.length + 1)));
-  const drawRow = (color, tag, name, total, perLevel, cap = 0) => {
+  const drawRow = (color, tag, name, total, perLevel, cap = 0, power = "") => {
     g.fillStyle = color;
     g.fillRect(lx, ly, 14, rowH - 16);
     g.fillStyle = INK;
@@ -249,7 +266,16 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
     g.fillText(tag, lx + 28, ly + 22);
     g.fillStyle = DIM;
     g.font = `400 18px ${BODY}`;
-    g.fillText(name.length > 26 ? `${name.slice(0, 25)}…` : name, lx + 28 + g.measureText("").width + 110, ly + 21);
+    // With a power to show after it, the name gets less room.
+    const room = power ? 18 : 26;
+    const shown = name.length > room ? `${name.slice(0, room - 1)}…` : name;
+    g.fillText(shown, lx + 138, ly + 21);
+    if (power) {
+      const after = lx + 138 + g.measureText(shown).width + 12;
+      g.fillStyle = INK;
+      g.font = `600 17px ${MONO}`;
+      g.fillText(power, after, ly + 21.5);
+    }
     g.textAlign = "right";
     let right = lx + legendW;
     if (cap) {
@@ -271,11 +297,14 @@ export async function renderPlanImage(plan, { cellRings, colorBy = "planned", sh
     ly += rowH;
   };
   for (const a of plan.alliances) {
-    const row = stats.perAlliance[a.id] || { cities: 0, cap: capOf(a), levels: {} };
-    drawRow(safeColor(a.color), a.tag, a.name, row.cities, row.levels, row.cap);
+    const row = stats.perAlliance[a.id] || { cities: 0, cap: capAt(a, stage), levels: {} };
+    drawRow(safeColor(a.color), a.tag, a.name, row.cities, row.levels, row.cap, formatPower(a.power));
   }
   const open = {};
-  for (const city of CITIES) if (!cityOf(plan, city.id).planned) open[city.level] = (open[city.level] || 0) + 1;
+  for (const city of CITIES) {
+    const c = cityOf(plan, city.id);
+    if (!c.planned && !c.sealed) open[city.level] = (open[city.level] || 0) + 1;
+  }
   drawRow("#2b3239", "OPEN", "No alliance yet", stats.openCities, open);
 
   ly = Math.max(ly + 10, oy + mapH - 190);
